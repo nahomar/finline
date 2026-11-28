@@ -1,0 +1,2214 @@
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from passport.api import create_app
+from passport.backtest import auc, run
+from passport.connectors import CsvLender, InMemoryLender, LenderConnector
+from passport.consent import ConsentStore
+from passport.identity import MockFayda, fin_key, valid_fin
+from passport.models import Instalment, Loan
+from passport.pilot import PilotLog, assign_arm
+from passport.score import score
+from passport.service import PassportError, PassportService
+from passport.synth import demo_people
+
+TODAY = date(2026, 11, 1)
+FIN = "100000000001"
+
+
+def loan(loan_id="L1", opened_days_ago=200, n=2, late=(0, 0), paid_upto=None, principal=2000.0, lender="lender-a"):
+    opened = TODAY - timedelta(days=opened_days_ago)
+    inst = []
+    for k in range(1, n + 1):
+        due = opened + timedelta(days=30 * k)
+        is_paid = paid_upto is None or k <= paid_upto
+        inst.append(Instalment(due, principal / n, due + timedelta(days=late[k - 1]) if is_paid else None))
+    return Loan(loan_id, lender, principal, opened, tuple(inst))
+
+
+# ---------------------------------------------------------------- score
+def test_no_history_is_not_scored():
+    r = score([], TODAY)
+    assert not r.usable and r.score is None and "starter" in r.note
+
+
+def test_too_little_history_is_not_scored():
+    assert not score([loan(n=2)], TODAY).usable  # only two instalments due
+
+
+def test_clean_history_scores_strong():
+    loans = [loan(f"L{i}", 100 + 90 * i) for i in range(5)]
+    r = score(loans, TODAY)
+    assert r.usable and r.band == "strong" and r.score >= 75
+    assert len(r.reasons) <= 3
+
+
+def test_late_payer_scores_below_clean_payer():
+    clean = score([loan(f"L{i}", 100 + 90 * i) for i in range(3)], TODAY)
+    late = score([loan(f"L{i}", 100 + 90 * i, late=(25, 50)) for i in range(3)], TODAY)
+    assert late.score < clean.score
+    assert any(x.code == "LONGEST_DELAY" and x.points < 0 for x in late.reasons)
+
+
+def test_overdue_and_many_open_loans_score_weak():
+    loans = [loan("L0", 400)] + [loan(f"O{i}", 120, n=3, late=(0, 0, 0), paid_upto=1) for i in range(3)]
+    r = score(loans, TODAY)
+    assert r.band == "weak"
+    assert r.facts["loans_open_now"] == 3 and r.facts["worst_current_overdue_days"] > 30
+
+
+def test_score_stays_between_0_and_100():
+    awful = [loan(f"O{i}", 300, n=4, late=(0, 0, 0, 0), paid_upto=0) for i in range(6)]
+    assert 0 <= score(awful, TODAY).score <= 100
+    superb = [loan(f"L{i}", 60 + 40 * i) for i in range(15)]
+    assert 0 <= score(superb, TODAY).score <= 100
+
+
+def test_payment_after_the_as_of_date_is_not_counted_as_paid():
+    l = loan("L1", 100, n=2, late=(0, 0))
+    early = l.instalments[0].due + timedelta(days=1)
+    assert not l.is_closed(early)
+
+
+# ---------------------------------------------------------------- identity and consent
+def test_fin_key_hides_the_number_and_is_stable():
+    assert fin_key(FIN, "s") == fin_key(FIN, "s") != fin_key(FIN, "t")
+    assert FIN not in fin_key(FIN, "s")
+    assert valid_fin(FIN) and not valid_fin("123") and not valid_fin("12345678901a")
+
+
+def test_otp_is_single_use_and_limits_attempts():
+    f = MockFayda()
+    txn = f.request_otp(FIN)
+    code = f.peek_code(txn)
+    assert f.verify_otp(FIN, txn, code)
+    assert not f.verify_otp(FIN, txn, code)  # already used
+    txn = f.request_otp(FIN)
+    for _ in range(3):
+        assert not f.verify_otp(FIN, txn, "000000" if f.peek_code(txn) != "000000" else "111111")
+    assert not f.verify_otp(FIN, txn, f.peek_code(txn) or "x")  # locked out
+
+
+def test_audit_chain_detects_tampering():
+    store = ConsentStore()
+    for i in range(4):
+        store.log("event", fin_key="k", detail={"i": i})
+    assert store.verify_audit_chain()
+    store.db.execute("UPDATE audit SET detail = '{\"i\": 99}' WHERE seq = 2")
+    assert not store.verify_audit_chain()
+
+
+def test_consent_needs_purpose_and_sensible_length():
+    store = ConsentStore()
+    with pytest.raises(ValueError):
+        store.start("k", "lender-b", " ", "txn", 7)
+    with pytest.raises(ValueError):
+        store.start("k", "lender-b", "loan", "txn", 365)
+
+
+# ---------------------------------------------------------------- service rules
+@pytest.fixture
+def svc():
+    identity = MockFayda()
+    s = PassportService(ConsentStore(), identity, "secret")
+    s.register_lender(InMemoryLender("lender-a", "A", {FIN: [loan(f"L{i}", 100 + 90 * i) for i in range(4)]}))
+    s.register_lender(InMemoryLender("lender-b", "B"))
+    return s, identity
+
+
+def give_consent(s, identity, lender="lender-b"):
+    c = s.request_consent(FIN, lender, "Loan application", 7)
+    return s.confirm_consent(c.id, FIN, identity.peek_code(c.txn_id))
+
+
+def test_check_works_with_consent(svc):
+    s, identity = svc
+    c = give_consent(s, identity)
+    out = s.check(FIN, "lender-b", c.id, as_of=TODAY)
+    assert out.result.usable and out.lenders_asked == 1 and out.lenders_answered == 1
+
+
+def test_check_refused_without_consent(svc):
+    s, _ = svc
+    with pytest.raises(PassportError) as e:
+        s.check(FIN, "lender-b", "missing")
+    assert e.value.code == "no_consent"
+
+
+def test_check_refused_until_code_confirmed(svc):
+    s, _ = svc
+    c = s.request_consent(FIN, "lender-b", "Loan application", 7)
+    with pytest.raises(PassportError) as e:
+        s.check(FIN, "lender-b", c.id)
+    assert e.value.code == "consent_inactive"
+
+
+def test_wrong_code_does_not_activate(svc):
+    s, identity = svc
+    c = s.request_consent(FIN, "lender-b", "Loan application", 7)
+    wrong = "000000" if identity.peek_code(c.txn_id) != "000000" else "111111"
+    with pytest.raises(PassportError) as e:
+        s.confirm_consent(c.id, FIN, wrong)
+    assert e.value.code == "bad_code" and s.store.get(c.id).status == "pending"
+
+
+def test_consent_is_for_one_lender_only(svc):
+    s, identity = svc
+    s.register_lender(InMemoryLender("lender-c", "C"))
+    c = give_consent(s, identity, "lender-b")
+    with pytest.raises(PassportError):
+        s.check(FIN, "lender-c", c.id)
+
+
+def test_consent_is_for_one_person_only(svc):
+    s, identity = svc
+    c = give_consent(s, identity)
+    with pytest.raises(PassportError):
+        s.check("100000000002", "lender-b", c.id)
+
+
+def test_withdrawn_consent_stops_checks(svc):
+    s, identity = svc
+    c = give_consent(s, identity)
+    s.withdraw_consent(c.id, FIN)
+    with pytest.raises(PassportError) as e:
+        s.check(FIN, "lender-b", c.id)
+    assert e.value.code == "consent_inactive"
+
+
+def test_expired_consent_stops_checks(svc):
+    s, identity = svc
+    c = give_consent(s, identity)
+    past = (datetime.now(timezone.utc) - timedelta(days=1)).isoformat()
+    s.store.db.execute("UPDATE consents SET expires_at = ? WHERE id = ?", (past, c.id))
+    with pytest.raises(PassportError) as e:
+        s.check(FIN, "lender-b", c.id)
+    assert e.value.code == "consent_inactive"
+
+
+def test_only_lenders_that_answer_may_ask(svc):
+    s, _ = svc
+    with pytest.raises(PassportError) as e:
+        s.request_consent(FIN, "outsider", "Loan application", 7)
+    assert e.value.code == "not_a_member"
+
+
+def test_one_lender_down_does_not_block_the_rest(svc):
+    s, identity = svc
+
+    class Broken(LenderConnector):
+        lender_id, name = "lender-x", "X"
+
+        def fetch(self, fin):
+            raise RuntimeError("down")
+
+    s.register_lender(Broken())
+    s.publish_directory("lender-x", [FIN])
+    c = give_consent(s, identity)
+    out = s.check(FIN, "lender-b", c.id, as_of=TODAY)
+    assert out.result.usable and out.lenders_failed == ("lender-x",) and out.lenders_answered == 1
+
+
+def test_no_loan_details_are_stored(svc):
+    s, identity = svc
+    c = give_consent(s, identity)
+    s.check(FIN, "lender-b", c.id, as_of=TODAY)
+    dump = "\n".join(s.store.db.iterdump())
+    assert FIN not in dump          # the Fayda number is never stored
+    assert "principal" not in dump  # nor any loan detail
+    assert "L0" not in dump
+
+
+def test_person_can_see_who_looked_and_dispute(svc):
+    s, identity = svc
+    c = give_consent(s, identity)
+    s.check(FIN, "lender-b", c.id, as_of=TODAY)
+    result, loans, history = s.my_passport(FIN, as_of=TODAY)
+    assert result.usable and len(loans) == 4
+    assert any(h["event"] == "check" and h["lender_id"] == "lender-b" for h in history)
+    dispute_id = s.dispute(FIN, "lender-a", "L0", "I paid this on time.")
+    assert dispute_id and s.store.disputes_for_lender("lender-a")[0]["loan_id"] == "L0"
+
+
+# ---------------------------------------------------------------- connectors
+def test_csv_lender_reads_the_common_file(tmp_path):
+    p = tmp_path / "lender.csv"
+    p.write_text(
+        "fin,loan_id,principal,opened,due,amount,paid\n"
+        f"{FIN},X1,3000,2026-05-01,2026-05-31,1000,2026-05-30\n"
+        f"{FIN},X1,3000,2026-05-01,2026-06-30,1000,2026-07-20\n"
+        f"{FIN},X1,3000,2026-05-01,2026-07-30,1000,\n"
+    )
+    c = CsvLender("lender-c", "C", p, file_date=date(2026, 10, 31))
+    (l,) = c.fetch(FIN)
+    assert len(l.instalments) == 3 and l.instalments[2].paid is None
+    assert l.worst_delay(TODAY) > 90 and c.fresh_as_of() == date(2026, 10, 31)
+    assert c.fetch("999999999999") == []
+
+
+def test_csv_lender_rejects_a_bad_file(tmp_path):
+    p = tmp_path / "bad.csv"
+    p.write_text("fin,loan_id,principal\n1,2,3\n")
+    with pytest.raises(ValueError):
+        CsvLender("lender-c", "C", p)
+    p.write_text("fin,loan_id,principal,opened,due,amount,paid\n1,2,abc,2026-01-01,2026-02-01,10,\n")
+    with pytest.raises(ValueError, match="line 2"):
+        CsvLender("lender-c", "C", p)
+
+
+def test_loan_round_trips_through_the_wire_format():
+    l = loan("L9", 100, n=3, late=(0, 5, 0), paid_upto=2)
+    assert Loan.from_dict(l.to_dict()) == l
+
+
+# ---------------------------------------------------------------- pilot
+def test_assignment_is_stable_and_roughly_even():
+    arms = [assign_arm(f"person-{i}", "salt") for i in range(2000)]
+    assert assign_arm("person-1", "salt") == arms[1]
+    assert 0.45 < arms.count("passport") / len(arms) < 0.55
+
+
+def test_pilot_metrics():
+    log = PilotLog(salt="salt")
+    t0 = datetime(2026, 3, 1, 9, tzinfo=timezone.utc)
+    for i in range(40):
+        app_id, arm = log.open_application(f"p{i}", "lender-b", has_bureau_record=False, applied_at=t0.isoformat())
+        passport = arm == "passport"
+        log.record(app_id, consent_started=passport, consent_completed=passport, usable_score=passport,
+                   decided_at=(t0 + timedelta(hours=2 if passport else 48)).isoformat(),
+                   approved=passport or i % 4 == 0)
+        if passport or i % 4 == 0:
+            log.record(app_id, first_instalment_on_time=True)
+    m = log.metrics()
+    assert m["passport"]["approval_rate"] == 1.0 and m["control"]["approval_rate"] < 1.0
+    assert m["passport"]["median_hours_to_decision"] == 2.0 and m["control"]["median_hours_to_decision"] == 48.0
+    assert m["passport"]["consent_completion_rate"] == 1.0
+    assert m["passport"]["no_record_with_usable_score"] == m["passport"]["applicants"]
+    with pytest.raises(ValueError):
+        log.record(app_id, made_up_field=1)
+
+
+# ---------------------------------------------------------------- back-test
+def test_auc_basics():
+    assert auc([1, 2, 3, 4], [False, False, True, True]) == 1.0
+    assert auc([1, 2, 3, 4], [True, True, False, False]) == 0.0
+
+
+def test_backtest_separates_on_made_up_data():
+    out = run(n=1500)
+    assert out["auc"] > 0.55  # better than chance; the data is invented, so this only checks the plumbing
+    bands = {b["band"].split()[0]: b["repaid_share"] for b in out["by_band"]}
+    assert bands["strong"] > bands["weak"]
+
+
+# ---------------------------------------------------------------- HTTP interface
+@pytest.fixture
+def client():
+    return TestClient(create_app(demo=True, secret="test-secret"))
+
+
+B = {"X-Lender-Key": "demo-key-b"}
+
+
+def test_full_flow_over_http(client):
+    assert client.get("/health").json()["ok"]
+    assert client.get("/").status_code == 200
+    r = client.post("/v1/consents", headers=B, json={"fin": FIN, "purpose": "Loan application", "days": 7}).json()
+    cid, code = r["consent_id"], r["demo_code"]
+    assert client.post("/v1/checks", headers=B, json={"fin": FIN, "consent_id": cid}).status_code == 403
+    assert client.post(f"/v1/consents/{cid}/confirm", json={"fin": FIN, "code": code}).json()["status"] == "active"
+    out = client.post("/v1/checks", headers=B, json={"fin": FIN, "consent_id": cid}).json()
+    assert out["usable"] and out["band"] == "strong" and "advise" in out["advice_only"]
+    assert client.get("/health").json()["audit_intact"]
+
+
+def test_http_refuses_unknown_lender_and_bad_input(client):
+    assert client.post("/v1/consents", headers={"X-Lender-Key": "nope"},
+                       json={"fin": FIN, "purpose": "Loan"}).status_code == 401
+    assert client.post("/v1/consents", headers=B, json={"fin": "123", "purpose": "Loan"}).status_code == 400
+    assert client.post("/v1/consents", headers=B, json={"fin": FIN, "purpose": "Loan", "days": 400}).status_code == 422
+
+
+def test_http_person_view_needs_fayda_check(client):
+    assert client.get("/v1/me/passport").status_code == 401
+    otp = client.post("/v1/me/otp", json={"fin": FIN}).json()
+    assert client.post("/v1/me/session", json={"fin": FIN, "txn_id": otp["txn_id"], "code": "wrong"}).status_code == 422
+    other = "111111" if otp["demo_code"] != "111111" else "222222"
+    assert client.post("/v1/me/session", json={"fin": FIN, "txn_id": otp["txn_id"], "code": other}).status_code == 401
+    otp = client.post("/v1/me/otp", json={"fin": FIN}).json()
+    token = client.post("/v1/me/session", json={"fin": FIN, "txn_id": otp["txn_id"], "code": otp["demo_code"]}).json()["token"]
+    me = client.get("/v1/me/passport", headers={"Authorization": f"Bearer {token}"}).json()
+    assert me["usable"] and len(me["loans"]) == 6
+    d = client.post("/v1/me/disputes", headers={"Authorization": f"Bearer {token}"},
+                    json={"lender_id": "lender-a", "loan_id": "A0", "message": "Paid on time"})
+    assert d.status_code == 200
+    assert len(client.get("/v1/lender/disputes", headers={"X-Lender-Key": "demo-key-a"}).json()) == 1
+
+
+def test_http_pilot(client):
+    r = client.post("/v1/pilot/applications", headers=B, json={"fin": FIN, "has_bureau_record": False}).json()
+    assert r["arm"] in ("passport", "control")
+    again = client.post("/v1/pilot/applications", headers=B, json={"fin": FIN, "has_bureau_record": False}).json()
+    assert again["arm"] == r["arm"]  # same person, same group
+    assert client.patch(f"/v1/pilot/applications/{r['application_id']}", headers=B, json={"approved": True}).status_code == 200
+    assert client.patch("/v1/pilot/applications/none", headers=B, json={"approved": True}).status_code == 404
+    m = client.get("/v1/pilot/metrics", headers=B).json()
+    assert m[r["arm"]]["applicants"] == 2
+
+
+def test_demo_cases_cover_the_range():
+    bands = {}
+    for fin, p in demo_people(TODAY).items():
+        r = score(p["loans"], TODAY)
+        bands[fin] = r.band if r.usable else "none"
+    assert bands["100000000001"] == "strong"
+    assert bands["100000000004"] == "weak"
+    assert bands["100000000005"] == "none"
+
+
+# ================================================================ added with version 0.2
+from passport.adapters import superlender
+from passport.score import FittedScorecard, PointsTable, load_model
+
+
+def test_fitted_scorecard_scores_thin_files_and_orders_people():
+    v2 = load_model("v2")
+    thin = v2.score([loan("L1", 60, n=1, late=(0,))], TODAY)           # one payment only
+    assert thin.usable and not PointsTable().score([loan("L1", 60, n=1, late=(0,))], TODAY).usable
+    good = v2.score([loan(f"L{i}", 60 + 40 * i, n=1, late=(0,)) for i in range(8)], TODAY)
+    bad = v2.score([loan(f"L{i}", 60 + 40 * i, n=1, late=(45,)) for i in range(2)], TODAY)
+    assert good.score > thin.score > bad.score
+    assert good.band == "strong" and bad.band == "weak"
+    assert good.model == "scorecard-v2-reference" and 1 <= len(bad.reasons) <= 3
+    assert not v2.score([], TODAY).usable
+
+
+def test_model_file_must_match_features():
+    spec = dict(load_model("v2").spec, features=["something_else"])
+    with pytest.raises(ValueError):
+        FittedScorecard(spec)
+
+
+def test_reference_model_reports_how_it_was_checked():
+    r = load_model("v2").spec["report"]
+    assert r["people_scored"] > 3000 and 0.65 < r["auc_held_out"] < 0.80
+    t = r["repaid_share_by_third"]
+    assert t["top"] > t["middle"] > t["bottom"]
+
+
+def test_superlender_adapter_reads_the_public_format(tmp_path):
+    (tmp_path / "trainprevloans.csv").write_text(
+        "customerid,systemloanid,loannumber,approveddate,creationdate,loanamount,totaldue,termdays,closeddate,referredby,firstduedate,firstrepaiddate\n"
+        "c1,1,1,2017-01-01 10:00:00.000000,x,10000,11500,30,2017-01-28 09:00:00.000000,,2017-01-31 00:00:00.000000,2017-01-28 09:00:00.000000\n"
+        "c1,2,2,2017-02-05 10:00:00.000000,x,20000,24000,60,2017-05-20 09:00:00.000000,,2017-03-07 00:00:00.000000,2017-03-06 09:00:00.000000\n")
+    (tmp_path / "trainperf.csv").write_text(
+        "customerid,systemloanid,loannumber,approveddate,creationdate,loanamount,totaldue,termdays,referredby,good_bad_flag\n"
+        "c1,3,3,2017-07-01 10:00:00.000000,x,20000,24000,30,,Bad\n"
+        "c2,4,1,2017-07-02 10:00:00.000000,x,10000,11500,30,,Good\n")
+    c1, c2 = superlender.load(tmp_path)
+    assert len(c1.loans) == 2 and not c1.repaid and c2.loans == () and c2.repaid
+    late = [l for l in c1.loans if l.loan_id == "2"][0]
+    assert len(late.instalments) == 2 and late.worst_delay(c1.as_of) > 30
+
+
+def test_challenger_is_logged_but_never_shown(svc):
+    s, identity = svc
+    s.challenger = load_model("v2")
+    c = give_consent(s, identity)
+    out = s.check(FIN, "lender-b", c.id, as_of=TODAY)
+    assert out.result.model == "points-table-v1"
+    import json
+    row = s.store.db.execute("SELECT detail FROM audit WHERE event = 'check'").fetchone()
+    assert json.loads(row["detail"])["challenger"]["model"] == "scorecard-v2-reference"
+
+
+def test_locked_passport_blocks_requests(svc, monkeypatch):
+    s, identity = svc
+    s.lock(FIN, True)
+    with pytest.raises(PassportError) as e:
+        s.request_consent(FIN, "lender-b", "Loan application", 7)
+    assert e.value.code == "locked"
+    assert s.lock(FIN, False) and s.is_locked(FIN)          # unlocking only starts a 24-hour wait
+    import passport.consent as cm
+    real_now = cm.now
+    monkeypatch.setattr(cm, "now", lambda: real_now() + timedelta(hours=25))
+    assert not s.is_locked(FIN)
+    assert give_consent(s, identity).status == "active"
+
+
+def test_requests_to_one_person_are_limited(svc):
+    s, _ = svc
+    for _ in range(s.MAX_REQUESTS_PER_PERSON_PER_HOUR):
+        s.request_consent(FIN, "lender-b", "Loan application", 7)
+    with pytest.raises(PassportError) as e:
+        s.request_consent(FIN, "lender-b", "Loan application", 7)
+    assert e.value.code == "too_many"
+
+
+def test_tips_match_the_record():
+    weak = PointsTable().score([loan("L0", 400)] + [loan(f"O{i}", 120, n=3, late=(0, 0, 0), paid_upto=1) for i in range(3)], TODAY)
+    tips = " ".join(PassportService.tips(weak))
+    assert "overdue" in tips and "Finish one loan" in tips
+    assert "starts your record" in PassportService.tips(PointsTable().score([], TODAY))[0]
+    strong = PointsTable().score([loan(f"L{i}", 100 + 60 * i) for i in range(5)], TODAY)
+    assert PassportService.tips(strong) == ["Keep paying on time. Your record is in good shape."]
+
+
+def test_dispute_can_be_answered_by_the_lender_only(client):
+    otp = client.post("/v1/me/otp", json={"fin": FIN}).json()
+    token = client.post("/v1/me/session", json={"fin": FIN, "txn_id": otp["txn_id"], "code": otp["demo_code"]}).json()["token"]
+    auth = {"Authorization": f"Bearer {token}"}
+    did = client.post("/v1/me/disputes", headers=auth,
+                      json={"lender_id": "lender-a", "loan_id": "A0", "message": "Paid on time"}).json()["dispute_id"]
+    A = {"X-Lender-Key": "demo-key-a"}
+    assert client.post(f"/v1/lender/disputes/{did}/answer", headers=B, json={"outcome": "upheld", "answer": "not ours"}).status_code == 404
+    assert client.post(f"/v1/lender/disputes/{did}/answer", headers=A, json={"outcome": "maybe", "answer": "hmm"}).status_code == 400
+    assert client.post(f"/v1/lender/disputes/{did}/answer", headers=A,
+                       json={"outcome": "corrected", "answer": "Fixed the payment date"}).status_code == 200
+    d = client.get("/v1/lender/disputes", headers=A).json()[0]
+    assert d["status"] == "corrected" and d["answer_due"] and not d["overdue"]
+
+
+def test_person_can_lock_over_http_and_sees_tips(client):
+    otp = client.post("/v1/me/otp", json={"fin": FIN}).json()
+    token = client.post("/v1/me/session", json={"fin": FIN, "txn_id": otp["txn_id"], "code": otp["demo_code"]}).json()["token"]
+    auth = {"Authorization": f"Bearer {token}"}
+    me = client.get("/v1/me/passport", headers=auth).json()
+    assert me["how_to_improve"] and me["locked"] is False and me["model"] == "points-table-v1"
+    assert client.post("/v1/me/lock", headers=auth, json={"locked": True}).json()["locked"] is True
+    assert client.post("/v1/consents", headers=B, json={"fin": FIN, "purpose": "Loan application"}).status_code == 403
+
+
+def test_basic_phone_menu_can_approve(client):
+    r = client.post("/v1/consents", headers=B, json={"fin": FIN, "purpose": "Loan application"}).json()
+    say = lambda text: client.post("/ussd", json={"sessionId": "s1", "phoneNumber": "+251900000000", "text": text, "fin": FIN}).json()["reply"]
+    assert say("").startswith("CON Bank B asks")
+    assert say("1").startswith("CON Enter the 6-digit code")
+    assert say("1*000000" if r["demo_code"] != "000000" else "1*111111").startswith("END The code did not match")
+    assert say(f"1*{r['demo_code']}").startswith("END Agreed")
+    assert client.post("/v1/checks", headers=B, json={"fin": FIN, "consent_id": r["consent_id"]}).json()["usable"]
+
+
+def test_basic_phone_menu_can_refuse_and_lock(client):
+    r = client.post("/v1/consents", headers=B, json={"fin": FIN, "purpose": "Loan application"}).json()
+    say = lambda text: client.post("/ussd", json={"sessionId": "s2", "phoneNumber": "+251900000000", "text": text, "fin": FIN}).json()["reply"]
+    assert say("2").startswith("END Refused")
+    assert client.post("/v1/checks", headers=B, json={"fin": FIN, "consent_id": r["consent_id"]}).status_code == 403
+    assert "No lender is asking" in say("")
+    assert say("9").startswith("END Your record is locked")
+    assert client.post("/v1/consents", headers=B, json={"fin": FIN, "purpose": "Loan application"}).status_code == 403
+
+
+def test_model_comparison_and_health(client):
+    r = client.post("/v1/consents", headers=B, json={"fin": FIN, "purpose": "Loan application"}).json()
+    client.post(f"/v1/consents/{r['consent_id']}/confirm", json={"fin": FIN, "code": r["demo_code"]})
+    client.post("/v1/checks", headers=B, json={"fin": FIN, "consent_id": r["consent_id"]})
+    cmp = client.get("/v1/models/comparison", headers=B).json()
+    assert cmp["checks"] == 1 and cmp["challenger"] == "scorecard-v2-reference"
+    assert sum(cmp["shown_band / challenger_band"].values()) == 1
+    assert client.get("/health").json()["model"] == "points-table-v1"
+
+
+def test_refuses_to_start_without_a_secret_outside_demo(monkeypatch):
+    monkeypatch.delenv("PASSPORT_SECRET", raising=False)
+    with pytest.raises(RuntimeError):
+        create_app(demo=False)
+
+
+def test_real_lender_keys_are_stored_only_as_hashes():
+    app = create_app(demo=False, secret="s", lender_keys={"super-secret-key": "lender-z"}, challenger=None)
+    c = TestClient(app)
+    assert c.get("/v1/lender/disputes", headers={"X-Lender-Key": "super-secret-key"}).status_code == 200
+    assert c.get("/v1/lender/disputes", headers={"X-Lender-Key": "wrong"}).status_code == 401
+    assert c.get("/demo/people").status_code == 404
+
+
+# ================================================================ added with version 0.3
+from passport.monitor import drift_status, psi, record_signals, request_signals
+
+
+def test_psi_is_near_zero_for_same_spread_and_large_for_a_shift():
+    import random
+    rng = random.Random(1)
+    a = [rng.gauss(70, 10) for _ in range(4000)]
+    b = [rng.gauss(70, 10) for _ in range(4000)]
+    c = [rng.gauss(50, 10) for _ in range(4000)]
+    assert psi(a, b) < 0.02 and drift_status(psi(a, b)) == "stable"
+    assert psi(a, c) > 0.25 and drift_status(psi(a, c)) == "alarm"
+
+
+def test_many_new_loans_and_many_lenders_are_flagged():
+    quick = [loan(f"N{i}", 20 + 10 * i, n=3, paid_upto=0, lender=f"lender-{i}") for i in range(3)]
+    codes = {s.code for s in record_signals(quick, TODAY)}
+    assert codes == {"MANY_NEW_LOANS", "OPEN_AT_MANY_LENDERS"}
+    assert record_signals([loan("L1", 400), loan("L2", 300)], TODAY) == []
+
+
+def test_stacking_is_flagged_when_several_lenders_ask(svc):
+    s, identity = svc
+    for name in ("lender-c", "lender-d"):
+        s.register_lender(InMemoryLender(name, name))
+    for name in ("lender-b", "lender-c"):
+        s.request_consent(FIN, name, "Loan application", 7)
+    key = fin_key(FIN, "secret")
+    assert request_signals(s.store, key) == []
+    c = s.request_consent(FIN, "lender-d", "Loan application", 7)
+    assert [x.code for x in request_signals(s.store, key)] == ["STACKING"]
+    s.confirm_consent(c.id, FIN, identity.peek_code(c.txn_id))
+    out = s.check(FIN, "lender-d", c.id, as_of=TODAY)
+    assert any(x.code == "STACKING" for x in out.signals)
+    assert out.result.usable  # a signal warns; it never changes the score or refuses anyone
+
+
+def test_wrong_codes_are_flagged(svc):
+    s, identity = svc
+    for _ in range(3):
+        c = s.request_consent(FIN, "lender-b", "Loan application", 7)
+        wrong = "000000" if identity.peek_code(c.txn_id) != "000000" else "111111"
+        with pytest.raises(PassportError):
+            s.confirm_consent(c.id, FIN, wrong)
+    assert "FAILED_CODES" in [x.code for x in request_signals(s.store, fin_key(FIN, "secret"))]
+
+
+def test_http_check_carries_signals_and_drift_endpoint(client):
+    r = client.post("/v1/consents", headers=B, json={"fin": "100000000004", "purpose": "Loan application"}).json()
+    client.post(f"/v1/consents/{r['consent_id']}/confirm", json={"fin": "100000000004", "code": r["demo_code"]})
+    out = client.post("/v1/checks", headers=B, json={"fin": "100000000004", "consent_id": r["consent_id"]}).json()
+    assert isinstance(out["signals"], list)
+    assert client.get("/v1/models/drift", headers=B).json()["status"] == "not enough checks yet"
+
+
+def test_large_study_report_is_present_and_consistent():
+    import json
+    from pathlib import Path
+    r = json.loads((Path(__file__).resolve().parent.parent / "docs" / "large_study.json").read_text())
+    assert r["people_with_history_at_other_lenders"] > 250_000 and r["monthly_repayment_records"] > 27_000_000
+    assert r["auc"]["boosted_28_facts"] > r["auc"]["scorecard_7_facts"] > 0.55
+    worst, best = r["default_rate_by_tenth_worst_first"]["boosted"][0], r["default_rate_by_tenth_worst_first"]["boosted"][-1]
+    assert worst > 4 * best
+
+
+# ================================================================ added with version 0.4
+from passport.network import HOUSEHOLD, RING_SIZE, Network
+
+
+def _net():
+    store = ConsentStore()
+    return Network(store.db, "secret")
+
+
+def test_household_sharing_is_only_noted_but_many_identities_on_one_phone_is_a_warning():
+    n = _net()
+    for i in range(HOUSEHOLD):
+        n.observe(f"p{i}", device_id="handset-1")
+    assert [(s.code, s.level) for s in n.signals("p0")] == [("SHARED_DEVICE", "note")]
+    n.observe("p9", device_id="handset-1")
+    assert ("SHARED_DEVICE", "warning") in [(s.code, s.level) for s in n.signals("p0")]
+
+
+def test_only_fingerprints_of_phone_and_device_are_stored():
+    n = _net()
+    n.observe("p1", device_id="IMEI-356938035643809", phone="+251911234567")
+    dump = "\n".join(n.db.iterdump())
+    assert "356938035643809" not in dump and "911234567" not in dump
+    n.observe("p2", phone="0911 234 567".replace("0911", "+251911"))   # same number, different spacing
+    assert ("SHARED_PHONE", "note") in [(s.code, s.level) for s in n.signals("p1")]
+
+
+def test_one_person_on_many_handsets_is_flagged():
+    n = _net()
+    for i in range(4):
+        n.observe("p1", device_id=f"handset-{i}")
+    assert "MANY_DEVICES" in [s.code for s in n.signals("p1")]
+
+
+def test_ring_is_found_through_chains_of_shared_phones():
+    n = _net()
+    # a chain: p0-p1 share handset a, p1-p2 share number b, p2-p3 share handset c, and so on
+    for i in range(RING_SIZE - 1):
+        kind = {"device_id": f"h{i}"} if i % 2 == 0 else {"phone": f"+2519000000{i}"}
+        n.observe(f"p{i}", **kind)
+        n.observe(f"p{i + 1}", **kind)
+    assert n.ring("p0") == {f"p{i}" for i in range(RING_SIZE)}
+    assert "RING" in [s.code for s in n.signals("p0")]
+    assert n.signals("someone-else") == []
+
+
+def test_link_to_a_reported_person_is_flagged_even_in_a_small_group():
+    n = _net()
+    n.observe("p1", phone="+251900000001")
+    n.observe("p2", phone="+251900000001")
+    n.report_fraud("p2", "lender-a", "Took a loan with a stolen identity")
+    codes = [s.code for s in n.signals("p1")]
+    assert "RING_HAS_FRAUD" in codes and "RING" not in codes
+    assert "REPORTED" in [s.code for s in n.signals("p2")]
+
+
+def test_recent_sim_change_is_flagged():
+    n = _net()
+    assert [s.code for s in n.signals("p1", sim_changed_days=2)] == ["NEW_SIM"]
+    assert n.signals("p1", sim_changed_days=90) == []
+
+
+def test_police_case_pattern_is_caught():
+    """A small version of the October 2026 case: few handsets, many identities."""
+    n = _net()
+    suspects = [f"s{i}" for i in range(12)]
+    for i, person in enumerate(suspects):
+        n.observe(person, device_id=f"handset-{i % 3}", phone=f"+25190000{i:04d}")
+    honest = [f"h{i}" for i in range(50)]
+    for i, person in enumerate(honest):
+        n.observe(person, device_id=f"own-handset-{i // 2}", phone=f"+25191000{i:04d}")   # pairs share a household phone
+    flagged = [p for p in suspects + honest if any(s.level == "warning" for s in n.signals(p))]
+    assert set(flagged) == set(suspects)
+
+
+def test_network_signals_reach_the_check_over_http(client):
+    for i in range(4):
+        fin_i = f"10000000000{i + 1}"
+        client.post("/v1/consents", headers=B, json={"fin": fin_i, "purpose": "Loan application", "device_id": "kiosk-7"})
+    r = client.post("/v1/consents", headers=B, json={"fin": "100000000005", "purpose": "Loan application",
+                                                     "device_id": "kiosk-7", "phone": "+251911000000"}).json()
+    client.post(f"/v1/consents/{r['consent_id']}/confirm", json={"fin": "100000000005", "code": r["demo_code"]})
+    assert client.post("/v1/lender/fraud-reports", headers=B, json={"fin": FIN, "reason": "Forged documents"}).status_code == 200
+    out = client.post("/v1/checks", headers=B, json={"fin": "100000000005", "consent_id": r["consent_id"],
+                                                     "sim_changed_days": 1}).json()
+    codes = {s["code"] for s in out["signals"]}
+    assert {"SHARED_DEVICE", "RING_HAS_FRAUD", "NEW_SIM"} <= codes
+    assert out["usable"] is False  # no history: still not scored; the warnings stand beside the result
+
+
+# ================================================================ added with version 0.5
+from passport.cases import CaseTracker
+from passport.onboarding import Onboarding, check_file
+
+GOOD_FILE = ("fin,loan_id,principal,opened,due,amount,paid\n"
+             "100000000001,X1,3000,2026-05-01,2026-05-31,1500,2026-05-30\n"
+             "100000000001,X1,3000,2026-05-01,2026-06-30,1500,\n")
+
+
+def test_case_is_routed_and_followed_under_one_number_across_channels():
+    t = CaseTracker(ConsentStore().db)
+    t0 = datetime(2026, 12, 1, 9, tzinfo=timezone.utc)
+    c = t.open("p1", "fingerprint_failed", "counter", "om", at=t0)
+    assert c["route"] == "recapture" and "fingerprints" in c["next_step"] and "fin_key" not in c
+    again = t.open("p1", "fingerprint_failed", "menu", "om", at=t0 + timedelta(hours=1))   # same problem, another channel
+    assert again["id"] == c["id"] and again["contacts"] == 2 and again["channels_used"] == ["counter", "menu"]
+    other = t.open("p1", "record_mismatch", "call", "om", at=t0)
+    assert other["id"] != c["id"] and len(t.queue("recapture")) == 1
+    t.close(c["id"], "rechecked_ok", "counter", at=t0 + timedelta(hours=5))
+    t.close(other["id"], "corrected", "call", at=t0 + timedelta(hours=1))
+    m = t.metrics()
+    assert m["closed"] == 2 and m["ended_in_correction_or_successful_recheck"] == 1.0
+    assert m["resolved_at_first_contact"] == 0.5 and m["cases_followed_across_more_than_one_channel"] == 1
+    assert m["median_hours_to_resolution"] == 5.0 and t.queue("recapture") == []
+    with pytest.raises(ValueError):
+        t.close(c["id"], "corrected", "counter")           # already closed
+    with pytest.raises(ValueError):
+        t.open("p1", "something_else", "counter")
+    with pytest.raises(ValueError):
+        t.open("p1", "fin_not_found", "counter", "fr")     # not one of the five languages
+
+
+def test_file_check_names_every_problem_with_its_line():
+    assert check_file(GOOD_FILE) == {"passed": True, "rows": 2, "problems": []}
+    bad = ("fin,loan_id,principal,opened,due,amount,paid\n"
+           "123,X1,abc,2026-05-01,2026-04-01,1500,31/05/2026\n")
+    r = check_file(bad)
+    assert not r["passed"] and all(p.startswith("Line 2") for p in r["problems"]) and len(r["problems"]) == 4
+    assert check_file("fin,loan_id\n1,2\n")["problems"][0].startswith("Missing columns")
+    assert "no rows" in check_file("fin,loan_id,principal,opened,due,amount,paid\n")["problems"][0]
+
+
+def test_partner_connects_itself_and_measures_come_out():
+    o = Onboarding(ConsentStore().db)
+    t0 = datetime(2026, 12, 1, 9, tzinfo=timezone.utc)
+    p = o.request("Bank Z", "bank", at=t0)
+    pid = p["partner_id"]
+    assert p["stage"] == "documents" and not p["live"]
+    with pytest.raises(ValueError):
+        o.run_conformance(pid, GOOD_FILE)                               # not yet at that stage
+    first = o.submit_documents(pid, {"licence": "doc-1"}, at=t0 + timedelta(hours=2))
+    assert first["accepted"] is False and "technical_contact" in first["missing"]
+    docs = {"licence": "doc-1", "data_protection_contact": "a@b.et", "technical_contact": "c@b.et"}
+    ok = o.submit_documents(pid, docs, at=t0 + timedelta(hours=3))
+    assert ok["accepted"] and ok["stage"] == "conformance" and ok["test_key"].startswith("test-")
+    failed = o.run_conformance(pid, "fin,loan_id\n1,2\n", at=t0 + timedelta(days=1))
+    assert not failed["live"] and not failed["report"]["passed"]
+    done = o.run_conformance(pid, GOOD_FILE, at=t0 + timedelta(days=2))
+    assert done["live"] and done["stage"] == "live"
+
+    quick = o.request("Lender Y", "lender", at=t0)
+    o.submit_documents(quick["partner_id"], docs, at=t0 + timedelta(hours=1))
+    o.run_conformance(quick["partner_id"], GOOD_FILE, at=t0 + timedelta(hours=2))
+
+    a = o.ask(pid, "What columns does the file format need?", at=t0)
+    assert a["status"] == "answered at once" and "fin, loan_id" in a["answer"]
+    b = o.ask(pid, "Can our parent group sign for three subsidiaries?", at=t0)
+    assert b["status"] == "sent to staff" and len(o.open_questions()) == 1
+    o.answer(b["question_id"], "Yes, one agreement can cover them.", at=t0 + timedelta(hours=6))
+    m = o.metrics()
+    assert m["live"] == 2 and m["baseline_days"] == 14 and m["median_days_request_to_live"] <= 2.0
+    assert m["completed_right_first_time"] == 0.5 and m["questions_answered_at_once"] == 0.5
+    assert m["median_hours_to_answer"] == 6.0 and m["questions_per_partner"] == 1.0
+
+
+def test_cases_and_onboarding_over_http(client):
+    c = client.post("/v1/cases", headers=B, json={"fin": FIN, "kind": "code_not_received", "channel": "counter", "language": "ti"}).json()
+    assert c["route"] == "phone_update"
+    assert client.post("/v1/cases", headers=B, json={"fin": FIN, "kind": "nope", "channel": "counter"}).status_code == 400
+    closed = client.post(f"/v1/cases/{c['id']}", headers=B, json={"channel": "counter", "outcome": "corrected"}).json()
+    assert closed["status"] == "closed"
+    assert client.get("/v1/cases/metrics", headers=B).json()["resolved_at_first_contact"] == 1.0
+    otp = client.post("/v1/me/otp", json={"fin": FIN}).json()
+    token = client.post("/v1/me/session", json={"fin": FIN, "txn_id": otp["txn_id"], "code": otp["demo_code"]}).json()["token"]
+    assert len(client.get("/v1/me/cases", headers={"Authorization": f"Bearer {token}"}).json()) == 1
+
+    pid = client.post("/v1/partners", json={"name": "Bank Z", "kind": "bank"}).json()["partner_id"]
+    docs = {"licence": "x", "data_protection_contact": "y", "technical_contact": "z"}
+    assert client.post(f"/v1/partners/{pid}/documents", json={"documents": docs}).json()["stage"] == "conformance"
+    assert client.post(f"/v1/partners/{pid}/conformance", json={"file_text": GOOD_FILE}).json()["live"] is True
+    assert client.post(f"/v1/partners/{pid}/questions", json={"question": "How much is the fee?"}).json()["status"] == "answered at once"
+    assert client.get("/v1/partners/none").status_code == 404
+    assert client.get("/v1/onboarding/metrics", headers=B).json()["live"] == 1
+
+
+# ================================================================ added with version 0.6
+from passport import i18n
+
+
+def test_ethiopian_calendar_conversion():
+    assert i18n.to_ethiopian(date(2023, 9, 12)) == (2016, 1, 1)     # new year after a leap year
+    assert i18n.to_ethiopian(date(2026, 9, 11)) == (2019, 1, 1)     # Enkutatash
+    assert i18n.to_ethiopian(date(2026, 11, 27)) == (2019, 3, 18)   # Hidar 18
+    assert i18n.to_ethiopian(date(2027, 1, 7)) == (2019, 4, 29)     # Genna: Tahsas 29
+    assert i18n.to_ethiopian(date(2027, 9, 10)) == (2019, 13, 5)    # last day of Pagume
+    assert "ኅዳር 18" in i18n.show_date(date(2026, 11, 27), "am")
+    assert i18n.show_date(date(2026, 11, 27)) == "2026-11-27 (Hidar 18, 2019 E.C.)"
+
+
+def test_every_text_has_english_and_amharic_and_the_same_blanks():
+    import re
+    for key, entry in i18n.TEXT.items():
+        assert "en" in entry and "am" in entry, key
+        blanks = lambda s: sorted(re.findall(r"{(\w+)}", s))
+        assert blanks(entry["en"]) == blanks(entry["am"]), key
+    todo = i18n.missing()
+    assert todo["am"] == [] and len(todo["om"]) == len(i18n.TEXT)   # honest: three languages not written yet
+    assert i18n.t("menu.locked", "om") == i18n.t("menu.locked", "en")  # falls back to English
+
+
+def test_menu_and_tips_in_amharic(client):
+    r = client.post("/v1/consents", headers=B, json={"fin": FIN, "purpose": "Loan application"}).json()
+    assert "አይንገሩ" in r["demo_message"]["am"] and r["demo_code"] in r["demo_message"]["am"]
+    assert "Never tell this code" in r["demo_message"]["en"] and "shared" in r["demo_message"]["en"]
+    say = lambda text: client.post("/ussd", json={"sessionId": "am1", "phoneNumber": "+2519", "text": text,
+                                                  "fin": FIN, "language": "am"}).json()["reply"]
+    assert "እስማማለሁ" in say("")
+    done = say(f"1*{r['demo_code']}")
+    assert done.startswith("END ተስማምተዋል") and "ዓ.ም" in done
+    otp = client.post("/v1/me/otp", json={"fin": FIN}).json()
+    token = client.post("/v1/me/session", json={"fin": FIN, "txn_id": otp["txn_id"], "code": otp["demo_code"]}).json()["token"]
+    me = client.get("/v1/me/passport?language=am", headers={"Authorization": f"Bearer {token}"}).json()
+    assert me["how_to_improve"] == [i18n.t("tip.good", "am")]
+    langs = client.get("/v1/languages").json()
+    assert langs["still_to_translate"]["am"] == 0 and langs["still_to_translate"]["ti"] > 0
+
+
+def test_lender_that_was_down_is_retried(svc):
+    s, identity = svc
+
+    class Flaky(LenderConnector):
+        lender_id, name, up = "lender-x", "X", False
+
+        def fetch(self, fin):
+            if not self.up:
+                raise RuntimeError("down")
+            return []
+
+    flaky = Flaky()
+    s.register_lender(flaky)
+    s.publish_directory("lender-x", [FIN])
+    c = give_consent(s, identity)
+    assert s.check(FIN, "lender-b", c.id, as_of=TODAY).lenders_failed == ("lender-x",)
+    assert s.retry_missed() == []                     # still down: nothing to tell anyone
+    flaky.up = True
+    assert s.retry_missed() == [{"consent_id": c.id, "asking_lender": "lender-b", "lender_back": "lender-x"}]
+    assert s.retry_missed() == []                     # told once
+    assert s.check(FIN, "lender-b", c.id, as_of=TODAY).lenders_failed == ()
+
+
+def test_balance_and_limit_travel_with_the_record(tmp_path):
+    l = Loan("L1", "lender-a", 5000.0, TODAY - timedelta(days=40),
+             (Instalment(TODAY + timedelta(days=20), 5000.0, None),), balance=3200.0, limit=8000.0)
+    assert Loan.from_dict(l.to_dict()) == l
+    from passport.score import facts
+    f = facts([l], TODAY)
+    assert f["debt_now"] == 3200.0 and f["debt_to_limit"] == 0.4
+    assert facts([loan("L2", 100)], TODAY)["debt_now"] is None
+    p = tmp_path / "f.csv"
+    p.write_text("fin,loan_id,principal,opened,due,amount,paid,balance,limit\n"
+                 f"{FIN},X1,3000,2026-05-01,2026-12-31,3000,,1200,\n")
+    (got,) = CsvLender("lender-c", "C", p).fetch(FIN)
+    assert got.balance == 1200.0 and got.limit is None
+
+
+# ================================================================ added with version 0.7 (national scale)
+from passport import policy
+from passport.billing import price_for, statement
+from passport.monitor import amount_signal, lender_quality, staff_review
+
+
+def test_old_closed_loans_are_forgotten_but_recent_ones_count():
+    old_bad = loan("OLD", 6 * 365 + 200, late=(80, 80))
+    recent = [loan(f"L{i}", 100 + 60 * i) for i in range(3)]
+    kept, note = policy.apply([old_bad] + recent, TODAY)
+    assert note["forgotten"] == 1 and len(kept) == 3
+    assert PointsTable().score(kept, TODAY).score > PointsTable().score([old_bad] + recent, TODAY).score
+
+
+def test_forbearance_period_does_not_count_against_people():
+    hit = loan("H1", 200, n=3, late=(0, 40, 0))            # second payment 40 days late
+    due = hit.instalments[1].due
+    window = policy.Forbearance(due - timedelta(days=5), due + timedelta(days=20), "Network shutdown")
+    kept, note = policy.apply([hit, loan("H2", 400), loan("H3", 500)], TODAY, (window,))
+    assert note["payments_given_forbearance"] >= 1
+    assert facts_of(kept)["longest_delay_days"] == 0 and facts_of([hit])["longest_delay_days"] == 40
+    only_a = policy.Forbearance(window.start, window.end, "One lender's outage", lenders=("someone-else",))
+    kept, note = policy.apply([hit], TODAY, (only_a,))
+    assert note["payments_given_forbearance"] == 0
+
+
+def facts_of(loans):
+    from passport.score import facts
+    return facts(loans, TODAY)
+
+
+def test_disputed_entry_is_left_out_until_answered(svc):
+    s, identity = svc
+    s.lenders["lender-a"].add(FIN, loan("BAD", 150, late=(60, 60)))
+    c = give_consent(s, identity)
+    before = s.check(FIN, "lender-b", c.id, as_of=TODAY)
+    did = s.dispute(FIN, "lender-a", "BAD", "This loan is not mine.")
+    during = s.check(FIN, "lender-b", c.id, as_of=TODAY)
+    assert during.left_out["under_dispute"] == 1 and during.result.score > before.result.score
+    s.store.answer_dispute(did, "lender-a", "upheld", "Checked: it is theirs.")
+    after = s.check(FIN, "lender-b", c.id, as_of=TODAY)
+    assert after.left_out["under_dispute"] == 0 and after.result.score == before.result.score
+
+
+def test_directory_means_only_lenders_holding_a_record_are_asked(svc):
+    s, identity = svc
+    calls = []
+
+    class Counting(InMemoryLender):
+        def fetch(self, fin):
+            calls.append(self.lender_id)
+            return super().fetch(fin)
+
+    for i in range(20):                                   # twenty lenders that hold nothing for this person
+        s.register_lender(Counting(f"other-{i}", f"Other {i}", {"100000000009": []}))
+    c = give_consent(s, identity)
+    out = s.check(FIN, "lender-b", c.id, as_of=TODAY)
+    assert calls == [] and out.lenders_asked == 1 and out.result.usable
+
+    class NoDirectory(LenderConnector):                   # a live lender that has sent no customer list
+        lender_id, name = "legacy", "Legacy"
+
+        def fetch(self, fin):
+            calls.append(fin)
+            return []
+
+    s.register_lender(NoDirectory())
+    out = s.check(FIN, "lender-b", c.id, as_of=TODAY)     # never asked, so it never learns who is applying
+    assert out.lenders_asked == 1 and calls == [] and out.not_asked == ("legacy",)
+    assert s.publish_directory("legacy", [FIN, "not-a-fin"]) == {"added": 1, "removed": 0, "ignored": 1}
+    out = s.check(FIN, "lender-b", c.id, as_of=TODAY)
+    assert out.lenders_asked == 2 and calls == [FIN] and out.not_asked == ()
+    s.publish_directory("legacy", [], remove=[FIN])
+    assert s.check(FIN, "lender-b", c.id, as_of=TODAY).lenders_asked == 1 and calls == [FIN]
+
+
+def test_registered_agent_phone_is_not_a_fraud_ring():
+    n = _net()
+    n.register_shared_point("lender-a", device_id="agent-phone-1")
+    for i in range(40):
+        n.observe(f"customer-{i}", device_id="agent-phone-1")
+    assert n.signals("customer-0") == []
+    n.observe("customer-0", device_id="private-phone")
+    for i in range(1, 5):
+        n.observe(f"customer-{i}", device_id="private-phone")
+    assert "SHARED_DEVICE" in [x.code for x in n.signals("customer-0")]
+
+
+def test_old_phone_links_are_purged():
+    n = _net()
+    n.observe("p1", device_id="h1", at=datetime.now(timezone.utc) - timedelta(days=500))
+    n.observe("p2", device_id="h1")
+    assert n.purge(365) == 1 and n.signals("p2") == []
+
+
+def test_asking_far_above_history_is_noted():
+    assert [x.code for x in amount_signal(5000, 50000)] == ["FAR_ABOVE_HISTORY"]
+    assert amount_signal(5000, 10000) == [] and amount_signal(0, 10000) == [] and amount_signal(5000, None) == []
+
+
+def test_price_depends_on_loan_size_and_answering_lender_earns(svc):
+    assert price_for(1500) < price_for(15000) < price_for(150000) < price_for(1_500_000)
+    s, identity = svc
+    c = give_consent(s, identity)
+    s.check(FIN, "lender-b", c.id, as_of=TODAY, amount_requested=15000)
+    s.check(FIN, "lender-b", c.id, as_of=TODAY, amount_requested=1500)
+    month = datetime.now(timezone.utc).strftime("%Y-%m")
+    st = statement(s.store, month)
+    b, a = st["lenders"]["lender-b"], st["lenders"]["lender-a"]
+    assert b["checks_made"] == 2 and b["fees_owed"] == price_for(15000) + price_for(1500)
+    assert a["checks_answered"] == 2 and a["earned"] == round(0.4 * b["fees_owed"], 2)
+    assert st["kept_by_the_service"] == round(0.6 * b["fees_owed"], 2)
+
+
+def test_lender_with_many_corrected_disputes_is_flagged():
+    store = ConsentStore()
+    for i in range(12):
+        d = store.open_dispute(f"p{i}", "lender-a", f"L{i}", "wrong")
+        store.answer_dispute(d, "lender-a", "corrected" if i < 6 else "upheld", "done")
+    d = store.open_dispute("q", "lender-b", "L", "wrong")
+    q = lender_quality(store)
+    assert q["lender-a"]["status"].startswith("review") and q["lender-a"]["found_wrong_share"] == 0.5
+    assert q["lender-b"]["status"] == "ok"
+
+
+def test_staff_who_keep_looking_without_consent_are_listed(svc):
+    s, _ = svc
+    for _ in range(5):
+        with pytest.raises(PassportError):
+            s.check(FIN, "lender-b", "none", staff="officer-17")
+    with pytest.raises(PassportError):
+        s.check(FIN, "lender-b", "none", staff="officer-3")
+    assert staff_review(s.store) == [{"lender_id": "lender-b", "staff": "officer-17", "refused_checks": 5}]
+
+
+def test_roles_and_new_endpoints_over_http():
+    app = create_app(demo=True, secret="s", lender_keys={"officer-key": "lender-b:officer", "boss-key": "lender-b:manager"})
+    c = TestClient(app)
+    officer, boss = {"X-Lender-Key": "officer-key", "X-Staff-Id": "officer-9"}, {"X-Lender-Key": "boss-key"}
+    r = c.post("/v1/consents", headers=officer, json={"fin": FIN, "purpose": "Loan application"}).json()
+    c.post(f"/v1/consents/{r['consent_id']}/confirm", json={"fin": FIN, "code": r["demo_code"]})
+    out = c.post("/v1/checks", headers=officer, json={"fin": FIN, "consent_id": r["consent_id"], "amount_requested": 100000}).json()
+    assert out["usable"] and "FAR_ABOVE_HISTORY" in [x["code"] for x in out["signals"]] and "left_out" in out
+    month = datetime.now(timezone.utc).strftime("%Y-%m")
+    assert c.get(f"/v1/lender/billing/{month}", headers=officer).status_code == 403     # officers do not see money
+    bill = c.get(f"/v1/lender/billing/{month}", headers=boss).json()
+    assert bill["checks_made"] == 1 and bill["fees_owed"] == price_for(100000)
+    assert c.get("/v1/admin/quality", headers=boss).status_code == 200
+    assert c.post("/v1/admin/forbearance", headers=boss, json={"start": "2026-08-01", "end": "2026-08-20", "label": "Regional network shutdown"}).json()["periods"] == 1
+    assert c.post("/v1/admin/forbearance", headers=boss, json={"start": "2026-08-20", "end": "2026-08-01", "label": "backwards"}).status_code == 400
+    assert c.post("/v1/lender/shared-points", headers=boss, json={"device_id": "branch-tablet-4"}).json()["registered"]
+    assert c.get("/connect").status_code == 200
+
+
+# ================================================================ added with version 0.8: safety for real use
+import json
+import threading
+import time
+
+from passport.config import Settings, load_lenders
+from passport.connectors import HttpLender
+from passport.db import Database
+from passport.sessions import Sessions
+
+A = {"X-Lender-Key": "demo-key-a"}
+OPS = {"X-Lender-Key": "demo-key-ops"}
+MENU = {"sessionId": "x", "phoneNumber": "+251900000000", "text": "9", "fin": FIN}
+
+
+def test_phone_menu_answers_only_the_operator_gateway():
+    off = TestClient(create_app(demo=False, secret="s"))
+    assert off.post("/ussd", json=MENU).status_code == 503            # real mode: off until a gateway key is set
+    c = TestClient(create_app(demo=True, secret="s", ussd_key="gw-key"))
+    assert c.post("/ussd", json=MENU).status_code == 401
+    assert c.post("/ussd", json=MENU, headers={"X-Gateway-Key": "wrong"}).status_code == 401
+    gw = {"X-Gateway-Key": "gw-key"}
+    assert c.post("/ussd", json=MENU, headers=gw).json()["reply"].startswith("END Your record is locked")
+    # nothing is remembered between requests: without the number the caller is not matched to anyone
+    assert "could not match" in c.post("/ussd", json={**MENU, "fin": None, "text": "0"}, headers=gw).json()["reply"]
+
+
+def test_codes_expire_and_old_ones_are_cleared():
+    clock = [0.0]
+    f = MockFayda(clock=lambda: clock[0])
+    txn = f.request_otp(FIN)
+    code = f.peek_code(txn)
+    f.request_otp(FIN)
+    clock[0] += 11 * 60
+    assert f.peek_code(txn) is None and not f.verify_otp(FIN, txn, code)
+    f.request_otp(FIN)
+    assert len(f._pending) == 1
+
+
+def test_sign_in_codes_are_limited_per_person(svc, client):
+    s, _ = svc
+    for _ in range(s.MAX_SIGN_INS_PER_PERSON_PER_HOUR):
+        s.request_sign_in(FIN)
+    with pytest.raises(PassportError) as err:
+        s.request_sign_in(FIN)
+    assert err.value.code == "too_many"
+    codes = [client.post("/v1/me/otp", json={"fin": FIN}).status_code for _ in range(31)]
+    assert codes[:30] == [200] * 30 and codes[30] == 429
+
+
+def test_lenders_see_only_their_own_cases(client):
+    case = {"fin": FIN, "kind": "record_dispute", "channel": "counter"}
+    c = client.post("/v1/cases", headers=B, json=case).json()
+    assert len(c["id"]) == 10
+    assert client.post(f"/v1/cases/{c['id']}", headers=A, json={"channel": "counter", "outcome": "corrected"}).status_code == 404
+    assert client.post(f"/v1/cases/{c['id']}", headers=A, json={"channel": "counter", "note": "x"}).status_code == 404
+    assert client.get("/v1/cases/queue/lender", headers=A).json() == []
+    assert [x["id"] for x in client.get("/v1/cases/queue/lender", headers=B).json()] == [c["id"]]
+    assert [x["id"] for x in client.get("/v1/cases/queue/lender", headers=OPS).json()] == [c["id"]]
+    mine = client.post("/v1/cases", headers=A, json=case).json()
+    assert mine["id"] != c["id"] and mine["contacts"] == 1   # lender A does not join, or read, lender B's case
+
+
+def test_lender_changes_only_its_own_pilot_applications(client):
+    a = client.post("/v1/pilot/applications", headers=B, json={"fin": FIN, "has_bureau_record": False}).json()
+    path = f"/v1/pilot/applications/{a['application_id']}"
+    assert client.patch(path, headers=A, json={"approved": True}).status_code == 404
+    assert client.patch(path, headers=B, json={"approved": True}).status_code == 200
+
+
+def test_forbearance_is_limited_to_own_loans_and_survives_a_restart(tmp_path):
+    db = str(tmp_path / "p.db")
+    keys = {"boss-b": "lender-b:manager", "officer-b": "lender-b:officer", "ops": "service:operator"}
+    c = TestClient(create_app(demo=True, db_path=db, secret="s", lender_keys=keys))
+    span = {"start": "2026-08-01", "end": "2026-08-20", "label": "Bank outage"}
+    declare = lambda key, **extra: c.post("/v1/admin/forbearance", headers={"X-Lender-Key": key}, json={**span, **extra})
+    assert declare("boss-b").json()["applies_to"] == ["lender-b"]
+    assert declare("boss-b", lenders=["lender-a"]).status_code == 403     # cannot excuse another lender's loans
+    assert declare("officer-b").status_code == 403
+    assert declare("ops").json() == {"periods": 2, "applies_to": "every lender"}
+    again = create_app(demo=True, db_path=db, secret="s")
+    assert [f.lenders for f in again.state.service.forbearance] == [("lender-b",), ()]
+
+
+def test_sign_in_survives_a_restart_and_keeps_no_fayda_number(tmp_path):
+    db = str(tmp_path / "p.db")
+    first = TestClient(create_app(demo=True, db_path=db, secret="s"))
+    otp = first.post("/v1/me/otp", json={"fin": FIN}).json()
+    token = first.post("/v1/me/session", json={"fin": FIN, "txn_id": otp["txn_id"], "code": otp["demo_code"]}).json()["token"]
+    restarted = create_app(demo=True, db_path=db, secret="s")
+    second, auth = TestClient(restarted), {"Authorization": f"Bearer {token}"}
+    assert second.get("/v1/me/passport", headers=auth).status_code == 200
+    assert FIN not in "\n".join(restarted.state.service.store.db.iterdump())
+    assert second.delete("/v1/me/session", headers=auth).json()["signed_out"]
+    assert second.get("/v1/me/passport", headers=auth).status_code == 401
+
+
+def test_a_session_token_cannot_be_read_without_the_service_secret():
+    s = Sessions(Database(), "secret")
+    token = s.start(FIN)
+    assert s.who(token) == FIN and FIN not in token
+    assert Sessions(s.db, "another-secret").who(token) is None
+    assert s.who("nonsense") is None and s.who(token + "x") is None
+
+
+def test_audit_chain_stays_whole_when_many_requests_write_at_once(tmp_path):
+    path = str(tmp_path / "a.db")
+    stores = [ConsentStore(path), ConsentStore(path)]     # two connections, as two processes would have
+
+    def write(n):
+        for i in range(40):
+            stores[n % 2].log("event", fin_key=f"k{n}", detail={"i": i})
+
+    threads = [threading.Thread(target=write, args=(n,)) for n in range(8)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert stores[0].db.execute("SELECT COUNT(*) AS n FROM audit").fetchone()["n"] == 320
+    assert stores[0].verify_audit_chain()
+
+
+def test_old_audit_entries_can_be_removed_and_the_chain_still_checks(monkeypatch):
+    import passport.consent as consent_module
+    store = ConsentStore()
+    long_ago = datetime.now(timezone.utc) - timedelta(days=400)
+    monkeypatch.setattr(consent_module, "now", lambda: long_ago)
+    for i in range(5):
+        store.log("old", fin_key="k", detail={"i": i})
+    monkeypatch.undo()
+    for i in range(3):
+        store.log("new", fin_key="k", detail={"i": i})
+    with pytest.raises(ValueError):
+        store.purge(5)                                    # never shorter than 30 days
+    assert store.purge(365) == 5
+    assert [r["event"] for r in store.db.execute("SELECT event FROM audit ORDER BY seq")] == ["new"] * 3 + ["audit_purged"]
+    assert store.verify_audit_chain() and store.verify_audit_chain(quick=True)
+    store.log("after", fin_key="k")
+    assert store.verify_audit_chain()
+    store.db.execute("UPDATE audit SET detail = '{}' WHERE event = 'new' AND detail = '{\"i\": 1}'")
+    assert not store.verify_audit_chain()
+
+
+def test_quick_audit_check_reads_only_new_entries():
+    store = ConsentStore()
+    for i in range(3):
+        store.log("e", detail={"i": i})
+    assert store.verify_audit_chain(quick=True)
+    store.log("e", detail={"i": 3})
+    store.db.execute("UPDATE audit SET detail = '{\"i\": 9}' WHERE seq = 4")
+    assert not store.verify_audit_chain(quick=True)       # a changed new entry is caught at once
+    other = ConsentStore()
+    for i in range(3):
+        other.log("e", detail={"i": i})
+    assert other.verify_audit_chain(quick=True)
+    other.db.execute("UPDATE audit SET detail = '{\"i\": 9}' WHERE seq = 1")
+    assert other.verify_audit_chain(quick=True)           # honest limit: entries already checked are not re-read
+    assert not other.verify_audit_chain()                 # the full check, run by the jobs timer, catches it
+
+
+def test_lenders_are_asked_at_once_and_slow_ones_count_as_not_reached(svc):
+    s, identity = svc
+
+    class Slow(LenderConnector):
+        def __init__(self, lender_id, seconds):
+            self.lender_id, self.name, self.seconds = lender_id, lender_id, seconds
+
+        def fetch(self, fin):
+            time.sleep(self.seconds)
+            return []
+
+    for lender in (Slow("slow-1", 0.3), Slow("slow-2", 0.3), Slow("stuck", 1.5)):
+        s.register_lender(lender)
+        s.publish_directory(lender.lender_id, [FIN])
+    s.FETCH_SECONDS = 0.6
+    c = give_consent(s, identity)
+    started = time.monotonic()
+    out = s.check(FIN, "lender-b", c.id, as_of=TODAY)
+    assert out.lenders_failed == ("stuck",) and out.result.usable
+    assert time.monotonic() - started < 1.1              # one after another would take at least 1.2 seconds
+
+
+def test_live_lender_must_use_https_and_speaks_only_for_itself(monkeypatch):
+    import httpx
+    with pytest.raises(ValueError):
+        HttpLender("lender-z", "Z", "http://records.example.et", "k")
+
+    class Answer:
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return {"loans": [loan("Z1", lender="lender-a").to_dict()]}   # claims to be another lender's loan
+
+    monkeypatch.setattr(httpx, "post", lambda *a, **k: Answer())
+    got = HttpLender("lender-z", "Z", "https://records.example.et", "k").fetch(FIN)
+    assert [l.lender_id for l in got] == ["lender-z"]
+
+
+def test_settings_choose_the_safe_mode():
+    assert Settings.from_env({}).demo is True
+    with pytest.raises(RuntimeError):
+        Settings.from_env({"PASSPORT_SECRET": "s"})                      # a secret means real use: needs a database file
+    assert Settings.from_env({"PASSPORT_SECRET": "s", "PASSPORT_DB": "p.db"}).demo is False
+    assert Settings.from_env({"PASSPORT_SECRET": "s", "PASSPORT_DEMO": "1"}).demo is True
+    with pytest.raises(RuntimeError):
+        Settings.from_env({"PASSPORT_DEMO": "0", "PASSPORT_DB": "p.db"})  # real use needs a secret
+    with pytest.raises(ValueError):
+        create_app(demo=True, secret="s", lender_keys={"k": "lender-a:boss"})
+    with pytest.raises(RuntimeError):
+        Settings.from_env({"PASSPORT_AUDIT_KEEP_DAYS": "7"})             # the audit trail is never cut that short
+    assert Settings.from_env({"PASSPORT_AUDIT_KEEP_DAYS": "1825"}).audit_keep_days == 1825
+
+
+def test_lenders_file_connects_lenders_for_real_use(tmp_path):
+    csv_path = tmp_path / "bank.csv"
+    csv_path.write_text(GOOD_FILE)
+    cfg = tmp_path / "lenders.json"
+    cfg.write_text(json.dumps([
+        {"id": "lender-z", "name": "Z", "kind": "http", "base_url": "https://records.example.et", "api_key_env": "Z_KEY"},
+        {"id": "bank-y", "name": "Bank Y", "kind": "file", "path": str(csv_path)}]))
+    got = load_lenders(cfg, {"Z_KEY": "k"})
+    assert [l.lender_id for l in got] == ["lender-z", "bank-y"] and got[1].fetch(FIN)
+    with pytest.raises(ValueError):
+        load_lenders(cfg, {})                                             # the key's variable is not set
+    app = create_app(demo=False, secret="s", lender_keys={"k": "bank-y"}, lenders=got[1:])
+    c = TestClient(app)
+    r = c.post("/v1/consents", headers={"X-Lender-Key": "k"}, json={"fin": FIN, "purpose": "Loan application"})
+    assert r.status_code == 200 and "demo_code" not in r.json()
+    assert c.get("/health").json()["lenders"] == 1 and c.get("/health").json()["identity"] == "stand-in"
+    cfg.write_text(json.dumps([{"id": "a", "name": "A", "kind": "file", "path": str(csv_path)}] * 2))
+    with pytest.raises(ValueError):
+        load_lenders(cfg, {})                                             # the same id twice
+    cfg.write_text(json.dumps(["lender-a"]))
+    with pytest.raises(ValueError):
+        load_lenders(cfg, {})                                             # not an object
+
+
+def test_upkeep_needs_the_service_operator(client):
+    assert client.post("/v1/admin/retry", headers=B).status_code == 403
+    assert client.post("/v1/admin/retry", headers=OPS).json() == []
+    assert client.post("/v1/admin/audit/purge", headers=OPS, json={"older_than_days": 5}).status_code == 422
+    assert client.post("/v1/admin/audit/purge", headers=OPS, json={"older_than_days": 400}).json() == {"removed": 0, "audit_intact": True}
+
+
+def test_person_sees_who_looked_but_not_the_silent_model(client):
+    r = client.post("/v1/consents", headers=B, json={"fin": FIN, "purpose": "Loan application"}).json()
+    client.post(f"/v1/consents/{r['consent_id']}/confirm", json={"fin": FIN, "code": r["demo_code"]})
+    client.post("/v1/checks", headers={**B, "X-Staff-Id": "officer-4"}, json={"fin": FIN, "consent_id": r["consent_id"]})
+    otp = client.post("/v1/me/otp", json={"fin": FIN}).json()
+    token = client.post("/v1/me/session", json={"fin": FIN, "txn_id": otp["txn_id"], "code": otp["demo_code"]}).json()["token"]
+    looked = client.get("/v1/me/passport", headers={"Authorization": f"Bearer {token}"}).json()["who_has_looked"]
+    assert looked and all(h["detail"] == {"purpose": "Loan application"} for h in looked)
+
+
+def test_safety_headers(client):
+    page = client.get("/me")
+    assert "frame-ancestors 'none'" in page.headers["content-security-policy"]
+    assert page.headers["x-frame-options"] == "DENY" and page.headers["x-content-type-options"] == "nosniff"
+    assert client.get("/v1/languages").headers["cache-control"] == "no-store"
+
+
+def test_jobs_timer_runs_the_upkeep(tmp_path, monkeypatch, capsys):
+    from passport import jobs
+    db = str(tmp_path / "p.db")
+    c = TestClient(create_app(demo=True, db_path=db, secret="s"))
+    otp = c.post("/v1/me/otp", json={"fin": FIN}).json()
+    c.post("/v1/me/session", json={"fin": FIN, "txn_id": otp["txn_id"], "code": otp["demo_code"]})
+    for name in ("PASSPORT_LENDERS", "PASSPORT_AUDIT_KEEP_DAYS"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("PASSPORT_DEMO", "1")
+    assert jobs.main() == 2                                               # never against the demo
+    monkeypatch.setenv("PASSPORT_DEMO", "0")
+    monkeypatch.setenv("PASSPORT_SECRET", "s")
+    monkeypatch.setenv("PASSPORT_DB", db)
+    capsys.readouterr()
+    assert jobs.main() == 0
+    out = json.loads(capsys.readouterr().out)
+    assert out["audit_intact"] and out["lenders_back"] == [] and out["audit_entries_removed"] == 0
+
+
+# ================================================================ added with version 0.9: closer to US practice
+from dataclasses import replace as _replace
+
+from passport.models import STATUSES
+
+
+def history_with(status):
+    """Four loans, all paid on time; the oldest one carries the given status."""
+    loans = [loan(f"S{i}", 100 + 90 * i) for i in range(4)]
+    return [_replace(loans[-1], status=status)] + loans[:-1]
+
+
+def test_a_restructured_or_settled_loan_no_longer_looks_spotless():
+    clean = score(history_with("normal"), TODAY)
+    for status in ("restructured", "settled", "written_off", "in_collection"):
+        r = score(history_with(status), TODAY)
+        assert r.score < clean.score, status
+        assert any(status.split("_")[0] in x.text.lower() or "collections" in x.text for x in r.reasons), status
+
+
+def test_statuses_change_what_counts_as_repaid_and_open():
+    from passport.score import facts
+    assert facts(history_with("settled"), TODAY)["loans_repaid"] == 3          # closed, but not repaid in full
+    f = facts(history_with("written_off"), TODAY)
+    assert f["loans_repaid"] == 3 and f["loans_open_now"] == 1                 # still owed
+    assert f["worst_status"] == "written_off"
+    with pytest.raises(ValueError):
+        _replace(loan("X", 100), status="forgiven")                            # unknown statuses are refused
+
+
+def test_a_written_off_loan_is_forgotten_after_five_years():
+    old = _replace(loan("W", 6 * 365, paid_upto=0), status="written_off")
+    kept, note = policy.apply([old, loan("N", 100)], TODAY)
+    assert note["forgotten"] == 1 and [l.loan_id for l in kept] == ["N"]
+
+
+def test_status_travels_in_the_file_the_wire_and_the_conformance_check(tmp_path):
+    from passport.onboarding import check_file
+    text = GOOD_FILE.replace("paid\n", "paid,status\n").replace("2026-05-30\n", "2026-05-30,restructured\n").replace(",\n", ",,restructured\n")
+    path = tmp_path / "f.csv"
+    path.write_text(text)
+    got = CsvLender("bank-y", "Y", path).fetch(FIN)
+    assert got[0].status == "restructured" and Loan.from_dict(got[0].to_dict()).status == "restructured"
+    assert check_file(text)["passed"]
+    bad = text.replace("restructured", "forgiven", 1)
+    assert not check_file(bad)["passed"]
+    path.write_text(bad)
+    with pytest.raises(ValueError):
+        CsvLender("bank-y", "Y", path)
+    assert set(STATUSES) == {"normal", "restructured", "settled", "written_off", "in_collection"}
+
+
+def test_each_band_says_how_people_in_it_repaid_and_where_that_was_measured(client):
+    r = client.post("/v1/consents", headers=B, json={"fin": FIN, "purpose": "Loan application"}).json()
+    client.post(f"/v1/consents/{r['consent_id']}/confirm", json={"fin": FIN, "code": r["demo_code"]})
+    ev = client.post("/v1/checks", headers=B, json={"fin": FIN, "consent_id": r["consent_id"]}).json()["band_evidence"]
+    assert ev["band"] == "strong" and ev["did_not_repay_per_100"] == 13 and ev["people_measured"] == 1590
+    assert "Nigerian" in ev["measured_on"] and ev["checked_in_ethiopia"] is False
+    odds = client.get("/v1/models/odds", headers=B).json()
+    assert [odds["shown"][b]["did_not_repay_per_100"] for b in ("strong", "fair", "weak")] == [13, 26, 43]
+    assert [odds["challenger"][b]["did_not_repay_per_100"] for b in ("strong", "fair", "weak")] == [11, 18, 39]
+    assert odds["challenger"]["strong"]["people_measured"] == 1260
+
+
+def test_a_refused_applicant_is_told_why_in_their_language(client):
+    from passport.i18n import refusal_notice
+    late = "100000000004"                                   # a made-up person with late payments
+    r = client.post("/v1/consents", headers=B, json={"fin": late, "purpose": "Loan application"}).json()
+    assert client.post(f"/v1/consents/{r['consent_id']}/decision", headers=B, json={"approved": False}).status_code == 400
+    client.post(f"/v1/consents/{r['consent_id']}/confirm", json={"fin": late, "code": r["demo_code"]})
+    client.post("/v1/checks", headers=B, json={"fin": late, "consent_id": r["consent_id"]})
+    assert client.post(f"/v1/consents/{r['consent_id']}/decision", headers=A, json={"approved": False}).status_code == 403
+    d = client.post(f"/v1/consents/{r['consent_id']}/decision", headers=B, json={"approved": False}).json()
+    assert d["approved"] is False and "Bank B did not approve" in d["notice"]["en"] and "staff decided" in d["notice"]["en"]
+    assert "አልተቀበለም" in d["notice"]["am"]
+    assert client.post(f"/v1/consents/{r['consent_id']}/decision", headers=B, json={"approved": True}).status_code == 409
+    otp = client.post("/v1/me/otp", json={"fin": late}).json()
+    token = client.post("/v1/me/session", json={"fin": late, "txn_id": otp["txn_id"], "code": otp["demo_code"]}).json()["token"]
+    me = client.get("/v1/me/passport?language=am", headers={"Authorization": f"Bearer {token}"}).json()
+    assert me["decisions"][0]["approved"] is False and all(x["plain"] for x in me["reasons"])
+    assert "nothing in it lowered" in refusal_notice("Bank B", [], "en")
+    assert refusal_notice("Bank B", ["ON_TIME_SHARE", "CURRENTLY_OVERDUE"]).count(";") == 1
+
+
+def test_an_approval_sends_no_notice(client):
+    r = client.post("/v1/consents", headers=B, json={"fin": FIN, "purpose": "Loan application"}).json()
+    client.post(f"/v1/consents/{r['consent_id']}/confirm", json={"fin": FIN, "code": r["demo_code"]})
+    client.post("/v1/checks", headers=B, json={"fin": FIN, "consent_id": r["consent_id"]})
+    assert client.post(f"/v1/consents/{r['consent_id']}/decision", headers=B, json={"approved": True}).json()["notice"] is None
+
+
+def test_data_written_under_key_version_1_still_matches_after_version_2_is_added(tmp_path):
+    from passport.identity import KeyRing
+    db, identity, other = str(tmp_path / "p.db"), MockFayda(), "100000000002"
+
+    def service(secrets):
+        s = PassportService(ConsentStore(db), identity, secrets)
+        s.register_lender(InMemoryLender("lender-a", "A", {FIN: [loan(f"L{i}", 100 + 90 * i) for i in range(4)]}))
+        s.register_lender(InMemoryLender("lender-b", "B"))
+        return s
+
+    v1 = service("first-secret")
+    c = give_consent(v1, identity)
+    v1.dispute(FIN, "lender-a", "L0", "This loan is not mine")
+    v1.lock(other, True)
+    v1.network.observe(v1._key(other), phone="+251911000000")
+    assert KeyRing("first-secret").key(FIN) == fin_key(FIN, "first-secret")      # version 1 is the old form
+
+    v2 = service({1: "first-secret", 2: "second-secret"})
+    assert v2.rows_on_old_keys()["records"] > 0
+    assert v2.is_locked(other)                                                    # a lock made under version 1 still holds
+    out = v2.check(FIN, "lender-b", c.id, as_of=TODAY)                            # a consent given under version 1 still works
+    assert out.result.usable and out.left_out["under_dispute"] == 1               # and the dispute still counts
+    events = {h["event"] for h in v2.store.history_for(v2.keyring.all_keys(FIN))}
+    assert {"consent_requested", "consent_given", "dispute_opened", "check"} <= events
+    assert all(r["fin_key"].startswith("v2:") for r in v2.store.db.execute("SELECT fin_key FROM consents"))
+    assert v2.store.verify_audit_chain()                                          # the audit trail was not rewritten
+    v2.network.observe(v2._key("100000000003"), phone="+251 911 000 000")         # the same phone, seen again
+    assert len(v2.network._people_on("phone", v2.network._hash("phone", "+251911000000"))) == 2
+    assert v2.rows_on_old_keys()["records"] == 0 and v2.rows_on_old_keys()["audit"] > 0
+
+
+def test_new_key_versions_come_from_the_environment():
+    s = Settings.from_env({"PASSPORT_SECRET": "a", "PASSPORT_SECRET_V2": "b", "PASSPORT_DB": "p.db"})
+    assert s.secret == {1: "a", 2: "b"} and s.demo is False
+    assert Settings.from_env({"PASSPORT_SECRET_V3": "c", "PASSPORT_DB": "p.db"}).secret == {3: "c"}
+    app = create_app(demo=True, secret={1: "a", 2: "b"})
+    assert app.state.service.keyring.key(FIN).startswith("v2:")
+
+
+def test_a_short_summary_for_apps_and_assistants_holds_nothing_identifying(client):
+    from passport.i18n import reason_phrase
+    late = "100000000004"
+    r = client.post("/v1/consents", headers=B, json={"fin": late, "purpose": "Loan application"}).json()
+    client.post(f"/v1/consents/{r['consent_id']}/confirm", json={"fin": late, "code": r["demo_code"]})
+    client.post("/v1/checks", headers=B, json={"fin": late, "consent_id": r["consent_id"]})
+    client.post(f"/v1/consents/{r['consent_id']}/decision", headers=B, json={"approved": False})
+    otp = client.post("/v1/me/otp", json={"fin": late}).json()
+    token = client.post("/v1/me/session", json={"fin": late, "txn_id": otp["txn_id"], "code": otp["demo_code"]}).json()["token"]
+    s = client.get("/v1/me/summary?language=am", headers={"Authorization": f"Bearer {token}"}).json()
+    assert set(s) == {"usable", "score", "band", "reasons", "tips", "locked", "lendersLooked90Days", "refusals90Days"}
+    assert s["lendersLooked90Days"] == 1 and s["refusals90Days"] == 1 and s["locked"] is False
+    text = json.dumps(s, ensure_ascii=False)
+    for secret in (late, "lender-a", "lender-b", "Bank B", "principal"):
+        assert secret not in text
+    assert all(x["plain"] == reason_phrase(x["code"], "am", x["points"]) for x in s["reasons"])
+    assert reason_phrase("REPAID_LOANS", "en", 6) == "Loans repaid in full"
+    assert reason_phrase("REPAID_LOANS", "en", -2) == "Few loans repaid in full so far"
+    assert client.get("/v1/me/summary").status_code == 401
+
+
+def test_the_lender_screen_can_work_a_case_from_start_to_finish(client):
+    opts = client.get("/v1/cases/options", headers=B).json()
+    assert {"kinds", "routes", "channels", "outcomes", "languages"} <= set(opts)
+    assert "fingerprint_failed" in [k["kind"] for k in opts["kinds"]] and "counter" in opts["channels"]
+    assert opts["languages"]["am"] == "አማርኛ" and "corrected" in opts["outcomes"]
+    page = client.get("/lender").text
+    assert 'id="c-queue"' in page and "/v1/cases/options" in page
+    c = client.post("/v1/cases", headers=B, json={"fin": FIN, "kind": "record_mismatch", "channel": "counter", "language": "am"}).json()
+    again = client.post("/v1/cases", headers=B, json={"fin": FIN, "kind": "record_mismatch", "channel": "call", "language": "am"}).json()
+    assert again["id"] == c["id"] and again["contacts"] == 2
+    noted = client.post(f"/v1/cases/{c['id']}", headers=B, json={"channel": "app", "note": "Document uploaded"}).json()
+    assert noted["status"] == "in_progress" and noted["channels_used"] == ["app", "call", "counter"]
+    assert [x["id"] for x in client.get(f"/v1/cases/queue/{c['route']}", headers=B).json()] == [c["id"]]
+    assert client.post(f"/v1/cases/{c['id']}", headers=B, json={"channel": "app", "outcome": "corrected"}).json()["status"] == "closed"
+    assert client.get(f"/v1/cases/queue/{c['route']}", headers=OPS).json() == []
+    assert client.get("/v1/cases/options").status_code == 401
+
+
+def test_reasons_and_page_labels_are_shown_in_amharic(client):
+    from passport.i18n import TEXT, labels
+    late = "100000000004"
+    otp = client.post("/v1/me/otp", json={"fin": late}).json()
+    token = client.post("/v1/me/session", json={"fin": late, "txn_id": otp["txn_id"], "code": otp["demo_code"]}).json()["token"]
+    auth = {"Authorization": f"Bearer {token}"}
+    am = client.get("/v1/me/passport?language=am", headers=auth).json()
+    en = client.get("/v1/me/passport?language=en", headers=auth).json()
+    assert [r["code"] for r in am["reasons"]] == [r["code"] for r in en["reasons"]]
+    for r in am["reasons"]:
+        assert not any("a" <= ch.lower() <= "z" for ch in r["text"]), r["text"]     # no English left in the Amharic reasons
+    assert am["band_label"] == TEXT[f"band.{am['band']}"]["am"]
+    nobody = "100000000005"
+    otp = client.post("/v1/me/otp", json={"fin": nobody}).json()
+    t2 = client.post("/v1/me/session", json={"fin": nobody, "txn_id": otp["txn_id"], "code": otp["demo_code"]}).json()["token"]
+    assert "ገና" in client.get("/v1/me/passport?language=am", headers={"Authorization": f"Bearer {t2}"}).json()["note"]
+    page = labels("me", "am")
+    assert page["title"] == TEXT["me.title"]["am"] and page["status.written_off"] == TEXT["status.written_off"]["am"]
+    assert client.get("/v1/labels?page=me&language=am").json() == page
+    assert client.get("/v1/labels?page=lender").status_code == 404
+    html = client.get("/me").text
+    assert "/v1/labels?page=me" in html and "const L = {" not in html
+    for key in ("tag", "title", "lead", "who", "lang", "open", "tips", "loans", "looked", "decisions"):
+        assert f'data-label="{key}"' in html and key in page
+
+
+def test_every_reason_the_models_can_give_has_amharic():
+    import re
+    from passport import score as score_module
+    from passport.i18n import TEXT
+    used = set(re.findall(r'"(why\.[a-z_]+)"', Path(score_module.__file__).read_text()))
+    used |= {f"why.status_{s}" for s in STATUSES if s != "normal"}
+    assert used and all(k in TEXT and "am" in TEXT[k] for k in used), sorted(k for k in used if k not in TEXT)
+
+
+def fake_vault(key: bytes = b"vault-only-key", calls: list | None = None):
+    """A stand-in for Vault's Transit HMAC endpoint, with its own key that the service never sees."""
+    import base64, hashlib, hmac as _hmac, httpx
+
+    def handle(request):
+        body = json.loads(request.content)
+        if calls is not None:
+            calls.append(len(body["batch_input"]))
+        assert request.headers["X-Vault-Token"] == "t" and request.url.path == "/v1/transit/hmac/fp/sha2-256"
+        out = [{"hmac": "vault:v%d:" % body["key_version"]
+                + base64.b64encode(_hmac.new(key, base64.b64decode(x["input"]), hashlib.sha256).digest()).decode()}
+               for x in body["batch_input"]]
+        return httpx.Response(200, json={"data": {"batch_results": out}})
+    return httpx.MockTransport(handle)
+
+
+def test_a_vault_held_key_takes_over_and_old_data_still_matches(tmp_path):
+    from passport.identity import KeyRing, VaultTransit
+    calls: list = []
+    vault = VaultTransit("https://vault.example.et", "t", "fp", 1, transport=fake_vault(calls=calls))
+    import hashlib, hmac as _hmac
+    assert vault.digest_many([FIN]) == [_hmac.new(b"vault-only-key", FIN.encode(), hashlib.sha256).hexdigest()]
+    with pytest.raises(ValueError):
+        VaultTransit("http://vault.example.et", "t", "fp", 1)                  # never in the clear
+    db, identity = str(tmp_path / "p.db"), MockFayda()
+    before = PassportService(ConsentStore(db), identity, "local-secret")
+    before.register_lender(InMemoryLender("lender-b", "B"))
+    before.lock(FIN, True)
+    after = PassportService(ConsentStore(db), identity, KeyRing({1: "local-secret", 2: vault}))
+    assert after.keyring.in_vault and after.keyring.secret == "local-secret"
+    assert after.is_locked(FIN)                                                # found under the old key, then moved
+    assert after.rows_on_old_keys()["records"] == 0
+    calls.clear()
+    for _ in range(5):
+        after._key(FIN)
+    assert calls == []                                                         # remembered: Vault is not asked again
+    after.publish_directory("lender-b", [f"{300000000000 + i}" for i in range(2500)])
+    assert calls == [1000, 1000, 500]                                          # asked in batches
+    dump = "\n".join(after.store.db.iterdump())
+    assert "vault-only-key" not in dump and FIN not in dump
+
+
+def test_vault_settings_and_health(tmp_path):
+    from passport.identity import VaultTransit
+    env = {"PASSPORT_SECRET": "s", "PASSPORT_DB": str(tmp_path / "p.db"), "PASSPORT_VAULT_ADDR": "https://vault.example.et",
+           "PASSPORT_VAULT_TOKEN": "t", "PASSPORT_VAULT_KEY": "fp", "PASSPORT_VAULT_KEY_VERSION": "3",
+           "PASSPORT_VAULT_RING_VERSION": "2"}
+    s = Settings.from_env(env)
+    assert s.secret[1] == "s" and isinstance(s.secret[2], VaultTransit) and s.secret[2].key_version == 3
+    with pytest.raises(RuntimeError):
+        Settings.from_env({k: v for k, v in env.items() if k != "PASSPORT_SECRET"} | {"PASSPORT_DEMO": "0"})
+    with pytest.raises(RuntimeError):
+        Settings.from_env({k: v for k, v in env.items() if k != "PASSPORT_VAULT_RING_VERSION"})   # must be explicit
+    with pytest.raises(RuntimeError):
+        Settings.from_env(env | {"PASSPORT_SECRET_V2": "x"})                    # cannot share a version with a local secret
+    vault = VaultTransit("https://vault.example.et", "t", "fp", 1, transport=fake_vault())
+    app = create_app(demo=True, secret={1: "s", 2: vault})
+    assert TestClient(app).get("/health").json()["fingerprint_key"] == "vault"
+    assert TestClient(create_app(demo=True, secret="s")).get("/health").json()["fingerprint_key"] == "held by this service"
+
+
+# ---------------------------------------------------------------- the Fayda connection, against a fake Fayda
+def _cert(name: str):
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import rsa
+    from cryptography.x509.oid import NameOID
+    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    subject = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, name)])
+    cert = (x509.CertificateBuilder().subject_name(subject).issuer_name(subject).public_key(key.public_key())
+            .serial_number(x509.random_serial_number()).not_valid_before(datetime(2026, 1, 1))
+            .not_valid_after(datetime(2030, 1, 1)).sign(key, hashes.SHA256()))
+    key_pem = key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption())
+    return key, key_pem, cert, cert.public_bytes(serialization.Encoding.PEM)
+
+
+class FakeFayda:
+    """Checks what the real Fayda would check: the client token, the JWS signature over the exact
+    body, the thumbprint, and the encrypted request block with its hash. Sends no real messages."""
+
+    def __init__(self):
+        import httpx
+        self.key, _, self.cert, self.cert_pem = _cert("fayda")
+        self.codes: dict = {}
+        self.client_logins = 0
+        self.down = False
+        self.transport = httpx.MockTransport(self.handle)
+
+    def handle(self, request):
+        import base64, hashlib, httpx
+        from cryptography import x509
+        from cryptography.hazmat.primitives import hashes, serialization
+        from cryptography.hazmat.primitives.asymmetric import padding
+        from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+        from passport.fayda import b64url_decode
+        if self.down:
+            raise httpx.ConnectError("down")
+        path = request.url.path
+        if path == "/v1/authmanager/authenticate/clientidsecretkey":
+            r = json.loads(request.content)["request"]
+            if (r["clientId"], r["secretKey"], r["appId"]) != ("cid", "csecret", "app"):
+                return httpx.Response(401, json={"errors": [{"errorCode": "KER-ATH-026"}]})
+            self.client_logins += 1
+            return httpx.Response(200, json={"response": {}}, headers={"set-cookie": "Authorization=tok-1; Path=/"})
+        if request.headers.get("Authorization") != "tok-1":
+            return httpx.Response(401, json={"errors": [{"errorCode": "KER-ATH-401"}]})
+        header, payload, signature = request.headers["Signature"].split(".")
+        head = json.loads(b64url_decode(header))
+        assert head["alg"] == "RS256" and head["typ"] == "JWS"
+        partner = x509.load_der_x509_certificate(base64.b64decode(head["x5c"][0]))
+        partner.public_key().verify(b64url_decode(signature), f"{header}.{payload}".encode(), padding.PKCS1v15(), hashes.SHA256())
+        assert b64url_decode(payload) == request.content            # signed exactly what was sent
+        body = json.loads(request.content)
+        assert path.endswith("/LIC/partner-1/api-key-1") and body["env"] == "Staging"
+        if body["id"] == "fayda.identity.otp":
+            self.codes[(body["individualId"], body["transactionID"])] = "246810"
+            return httpx.Response(200, json={"response": {"maskedMobile": "XXXXXXX123"}, "errors": None})
+        assert body["id"] == "fayda.identity.auth" and body["requestedAuth"] == {"otp": True, "demo": False, "bio": False}
+        assert body["thumbprint"] == hashlib.sha256(self.cert.public_bytes(serialization.Encoding.DER)).hexdigest()
+        session_key = self.key.decrypt(b64url_decode(body["requestSessionKey"]),
+                                       padding.OAEP(mgf=padding.MGF1(hashes.SHA256()), algorithm=hashes.SHA256(), label=None))
+        open_ = lambda blob: AESGCM(session_key).decrypt(blob[-12:], blob[:-12], None)   # ciphertext, tag, then nonce
+        block = open_(b64url_decode(body["request"]))
+        assert open_(b64url_decode(body["requestHMAC"])).decode() == hashlib.sha256(block).hexdigest().upper()
+        want = self.codes.get((body["individualId"], body["transactionID"]))
+        ok = want is not None and json.loads(block)["otp"] == want
+        return httpx.Response(200, json={"response": {"authStatus": ok, "authToken": "t" if ok else None},
+                                         "errors": None if ok else [{"errorCode": "IDA-OTA-004", "errorMessage": "OTP mismatch"}]})
+
+
+def fayda_platform(fake):
+    from passport.fayda import FaydaPlatform, FaydaSettings
+    _, key_pem, _, cert_pem = _cert("passport")
+    settings = FaydaSettings(base_url="https://fayda.example.et", client_id="cid", secret_key="csecret", app_id="app",
+                             licence_key="LIC", partner_id="partner-1", partner_api_key="api-key-1",
+                             partner_private_key_pem=key_pem, partner_certificate_pem=cert_pem,
+                             fayda_certificate_pem=fake.cert_pem)
+    return FaydaPlatform(settings, transport=fake.transport)
+
+
+def test_the_fayda_connection_signs_encrypts_and_checks_a_code():
+    fake = FakeFayda()
+    fayda = fayda_platform(fake)
+    txn = fayda.request_otp(FIN)
+    assert len(txn) == 10 and txn.isdigit()
+    assert fayda.verify_otp(FIN, txn, "000000") is False
+    assert fayda.verify_otp(FIN, txn, "246810") is True
+    assert fayda.verify_otp("100000000002", txn, "246810") is False      # a code is tied to its person
+    assert fake.client_logins == 1                                        # the client token is reused
+    fake.client_logins, fayda._token = 0, "expired"
+    assert fayda.verify_otp(FIN, txn, "246810") is True and fake.client_logins == 1   # signs in again after a 401
+
+
+def test_the_passport_runs_on_the_fayda_connection_and_survives_an_outage():
+    from passport.fayda import FaydaPlatform, FaydaSettings
+    fake = FakeFayda()
+    app = create_app(demo=True, secret="s", identity=fayda_platform(fake))
+    c = TestClient(app)
+    r = c.post("/v1/consents", headers=B, json={"fin": FIN, "purpose": "Loan application"}).json()
+    assert "demo_code" not in r                                          # only Fayda knows the code
+    code = next(v for (fin, _), v in fake.codes.items() if fin == FIN)
+    assert c.post(f"/v1/consents/{r['consent_id']}/confirm", json={"fin": FIN, "code": code}).json()["status"] == "active"
+    assert c.get("/health").json()["identity"] == "fayda"
+    fake.down = True
+    down = c.post("/v1/consents", headers=B, json={"fin": "100000000002", "purpose": "Loan application"})
+    assert down.status_code == 503 and down.json()["detail"]["code"] == "identity_failed"
+    with pytest.raises(ValueError):
+        FaydaPlatform(FaydaSettings(**{**fayda_platform(FakeFayda()).s.__dict__, "base_url": "http://fayda.example.et"}))
+    with pytest.raises(RuntimeError):
+        FaydaSettings.from_env({"PASSPORT_FAYDA_BASE_URL": "https://x"})
+
+
+# ---------------------------------------------------------------- checking a lender's live connection
+PUBLIC = lambda *a, **k: [(2, 1, 6, "", ("196.188.10.10", 443))]   # a made-up public address
+
+
+def lender_answers(answer):
+    import httpx
+    return httpx.MockTransport(lambda request: answer(json.loads(request.content)["fin"], request))
+
+
+def test_a_live_connection_that_answers_in_the_record_format_passes():
+    from passport.onboarding import TEST_FINS, check_live
+    import httpx
+    good = lender_answers(lambda fin, r: httpx.Response(200, json={"loans": [loan("L1").to_dict()] if fin == FIN else []}))
+    report = check_live("https://records.bank.example.et/passport", "k", transport=good, resolve=PUBLIC)
+    assert report["passed"] and report["people"] == len(TEST_FINS) == 5
+    bad = lender_answers(lambda fin, r: httpx.Response(200, json={"loans": [{"loan_id": "X"}]}))
+    assert "does not match the record format" in check_live("https://records.bank.example.et", "k", transport=bad, resolve=PUBLIC)["problems"][0]
+    moved = lender_answers(lambda fin, r: httpx.Response(302, headers={"location": "http://10.0.0.5/"}))
+    assert "answered 302" in check_live("https://records.bank.example.et", "k", transport=moved, resolve=PUBLIC)["problems"][0]
+    huge = lender_answers(lambda fin, r: httpx.Response(200, content=b"x" * 1_100_000))
+    assert "larger than 1 MB" in check_live("https://records.bank.example.et", "k", transport=huge, resolve=PUBLIC)["problems"][0]
+
+
+def test_the_live_check_cannot_be_pointed_inside_the_network():
+    from passport.onboarding import check_live
+    for ip in ("10.0.0.5", "127.0.0.1", "169.254.169.254", "192.168.1.2", "::1"):
+        inside = lambda *a, ip=ip, **k: [(2, 1, 6, "", (ip, 443))]
+        assert "private network" in check_live("https://looks-public.example.et", "k", resolve=inside)["problems"][0], ip
+    assert "https://" in check_live("http://records.bank.example.et", "k", resolve=PUBLIC)["problems"][0]
+    assert "https://" in check_live("http://127.0.0.1:8000/demo/lender-api", "k")["problems"][0]   # local only in demo
+    assert not check_live("ftp://user:pw@x", "k")["passed"]
+
+
+def test_a_lender_goes_live_through_its_live_connection_in_the_demo(client, monkeypatch):
+    import httpx
+    from passport import onboarding as onb
+    via_app = httpx.MockTransport(lambda r: httpx.Response(
+        (resp := client.post(r.url.path, content=r.content, headers=dict(r.headers))).status_code, content=resp.content))
+    real = onb.check_live
+    monkeypatch.setattr(onb, "check_live", lambda url, key, **kw: real(url, key, transport=via_app, **kw))
+    pid = client.post("/v1/partners", json={"name": "Bank Z", "kind": "bank"}).json()["partner_id"]
+    assert len(pid) == 24
+    client.post(f"/v1/partners/{pid}/documents", json={"documents": {"licence": "x", "data_protection_contact": "y", "technical_contact": "z"}})
+    wrong = client.post(f"/v1/partners/{pid}/live-check", json={"url": "http://127.0.0.1:8000/demo/lender-api", "api_key": "nope"}).json()
+    assert wrong["live"] is False and "answered 401" in wrong["report"]["problems"][0]
+    again = client.post(f"/v1/partners/{pid}/live-check", json={"url": "http://127.0.0.1:8000/demo/lender-api", "api_key": "demo-lender-key"})
+    assert again.status_code == 429                                             # a minute between checks
+    client.app.state.onboarding.db.execute("UPDATE partners SET live_checked_at = '2000-01-01T00:00:00+00:00'")
+    ok = client.post(f"/v1/partners/{pid}/live-check", json={"url": "http://127.0.0.1:8000/demo/lender-api", "api_key": "demo-lender-key"}).json()
+    assert ok["live"] is True and ok["report"]["passed"] and ok["failed_attempts"] == 1
+    assert client.post(f"/v1/partners/{pid}/live-check", json={"url": "http://127.0.0.1:8000/demo/lender-api", "api_key": "demo-lender-key"}).status_code == 400
+
+
+# ---------------------------------------------------------------- learning approvals in the pilot
+def test_learning_approvals_are_off_by_default_opt_in_and_capped():
+    log = PilotLog(salt="s")
+    app_id, arm = log.open_application("k1", "lender-b", False)
+    assert log.pick_for_learning("k1", "lender-b", "c1") is False                 # off by default
+    with pytest.raises(ValueError):
+        PilotLog(salt="s", explore_share=0.2, explore_lenders=("lender-b",))      # never above 10%
+    on = PilotLog(salt="s", explore_share=0.10, explore_lenders=("lender-b",))
+    picked = 0
+    people = [f"p{i}" for i in range(3000)]
+    for p in people:
+        on.open_application(p, "lender-b", False)
+        picked += on.pick_for_learning(p, "lender-b", "c")
+        assert on.pick_for_learning(p, "lender-a", "c") is False                  # a lender that did not agree
+    in_passport = sum(1 for r in on.db.execute("SELECT arm FROM applications") if r["arm"] == "passport")
+    assert 0.06 < picked / in_passport < 0.14                                     # about one in ten, by chance
+    explored = [r["id"] for r in on.db.execute("SELECT id FROM applications WHERE explored = 1")]
+    for a in explored[:20]:
+        on.record(a, approved=True, decided_at="2027-03-02T10:00:00+00:00", first_instalment_on_time=True)
+    m = on.metrics()["passport"]
+    assert m["learning_approvals"] == picked and m["learning_first_instalment_on_time_rate"] == 1.0
+    assert on.metrics()["control"]["learning_approvals"] == 0                     # only the passport group
+
+
+def test_a_weak_check_can_carry_a_learning_approval_when_the_lender_agreed():
+    from passport.identity import KeyRing
+    late = "100000000004"
+
+    def picked_under(secret):
+        key = KeyRing(secret).key(late)
+        log = PilotLog(salt=secret, explore_share=0.10, explore_lenders=("lender-b",))
+        log.open_application(key, "lender-b", False)
+        return assign_arm(key, secret) == "passport" and log.pick_for_learning(key, "lender-b", "c")
+
+    yes = next(f"s{i}" for i in range(2000) if picked_under(f"s{i}"))
+    no = next(f"s{i}" for i in range(2000) if assign_arm(fin_key(late, f"s{i}"), f"s{i}") == "passport" and not picked_under(f"s{i}"))
+    for secret, expected in ((yes, True), (no, False)):
+        app = create_app(demo=True, secret=secret, explore_share=0.10, explore_lenders=("lender-b",))
+        c = TestClient(app)
+        seen = set()
+        for i in range(4):                                   # new applications and consents never re-roll the pick
+            assert c.post("/v1/pilot/applications", headers=B, json={"fin": late, "has_bureau_record": False}).json()["arm"] == "passport"
+            r = c.post("/v1/consents", headers=B, json={"fin": late, "purpose": f"Loan {i}"}).json()
+            c.post(f"/v1/consents/{r['consent_id']}/confirm", json={"fin": late, "code": r["demo_code"]})
+            out = c.post("/v1/checks", headers=B, json={"fin": late, "consent_id": r["consent_id"]}).json()
+            assert out["band"] == "weak" and out["score"] is not None             # the score itself never changes
+            seen.add(out["learning_approval"] is not None)
+        assert seen == {expected}
+    plain = TestClient(create_app(demo=True, secret=yes))
+    r = plain.post("/v1/consents", headers=B, json={"fin": late, "purpose": "Loan"}).json()
+    plain.post(f"/v1/consents/{r['consent_id']}/confirm", json={"fin": late, "code": r["demo_code"]})
+    assert plain.post("/v1/checks", headers=B, json={"fin": late, "consent_id": r["consent_id"]}).json()["learning_approval"] is None
+
+
+# ---------------------------------------------------------------- the 28-fact model as a second silent challenger
+def test_the_28_facts_match_the_large_study_and_come_from_the_record_format():
+    from passport.adapters.homecredit import BASE as HC_BASE, EXTRA as HC_EXTRA
+    from passport.boosted import ALL_FACTS, all_facts, extra_facts
+    assert ALL_FACTS == tuple(HC_BASE) + tuple(HC_EXTRA) and len(ALL_FACTS) == 28
+    card = _replace(loan("C1", 60, n=2, paid_upto=0), limit=5000.0, balance=4000.0)        # a credit line, unpaid
+    old = _replace(loan("O1", 700, n=3, late=(0, 40, 0)), status="restructured")
+    f = extra_facts([card, old, loan("N1", 20, n=1, paid_upto=0)], TODAY)
+    assert f["opened_last_90d"] == 2 and f["opened_last_365d"] == 2 and f["loans_total"] == 3
+    assert f["debt_now"] == 4000.0 and f["times_extended"] == 1 and f["kinds_of_credit"] == 2
+    assert f["overdue_amount_now"] == 1000.0 and f["current_overdue_days"] == 30          # one instalment, 30 days late
+    assert f["late_share_before_12m"] == 1 / 3 and f["days_since_newest_loan"] == 20
+    assert set(all_facts([card], TODAY)) == set(ALL_FACTS)
+
+
+def test_a_28_fact_model_runs_silently_beside_the_others(tmp_path):
+    pytest.importorskip("sklearn")
+    import pickle
+    from sklearn.ensemble import HistGradientBoostingClassifier
+    from passport.boosted import ALL_FACTS, BoostedChallenger, checksum, vector
+    from passport.synth import make_people
+    people = make_people(400, TODAY, seed=3)
+    x = [vector(list(p.loans), TODAY) for p in people if p.loans]
+    y = [int(p.repays_next_loan) for p in people if p.loans]
+    bundle = {"name": "boosted-28-test", "features": list(ALL_FACTS), "bands": {"strong": 80, "fair": 60},
+              "model": HistGradientBoostingClassifier(max_iter=30, random_state=0).fit(x, y)}
+    path = tmp_path / "boosted.pkl"
+    path.write_bytes(pickle.dumps(bundle))
+    with pytest.raises(ValueError):
+        BoostedChallenger.from_file(path, "0" * 64)                     # a file that is not the expected one is never loaded
+    model = BoostedChallenger.from_file(path, checksum(path))
+    app = create_app(demo=True, secret="s", challenger2=model)
+    c = TestClient(app)
+    r = c.post("/v1/consents", headers=B, json={"fin": FIN, "purpose": "Loan application"}).json()
+    c.post(f"/v1/consents/{r['consent_id']}/confirm", json={"fin": FIN, "code": r["demo_code"]})
+    out = c.post("/v1/checks", headers=B, json={"fin": FIN, "consent_id": r["consent_id"]}).json()
+    assert out["model"] == "points-table-v1" and "boosted" not in json.dumps(out)            # lenders never see it
+    detail = json.loads(app.state.service.store.db.execute("SELECT detail FROM audit WHERE event = 'check'").fetchone()["detail"])
+    assert detail["challenger2"]["model"] == "boosted-28-test" and 0 <= detail["challenger2"]["score"] <= 100
+    cmp = c.get("/v1/models/comparison", headers=B).json()
+    assert cmp["second_challenger"] == "boosted-28-test" and sum(cmp["shown_band / second_challenger_band"].values()) == 1
+    assert c.get("/health").json()["second_challenger"] == "boosted-28-test"
+    assert TestClient(create_app(demo=True, secret="s")).get("/health").json()["second_challenger"] is None
+
+
+def test_a_failing_silent_model_never_blocks_a_check(svc):
+    s, identity = svc
+
+    class Broken:
+        name = "broken"
+
+        def score(self, loans, as_of):
+            raise RuntimeError("model file damaged")
+
+    s.challenger2 = Broken()
+    c = give_consent(s, identity)
+    assert s.check(FIN, "lender-b", c.id, as_of=TODAY).result.usable
+    detail = json.loads(s.store.db.execute("SELECT detail FROM audit WHERE event = 'check'").fetchone()["detail"])
+    assert detail["challenger2"] == {"model": "broken", "error": "RuntimeError"}
+
+
+def test_only_the_storage_layer_speaks_sqlite():
+    import re
+    sqlite_only = re.compile(r"INSERT OR|UPDATE OR|REPLACE INTO|sqlite_master|PRAGMA|SUM\([a-z_]+ = ")
+    package = Path(__file__).resolve().parent.parent / "passport"
+    offenders = [f"{p.name}:{n}" for p in package.glob("*.py") if p.name != "db.py"
+                 for n, line in enumerate(p.read_text().splitlines(), 1) if sqlite_only.search(line)]
+    assert offenders == []
+
+
+def test_keys_move_without_clashing(tmp_path):
+    from passport.db import Database
+    db = Database(str(tmp_path / "m.db"))
+    db.executescript("CREATE TABLE f (fin_key TEXT PRIMARY KEY, since TEXT)")
+    db.executemany("INSERT INTO f VALUES (?, ?)", [("old1", "a"), ("old2", "b"), ("new", "c")])
+    db.move_key("f", "fin_key", "new", ["old1", "old2"])
+    assert [tuple(r) for r in db.execute("SELECT * FROM f")] == [("new", "c")]
+    assert "f" in db.tables()
+
+
+
+def test_the_live_check_is_bounded_in_time_and_pinned_to_the_checked_address(monkeypatch):
+    import httpx
+    from passport import onboarding as onb
+    from passport.onboarding import Busy, check_live
+
+    seen = []
+
+    def trickle(request):
+        seen.append((request.url.host, request.headers.get("host"), request.extensions.get("sni_hostname")))
+
+        class Slow(httpx.SyncByteStream):
+            def __iter__(self):
+                for _ in range(1000):
+                    time.sleep(0.01)
+                    yield b" "
+        return httpx.Response(200, stream=Slow())
+
+    monkeypatch.setattr(onb, "LIVE_PERSON_SECONDS", 0.1)
+    monkeypatch.setattr(onb, "LIVE_TOTAL_SECONDS", 0.3)
+    started = time.monotonic()
+    report = check_live("https://records.bank.example.et", "k", transport=httpx.MockTransport(trickle), resolve=PUBLIC)
+    assert time.monotonic() - started < 1.5                                    # a trickling server cannot hold it
+    assert "longer than" in report["problems"][0] and not report["passed"]
+    assert seen[0] == ("196.188.10.10", "records.bank.example.et", "records.bank.example.et")   # pinned, name kept for TLS
+    for ip in ("64:ff9b::7f00:1", "::7f00:1", "::ffff:10.0.0.1"):
+        inside = lambda *a, ip=ip, **k: [(10, 1, 6, "", (ip, 443, 0, 0))]
+        assert "private network" in check_live("https://x.example.et", "k", resolve=inside)["problems"][0], ip
+    onb.LIVE_AT_ONCE.acquire(); onb.LIVE_AT_ONCE.acquire()
+    try:
+        with pytest.raises(Busy):
+            check_live("https://records.bank.example.et", "k", resolve=PUBLIC)
+    finally:
+        onb.LIVE_AT_ONCE.release(); onb.LIVE_AT_ONCE.release()
+
+
+def test_new_partner_requests_are_capped(client, monkeypatch):
+    from passport import onboarding as onb
+    monkeypatch.setattr(onb, "NEW_PARTNERS_PER_HOUR", 3)
+    codes = [client.post("/v1/partners", json={"name": f"Bank {i}", "kind": "bank"}).status_code for i in range(4)]
+    assert codes == [200, 200, 200, 429]
+
+
+# ---------------------------------------------------------------- fixes from the security review
+def test_only_plain_digits_make_a_fayda_number(client):
+    from passport.identity import valid_code
+    for variant in ("１００００００００００１", "١٠٠٠٠٠٠٠٠٠٠١", "፩00000000001", "100000000001 ", " 100000000001", "10000000000१"):
+        assert not valid_fin(variant), variant
+        assert client.post("/v1/consents", headers=B, json={"fin": variant, "purpose": "Loan"}).status_code in (400, 422)
+    assert valid_fin(FIN) and valid_code("123456") and not valid_code("１２３４５６") and not valid_code("12345")
+    otp = client.post("/v1/me/otp", json={"fin": FIN}).json()
+    assert client.post("/v1/me/session", json={"fin": FIN, "txn_id": otp["txn_id"], "code": "１２３４５６"}).status_code == 422
+    assert MockFayda().verify_otp(FIN, "x", "１２３４５６") is False                # never a crash
+
+
+def test_requests_sent_at_the_same_moment_cannot_beat_the_limit():
+    class SlowFayda(MockFayda):
+        def request_otp(self, fin):
+            time.sleep(0.05)
+            return super().request_otp(fin)
+
+    s = PassportService(ConsentStore(), SlowFayda(), "secret")
+    s.register_lender(InMemoryLender("lender-b", "B"))
+    results = []
+
+    def ask():
+        try:
+            s.request_consent(FIN, "lender-b", "Loan", 7)
+            results.append("sent")
+        except PassportError as exc:
+            results.append(exc.code)
+
+    threads = [threading.Thread(target=ask) for _ in range(20)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert results.count("sent") == s.MAX_REQUESTS_PER_PERSON_PER_HOUR and results.count("too_many") == 15
+
+
+def test_a_keyed_audit_chain_cannot_be_rewritten_by_someone_with_only_the_database():
+    import hashlib as _h
+    store = ConsentStore(chain_key=b"held-outside-the-database")
+    for i in range(4):
+        store.log("event", fin_key="k", detail={"i": i})
+    assert store.verify_audit_chain() and store.head()["entry"] == 4
+    store.db.execute("DELETE FROM audit WHERE seq = 2")                    # remove one, then recompute without the key
+    prev = "genesis"
+    for r in store.db.execute("SELECT * FROM audit ORDER BY seq"):
+        payload = "|".join([prev, r["ts"], r["event"], r["fin_key"] or "", r["lender_id"] or "", r["consent_id"] or "", r["detail"]])
+        new = _h.sha256(payload.encode()).hexdigest()
+        store.db.execute("UPDATE audit SET prev_hash = ?, hash = ? WHERE seq = ?", (prev, new, r["seq"]))
+        prev = new
+    assert not store.verify_audit_chain()
+    forged = ConsentStore(chain_key=b"k")
+    for i in range(3):
+        forged.log("event", detail={"i": i})
+    row = forged.db.execute("SELECT seq, hash FROM audit WHERE seq = 1").fetchone()
+    forged.db.execute("DELETE FROM audit WHERE seq = 1")
+    forged.db.execute("INSERT INTO audit_anchor VALUES (1, ?, ?, 'now')", (row["seq"], row["hash"]))   # an anchor by hand
+    assert not forged.verify_audit_chain()
+
+
+def test_a_pilot_decision_time_must_be_a_real_date(client):
+    a = client.post("/v1/pilot/applications", headers=B, json={"fin": FIN, "has_bureau_record": False}).json()
+    path = f"/v1/pilot/applications/{a['application_id']}"
+    assert client.patch(path, headers=B, json={"decided_at": "next tuesday"}).status_code == 422
+    assert client.patch(path, headers=B, json={"decided_at": "2027-03-02T10:00:00"}).status_code == 422   # no time zone
+    assert client.patch(path, headers=B, json={"decided_at": "2027-03-02T10:00:00+03:00"}).status_code == 200
+    assert client.get("/v1/pilot/metrics", headers=B).status_code == 200
+
+
+def test_demo_mode_is_never_switched_on_by_a_missing_secret():
+    with pytest.raises(RuntimeError):
+        Settings.from_env({"PASSPORT_LENDER_KEYS": "k:lender-a", "PASSPORT_DB": "p.db"})
+    assert Settings.from_env({"PASSPORT_DEMO": "1", "PASSPORT_LENDER_KEYS": "k:lender-a"}).demo is True
+    assert Settings.from_env({}).demo is True                                  # a bare local run is still the demo
+
+
+def test_model_statistics_need_a_manager(client):
+    app = create_app(demo=True, secret="s", lender_keys={"officer-key": "lender-b:officer"})
+    c = TestClient(app)
+    assert c.get("/v1/models/drift", headers={"X-Lender-Key": "officer-key"}).status_code == 403
+    assert c.get("/v1/models/comparison", headers=B).status_code == 200
+
+
+# ---------------------------------------------------------------- ideas taken from the US, the EU and Singapore
+def signed_in(client, fin):
+    otp = client.post("/v1/me/otp", json={"fin": fin}).json()
+    token = client.post("/v1/me/session", json={"fin": fin, "txn_id": otp["txn_id"], "code": otp["demo_code"]}).json()["token"]
+    return {"Authorization": f"Bearer {token}"}
+
+
+def consented_check(client, fin, headers=B):
+    r = client.post("/v1/consents", headers=headers, json={"fin": fin, "purpose": "Loan application"}).json()
+    client.post(f"/v1/consents/{r['consent_id']}/confirm", json={"fin": fin, "code": r["demo_code"]})
+    return r["consent_id"], client.post("/v1/checks", headers=headers, json={"fin": fin, "consent_id": r["consent_id"]}).json()
+
+
+def test_a_fraud_alert_warns_every_lender_without_changing_the_score(client):
+    _, before = consented_check(client, FIN)
+    me = signed_in(client, FIN)
+    until = client.post("/v1/me/fraud-alert", headers=me, json={"on": True}).json()["fraud_alert_until"]
+    assert until and client.get("/v1/me/passport", headers=me).json()["fraud_alert_until"] == until
+    _, after = consented_check(client, FIN)                                    # lenders can still ask (not a lock)
+    assert "FRAUD_ALERT" in [s["code"] for s in after["signals"]] and after["score"] == before["score"]
+    client.post("/v1/me/fraud-alert", headers=me, json={"on": False})
+    other = "100000000003"
+    say = client.post("/ussd", json={"sessionId": "a1", "phoneNumber": "+2519", "text": "8", "fin": other}).json()["reply"]
+    assert say.startswith("END A fraud alert is on")
+    assert "8. Fraud alert" in client.post("/ussd", json={"sessionId": "a2", "phoneNumber": "+2519", "text": "", "fin": "100000000005"}).json()["reply"]
+
+
+def test_disputes_carry_a_standard_reason_and_identity_theft_sets_an_alert(client):
+    me = signed_in(client, FIN)
+    bad = client.post("/v1/me/disputes", headers=me, json={"lender_id": "lender-a", "loan_id": "L1", "message": "Not right", "reason": "feelings"})
+    assert bad.status_code == 400
+    d = client.post("/v1/me/disputes", headers=me, json={"lender_id": "lender-a", "loan_id": "L1", "message": "I never took this loan",
+                                                         "reason": "identity_theft"}).json()
+    assert d["fraud_alert_until"]                                              # as US law: identity theft warns every lender
+    listed = client.get("/v1/lender/disputes", headers=A).json()
+    assert listed[0]["reason"] == "identity_theft"
+
+
+def test_a_refused_person_can_ask_for_a_human_review(client):
+    late = "100000000004"
+    cid, _ = consented_check(client, late)
+    d = client.post(f"/v1/consents/{cid}/decision", headers=B, json={"approved": False}).json()
+    assert "ask for a person at the lender" in d["notice"]["en"] and "በድጋሚ" in d["notice"]["am"]
+    me = signed_in(client, late)
+    decision = client.get("/v1/me/passport", headers=me).json()["decisions"][0]
+    assert decision["consent_id"] == cid
+    review = client.post(f"/v1/me/decisions/{cid}/review", headers=me, json={"note": "My income has grown"}).json()
+    assert "30 days" in review["next_step"]
+    assert [c["id"] for c in client.get("/v1/cases/queue/lender", headers=B).json()] == [review["case_id"]]   # the deciding lender
+    assert client.get("/v1/cases/queue/lender", headers=A).json() == []
+    approved_cid, _ = consented_check(client, FIN)
+    client.post(f"/v1/consents/{approved_cid}/decision", headers=B, json={"approved": True})
+    assert client.post(f"/v1/me/decisions/{approved_cid}/review", headers=signed_in(client, FIN), json={}).status_code == 404
+
+
+def test_a_person_sees_every_consent_can_withdraw_one_and_sees_who_holds_records(client):
+    cid, _ = consented_check(client, FIN)
+    me = signed_in(client, FIN)
+    listed = client.get("/v1/me/consents", headers=me).json()
+    assert listed[0]["consent_id"] == cid and listed[0]["status"] == "active" and listed[0]["can_withdraw"]
+    assert listed[0]["lender"] == "Bank B"
+    assert client.post(f"/v1/me/consents/{cid}/withdraw", headers=me).status_code == 200
+    assert client.get("/v1/me/consents", headers=me).json()[0]["status"] == "revoked"
+    assert client.post("/v1/checks", headers=B, json={"fin": FIN, "consent_id": cid}).status_code == 403
+    holders = client.get("/v1/me/holders", headers=me).json()
+    assert holders["hold_your_records"] == ["Digital Lender A"]
+    html = client.get("/me").text
+    assert "/v1/me/consents" in html and "data-withdraw" in html and "data-review" in html and "/v1/me/fraud-alert" in html
+
+
+def test_the_fairness_check_flags_a_score_that_treats_one_group_worse():
+    import random
+    from passport.backtest import auc as pair_auc
+    from passport.fairness import auc, report
+    rng = random.Random(4)
+    fair_rows, unfair_rows = [], []
+    for group in ("north", "south"):
+        for _ in range(600):
+            repaid = rng.random() < 0.8
+            base = rng.gauss(72 if repaid else 55, 10)
+            fair_rows.append({"score": base, "repaid": repaid, "group": group})
+            unfair_rows.append({"score": base - (12 if group == "south" else 0), "repaid": repaid, "group": group})
+    assert report(fair_rows)["flags"] == []
+    unfair = report(unfair_rows)
+    assert unfair["verdict"] == "look closer"
+    assert any("Approval shares differ" in f for f in unfair["flags"]) and any("Of people who repaid" in f for f in unfair["flags"])
+    small = report([{"score": 80, "repaid": True, "group": "tiny"}] + fair_rows[:200])
+    assert small["groups"]["tiny"]["too_small"]
+    scores, outcomes = [r["score"] for r in fair_rows[:300]], [r["repaid"] for r in fair_rows[:300]]
+    assert abs(auc(scores, outcomes) - pair_auc(scores, outcomes)) < 1e-9    # same answer as the slow pairwise count
+
+
+def test_a_lenders_hourly_cap_holds_when_checks_arrive_together(svc):
+    s, identity = svc
+    s.MAX_CHECKS_PER_LENDER_PER_HOUR = 3
+    consent = give_consent(s, identity)
+    outcomes = []
+
+    def run():
+        try:
+            s.check(FIN, "lender-b", consent.id, as_of=TODAY)
+            outcomes.append("ok")
+        except PassportError as exc:
+            outcomes.append(exc.code)
+
+    threads = [threading.Thread(target=run) for _ in range(10)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert outcomes.count("ok") == 3 and outcomes.count("too_many") == 7
+
+
+def test_the_full_audit_check_works_in_batches(monkeypatch):
+    store = ConsentStore(chain_key=b"k")
+    monkeypatch.setattr(ConsentStore, "VERIFY_BATCH", 3)
+    for i in range(10):
+        store.log("event", detail={"i": i})
+    assert store.verify_audit_chain()
+    store.db.execute("UPDATE audit SET detail = '{\"i\": 99}' WHERE seq = 8")   # in the third batch
+    assert not store.verify_audit_chain()
+
+
+
+def test_the_person_sees_dates_in_the_ethiopian_calendar(client):
+    from passport.i18n import show_when
+    assert show_when("2026-11-27T22:30:00+00:00", "am") == "ኅዳር 19 ቀን 2019 ዓ.ም"     # already the next day in Addis Ababa
+    _, _ = consented_check(client, FIN)
+    me = signed_in(client, FIN)
+    p = client.get("/v1/me/passport?language=am", headers=me).json()
+    assert "ዓ.ም" in p["who_has_looked"][0]["shown"]
+    assert "E.C." in client.get("/v1/me/consents?language=en", headers=me).json()[0]["until_shown"]
+    assert "new Date(" not in client.get("/me").text            # no Western dates on the page
+
+
+# ================================================================ added with version 0.10: three weaknesses closed
+def test_a_lenders_system_cannot_send_the_persons_code_in_real_use():
+    mock = MockFayda()
+    c = TestClient(create_app(demo=False, secret="s", lender_keys={"k": "bank-y"}, identity=mock,
+                              lenders=[InMemoryLender("bank-y", "Bank Y")]))
+    Y = {"X-Lender-Key": "k"}
+    r = c.post("/v1/consents", headers=Y, json={"fin": FIN, "purpose": "Loan application"}).json()
+    code = next(e[1] for e in mock._pending.values() if e[0] == FIN)
+    refused = c.post(f"/v1/consents/{r['consent_id']}/confirm", json={"fin": FIN, "code": code})
+    assert refused.status_code == 403 and refused.json()["detail"]["code"] == "person_only"
+
+    def sign_in(fin):
+        otp = c.post("/v1/me/otp", json={"fin": fin}).json()
+        token = c.post("/v1/me/session", json={"fin": fin, "txn_id": otp["txn_id"],
+                                               "code": mock.peek_code(otp["txn_id"])}).json()["token"]
+        return {"Authorization": f"Bearer {token}"}
+
+    stranger = sign_in("100000000002")                      # someone else cannot agree for this person
+    assert c.post(f"/v1/me/consents/{r['consent_id']}/confirm", headers=stranger, json={"code": code}).status_code == 403
+    me = sign_in(FIN)
+    assert c.get("/v1/me/consents", headers=me).json()[0]["status"] == "pending"
+    assert c.post(f"/v1/me/consents/{r['consent_id']}/confirm", headers=me, json={"code": code}).json()["status"] == "active"
+    assert c.post("/v1/checks", headers=Y, json={"fin": FIN, "consent_id": r["consent_id"]}).status_code == 200
+
+
+def test_the_demo_approves_on_the_phone_menu_not_on_the_lender_screen(client):
+    html = client.get("/").text
+    assert '"/ussd"' in html and "/confirm" not in html
+    page = client.get("/me").text
+    assert "data-agree" in page and "/v1/me/consents/" in page
+
+
+def test_unlocking_on_the_phone_needs_a_code_and_waits_a_day():
+    mock = MockFayda()
+    c = TestClient(create_app(demo=True, secret="s", identity=mock))
+    menu = lambda text: c.post("/ussd", json={**MENU, "text": text}).json()["reply"]
+    assert menu("0") == "END Your record is not locked."
+    assert menu("9").startswith("END Your record is locked")
+    assert menu("0").startswith("CON Enter the 6-digit code")
+    code = next(e[1] for e in mock._pending.values() if e[0] == FIN)
+    assert menu("0*" + ("111111" if code != "111111" else "222222")) == "END The code did not match."
+    assert menu("0*" + code).startswith("END Your record will unlock on")
+    assert c.post("/v1/consents", headers=B, json={"fin": FIN, "purpose": "Loan application"}).status_code == 403
+    assert menu("0").startswith("END Your record will unlock on")   # asking again shows the wait; no new code
+    assert menu("9").startswith("END Your record is locked")         # locking again cancels the unlock
+    assert menu("0").startswith("CON Enter the 6-digit code")
+
+
+def test_a_lifted_lock_warns_lenders_for_a_week(svc, monkeypatch):
+    import passport.consent as cm
+    s, identity = svc
+    s.lock(FIN, True)
+    at = s.lock(FIN, False)
+    assert s.unlock_pending(FIN) == at and s.lock(FIN, False) == at   # asking again does not move the time
+    real_now = cm.now
+    monkeypatch.setattr(cm, "now", lambda: real_now() + timedelta(hours=25))
+    assert not s.is_locked(FIN) and s.unlock_pending(FIN) is None
+    out = s.check(FIN, "lender-b", give_consent(s, identity).id, as_of=TODAY)
+    assert "RECENT_UNLOCK" in {x.code for x in out.signals} and out.result.usable   # a warning, never a refusal
+    monkeypatch.setattr(cm, "now", lambda: real_now() + timedelta(days=9))
+    out = s.check(FIN, "lender-b", give_consent(s, identity).id, as_of=TODAY)
+    assert "RECENT_UNLOCK" not in {x.code for x in out.signals}
+    s.lock(FIN, True)
+    assert s.is_locked(FIN) and s.unlock_pending(FIN) is None        # a new lock starts fresh
+
+
+def test_a_lender_sends_its_customer_list_and_only_listed_people_are_asked(tmp_path):
+    seen = []
+
+    class Live(LenderConnector):
+        lender_id, name = "lender-z", "Z"
+
+        def fetch(self, fin):
+            seen.append(fin)
+            return []
+
+    db = str(tmp_path / "p.db")
+    keys = {"zk": "lender-z", "zo": "lender-z:officer"}
+    c = TestClient(create_app(demo=True, secret="s", db_path=db, lender_keys=keys, lenders=[Live()]))
+
+    def check(fin):
+        r = c.post("/v1/consents", headers=B, json={"fin": fin, "purpose": "Loan application"}).json()
+        c.post(f"/v1/consents/{r['consent_id']}/confirm", json={"fin": fin, "code": r["demo_code"]})
+        return c.post("/v1/checks", headers=B, json={"fin": fin, "consent_id": r["consent_id"]}).json()
+
+    assert check(FIN)["lenders_not_asked_no_list"] == ["lender-z"] and seen == []
+    assert c.post("/v1/lender/directory", headers={"X-Lender-Key": "zo"}, json={"fins": [FIN]}).status_code == 403
+    assert c.post("/v1/lender/directory", headers={"X-Lender-Key": "zk"},
+                  json={"fins": [FIN, "12345"]}).json() == {"added": 1, "removed": 0, "ignored": 1}
+    assert check(FIN)["lenders_not_asked_no_list"] == [] and seen == [FIN]
+    check("100000000002")
+    assert seen == [FIN]                                   # never sent the number of someone who is not its customer
+    again = TestClient(create_app(demo=True, secret="s", db_path=db, lender_keys=keys, lenders=[Live()]))
+    r = again.post("/v1/consents", headers=B, json={"fin": FIN, "purpose": "Loan application"}).json()
+    again.post(f"/v1/consents/{r['consent_id']}/confirm", json={"fin": FIN, "code": r["demo_code"]})
+    again.post("/v1/checks", headers=B, json={"fin": FIN, "consent_id": r["consent_id"]})
+    assert seen == [FIN, FIN]                              # the list survives a restart

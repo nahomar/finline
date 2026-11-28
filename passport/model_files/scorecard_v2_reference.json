@@ -1,0 +1,63 @@
+{
+ "name": "scorecard-v2-reference",
+ "features": [
+  "loans_repaid",
+  "on_time_share",
+  "longest_delay_days",
+  "last_loan_delay_days",
+  "recent_avg_delay_days",
+  "days_since_last_activity",
+  "largest_loan_repaid"
+ ],
+ "mean": [
+  1.5318261002759799,
+  0.8655725506509708,
+  0.9815263972265674,
+  0.5361310232755394,
+  0.5705467666405437,
+  1.3951271883431124,
+  9.643830554598464
+ ],
+ "std": [
+  0.6330669047990871,
+  0.26198778739751066,
+  1.231168870720499,
+  0.952306501015398,
+  0.8811347058809972,
+  1.4299492364277653,
+  0.5298227100622193
+ ],
+ "coef": [
+  0.4275272660651848,
+  0.034495539005157144,
+  -0.3546814761406921,
+  -0.12572878655964617,
+  -0.23280585394276385,
+  0.12173940926765091,
+  0.06419802703450765
+ ],
+ "intercept": 1.3735511029740763,
+ "bands": {
+  "strong": 85,
+  "fair": 78
+ },
+ "report": {
+  "fitted_on": "2026-11-27",
+  "source": "SuperLender public dataset (Nigeria, 2016-2017)",
+  "people_in_file": 4368,
+  "people_scored": 3780,
+  "repaid_share": 0.7738,
+  "auc_held_out": 0.7062,
+  "auc_held_out_thin_files": 0.6992,
+  "thin_files": 1614,
+  "repaid_share_by_third": {
+   "top": 0.8906,
+   "middle": 0.8221,
+   "bottom": 0.6087
+  },
+  "points_table_v1": {
+   "people_scored": 2166,
+   "auc": 0.6772
+  }
+ }
+}

@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>My record</title>
+<style>
+  :root {
+    --bg: #f5f3ee; --card: #ffffff; --ink: #1c2420; --quiet: #5d6a63; --line: #dcd8cf;
+    --accent: #0f6b4f; --accent-soft: #e3f1ec; --warn: #a15c00; --warn-soft: #fbefdc;
+    --bad: #a3271f; --bad-soft: #fae6e4; --phone: #17201c;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #121714; --card: #1b221e; --ink: #e9efe9; --quiet: #9aa8a0; --line: #2f3933;
+      --accent: #4fc39d; --accent-soft: #16332a; --warn: #e2a550; --warn-soft: #3a2c14;
+      --bad: #f08a80; --bad-soft: #3d1f1c; --phone: #0b0f0d; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+    font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  header { padding: 24px 16px 8px; max-width: 1040px; margin: 0 auto; }
+  h1 { font-size: 1.5rem; margin: 0 0 4px; letter-spacing: -0.01em; }
+  header p { margin: 0; color: var(--quiet); max-width: 62ch; }
+  .tag { display: inline-block; font-size: .75rem; font-weight: 600; padding: 2px 8px; border-radius: 99px;
+    background: var(--warn-soft); color: var(--warn); margin-bottom: 8px; }
+  main { max-width: 1040px; margin: 0 auto; padding: 16px; display: grid; gap: 16px;
+    grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); }
+  @media (max-width: 760px) { main { grid-template-columns: 1fr; } }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 20px; }
+  h2 { font-size: 1rem; margin: 0 0 2px; }
+  .sub { color: var(--quiet); font-size: .875rem; margin: 0 0 16px; }
+  .step { border-top: 1px solid var(--line); padding: 16px 0; }
+  .step:first-of-type { border-top: 0; padding-top: 0; }
+  .step h3 { font-size: .9rem; margin: 0 0 8px; display: flex; gap: 8px; align-items: center; }
+  .num { width: 22px; height: 22px; border-radius: 50%; background: var(--accent-soft); color: var(--accent);
+    display: inline-grid; place-items: center; font-size: .75rem; font-weight: 700; flex: none; }
+  .step.off { opacity: .45; pointer-events: none; }
+  label { display: block; font-size: .8rem; color: var(--quiet); margin-bottom: 4px; }
+  select, input { width: 100%; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--line);
+    background: var(--card); color: var(--ink); font: inherit; }
+  button { font: inherit; font-weight: 600; padding: 10px 16px; border-radius: 8px; border: 0; cursor: pointer;
+    background: var(--accent); color: #fff; margin-top: 12px; }
+  @media (prefers-color-scheme: dark) { button { color: #0b1512; } }
+  button.plain { background: transparent; color: var(--accent); border: 1px solid var(--line); }
+  button:disabled { opacity: .5; cursor: default; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; }
+  .msg { font-size: .875rem; margin-top: 10px; padding: 8px 12px; border-radius: 8px; }
+  .msg.ok { background: var(--accent-soft); color: var(--accent); }
+  .msg.err { background: var(--bad-soft); color: var(--bad); }
+  .score { display: flex; gap: 20px; align-items: center; margin: 4px 0 12px; }
+  .dial { width: 96px; height: 96px; border-radius: 50%; display: grid; place-items: center; flex: none;
+    background: conic-gradient(var(--c) calc(var(--v) * 1%), var(--line) 0); }
+  .dial div { width: 76px; height: 76px; border-radius: 50%; background: var(--card); display: grid; place-items: center;
+    font-size: 1.75rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .band { font-weight: 700; text-transform: capitalize; }
+  ul.reasons { list-style: none; margin: 0; padding: 0; }
+  ul.reasons li { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: 1px solid var(--line); font-size: .9rem; }
+  .pts { font-variant-numeric: tabular-nums; font-weight: 600; flex: none; }
+  .pts.up { color: var(--accent); } .pts.down { color: var(--bad); }
+  dl.facts { display: grid; grid-template-columns: 1fr auto; gap: 4px 16px; margin: 12px 0 0; font-size: .875rem; }
+  dl.facts dt { color: var(--quiet); } dl.facts dd { margin: 0; font-weight: 600; text-align: right; }
+  .fine { font-size: .8rem; color: var(--quiet); margin-top: 12px; }
+  .phone { background: var(--phone); border-radius: 28px; padding: 14px; max-width: 320px; margin: 0 auto; }
+  .screen { background: var(--card); border-radius: 18px; min-height: 300px; padding: 16px; }
+  .bubble { background: var(--accent-soft); border-radius: 14px 14px 14px 4px; padding: 10px 12px; font-size: .875rem; margin-bottom: 10px; }
+  .bubble b { font-size: 1.1rem; letter-spacing: .12em; }
+  .empty { color: var(--quiet); font-size: .875rem; text-align: center; padding-top: 90px; }
+  .hist li { font-size: .8rem; color: var(--quiet); padding: 4px 0; }
+  ul.hist { list-style: none; padding: 0; margin: 8px 0 0; }
+</style>
+<style>
+  table { width: 100%; border-collapse: collapse; font-size: .875rem; }
+  th, td { text-align: left; padding: 8px 6px; border-top: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--quiet); font-weight: 600; border-top: 0; }
+  .grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); margin-bottom: 8px; }
+  .tile { border: 1px solid var(--line); border-radius: 10px; padding: 12px; }
+  .tile b { display: block; font-size: 1.5rem; font-variant-numeric: tabular-nums; }
+  .tile span { font-size: .8rem; color: var(--quiet); }
+  main.one { grid-template-columns: 1fr; }
+  .scroll { overflow-x: auto; }
+  h2 { margin-top: 0; }
+</style>
+</head>
+<body>
+<nav style="max-width:1040px;margin:0 auto;padding:12px 16px 0;font-size:.875rem;display:flex;gap:16px;flex-wrap:wrap"><a href="/" style="color:var(--accent)">Demo: one check</a><a href="/lender" style="color:var(--accent)">Lender screen</a><a href="/me" style="color:var(--accent)">My record</a><a href="/connect" style="color:var(--accent)">Connect a lender</a></nav>
+<header>
+  <span class="tag" data-label="tag">Demo: every person and loan here is made up</span>
+  <h1 id="title" data-label="title">My repayment record</h1>
+  <p id="lead" data-label="lead">What a person sees for free: their score and reasons, how to improve it, who has looked, and a lock.</p>
+</header>
+<main class="one">
+  <section class="card">
+    <div class="row" style="align-items:end">
+      <div style="flex:2;min-width:220px"><label for="who" data-label="who">Person (Fayda number)</label><select id="who"></select></div>
+      <div style="flex:1;min-width:140px"><label for="lang" data-label="lang">Language</label><select id="lang"><option value="en">English</option><option value="am">አማርኛ (draft)</option></select></div>
+      <button id="open" style="margin-top:0" data-label="open">Open with a Fayda check</button>
+    </div>
+    <div id="msg"></div>
+    <p class="fine" id="draft"></p>
+  </section>
+  <section class="card" id="card" hidden>
+    <div id="score"></div>
+    <h2 style="margin-top:16px" data-label="tips">How to improve</h2><ul id="tips"></ul>
+    <h2 data-label="loans">My loans</h2><div class="scroll"><table id="loans"></table></div>
+    <h2 style="margin-top:16px" data-label="looked">Who has looked</h2><ul class="hist" id="looked"></ul>
+    <h2 style="margin-top:16px" data-label="decisions">Decisions after a check</h2><ul class="hist" id="decisions"></ul>
+    <h2 style="margin-top:16px" data-label="consents">Who may see my record</h2><ul class="hist" id="consents"></ul>
+    <h2 style="margin-top:16px" data-label="holders">Lenders that hold my loans</h2><ul class="hist" id="holders"></ul>
+    <div class="row"><button id="lock" class="plain"></button><button id="alert" class="plain"></button></div>
+  </section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const fmt = (s, v) => String(s ?? "").replace(/\{(\w+)\}/g, (_, k) => v[k] ?? "");
+const J = { "Content-Type": "application/json" };
+let token = null, locked = false, unlocksAt = null, alertOn = false, W = {};
+const small = 'style="margin:0 0 0 8px;padding:4px 10px"';   // W: this page's labels in the chosen language (from /v1/labels)
+async function call(method, path, body, headers = J) {
+  const r = await fetch(path, { method, headers, body: body ? JSON.stringify(body) : undefined });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(d.detail?.message || "Something went wrong.");
+  return d;
+}
+async function applyLabels() {
+  const lang = $("lang").value;
+  W = await call("GET", "/v1/labels?page=me&language=" + lang);
+  document.querySelectorAll("[data-label]").forEach(el => { el.textContent = W[el.dataset.label]; });
+  document.documentElement.lang = lang;
+  $("draft").textContent = W.draft || "";
+}
+async function show() {
+  const lang = $("lang").value, auth = { Authorization: "Bearer " + token };
+  const p = await call("GET", "/v1/me/passport?language=" + lang, null, auth);
+  locked = p.locked; unlocksAt = p.unlocks_at;
+  $("card").hidden = false;
+  const colour = p.band === "strong" ? "var(--accent)" : p.band === "fair" ? "var(--warn)" : "var(--bad)";
+  $("score").innerHTML = p.usable
+    ? `<div class="score"><div class="dial" style="--v:${Number(p.score)};--c:${colour}" role="img" aria-label="${esc(fmt(W.score, { score: p.score }))}"><div>${Number(p.score)}</div></div><div><div class="band" style="color:${colour}">${esc(p.band_label)}</div><div class="sub" style="margin:0">${p.reasons.map(r => esc(r.text)).join(" · ")}</div></div></div>`
+    : `<div class="msg" style="background:var(--warn-soft);color:var(--warn)">${esc(p.note)}</div>`;
+  $("tips").innerHTML = p.how_to_improve.map(t => `<li>${esc(t)}</li>`).join("");
+  $("loans").innerHTML = p.loans.length
+    ? `<tr><th>${esc(W.col_lender)}</th><th>${esc(W.col_loan)}</th><th>${esc(W.col_amount)}</th><th>${esc(W.col_opened)}</th><th>${esc(W.col_payments)}</th><th>${esc(W.col_status)}</th></tr>` +
+      p.loans.map(l => {
+        const paid = l.instalments.filter(i => i.paid).length;
+        return `<tr><td>${esc(l.lender_id)}</td><td>${esc(l.loan_id)}</td><td>${Number(l.principal).toLocaleString()}</td><td>${esc(l.opened)}</td><td>${esc(fmt(W.paid_of, { paid, total: l.instalments.length }))}</td><td>${esc(W["status." + l.status] || l.status)}</td></tr>`;
+      }).join("")
+    : "<tr><td>–</td></tr>";
+  $("looked").innerHTML = p.who_has_looked.length
+    ? p.who_has_looked.map(h => `<li>${esc(h.shown)} · ${esc(h.lender_id)} · ${h.event === "check" ? esc(fmt(W.looked_for, { purpose: h.detail.purpose || "" })) : esc(W.was_refused)}</li>`).join("")
+    : `<li>${esc(W.none)}</li>`;
+  $("decisions").innerHTML = p.decisions.map(d => `<li>${esc(d.shown)} · ${esc(d.lender_id)} · ${esc(
+      d.approved ? W.approved : d.lowered_by.length ? fmt(W.refused, { reasons: d.lowered_by.join("; ") }) : W.refused_clean)}${
+      d.approved ? "" : ` <button class="plain" data-review="${esc(d.consent_id)}" ${small}>${esc(W.review)}</button>`}</li>`).join("") || "<li>–</li>";
+  const consents = (await call("GET", "/v1/me/consents?language=" + lang, null, auth)).filter(c => c.can_withdraw);
+  // A request waiting for the person: they agree here with the code Fayda sent, never on a lender's screen.
+  $("consents").innerHTML = consents.length
+    ? consents.map(c => c.status === "pending"
+      ? `<li>${esc(fmt(W.asks, { lender: c.lender, purpose: c.purpose }))}
+           <span class="row" style="margin-top:6px"><input id="code-${esc(c.consent_id)}" inputmode="numeric" maxlength="6" placeholder="${esc(W.code)}" aria-label="${esc(W.code)}" style="max-width:150px">
+           <button data-agree="${esc(c.consent_id)}" ${small}>${esc(W.agree)}</button>
+           <button class="plain" data-withdraw="${esc(c.consent_id)}" ${small}>${esc(W.refuse)}</button></span></li>`
+      : `<li>${esc(fmt(W.consent_line, { lender: c.lender, purpose: c.purpose, until: c.until_shown }))} <button class="plain" data-withdraw="${esc(c.consent_id)}" ${small}>${esc(W.withdraw)}</button></li>`).join("")
+    : `<li>${esc(W.no_consents)}</li>`;
+  const holders = await call("GET", "/v1/me/holders", null, auth);
+  $("holders").innerHTML = (holders.hold_your_records.map(n => `<li>${esc(n)}</li>`).join("") || "<li>–</li>") +
+    (holders.not_asked_no_list.length ? `<li style="color:var(--quiet)">${esc(fmt(W.not_listed, { names: holders.not_asked_no_list.join(", ") }))}</li>` : "");
+  alertOn = !!p.fraud_alert_until;
+  $("lock").textContent = unlocksAt ? W.keep_locked : locked ? W.unlock : W.lock;
+  $("alert").textContent = alertOn ? W.alert_off : W.alert;
+  $("msg").innerHTML = (unlocksAt ? `<div class="msg ok">${esc(fmt(W.unlock_wait, { when: p.unlocks_at_shown }))}</div>`
+                       : locked ? `<div class="msg ok">${esc(W.locked)}</div>` : "") +
+    (alertOn ? `<div class="msg ok">${esc(fmt(W.alert_on, { until: p.fraud_alert_until_shown }))}</div>` : "");
+}
+$("open").onclick = async () => {
+  try {
+    const fin = $("who").value;
+    const otp = await call("POST", "/v1/me/otp", { fin });
+    token = (await call("POST", "/v1/me/session", { fin, txn_id: otp.txn_id, code: otp.demo_code })).token;
+    await show();
+  } catch (e) { $("msg").innerHTML = `<div class="msg err">${esc(e.message)}</div>`; }
+};
+$("lang").onchange = () => applyLabels().then(() => token && show());
+$("alert").onclick = async () => { await call("POST", "/v1/me/fraud-alert", { on: !alertOn }, { ...J, Authorization: "Bearer " + token }); show(); };
+document.addEventListener("click", async (ev) => {
+  const w = ev.target.closest("button[data-withdraw]"), r = ev.target.closest("button[data-review]"),
+        a = ev.target.closest("button[data-agree]");
+  if (!w && !r && !a) return;
+  const auth = { ...J, Authorization: "Bearer " + token };
+  try {
+    if (a) {
+      const code = $("code-" + a.dataset.agree).value.trim();
+      await call("POST", `/v1/me/consents/${encodeURIComponent(a.dataset.agree)}/confirm`, { code }, auth);
+      return show();
+    }
+    if (r) {
+      const c = await call("POST", `/v1/me/decisions/${encodeURIComponent(r.dataset.review)}/review`, { language: $("lang").value }, auth);
+      $("msg").innerHTML = `<div class="msg ok">${esc(fmt(W.review_sent, { case: c.case_id, next: c.next_step }))}</div>`;
+      return;
+    }
+    await call("POST", `/v1/me/consents/${encodeURIComponent(w.dataset.withdraw)}/withdraw`, {}, auth);
+    show();
+  } catch (e) { $("msg").innerHTML = `<div class="msg err">${esc(e.message)}</div>`; }
+});
+// Locking is immediate; unlocking waits 24 hours, and "Keep it locked" cancels a waiting unlock.
+$("lock").onclick = async () => { await call("POST", "/v1/me/lock", { locked: !locked || !!unlocksAt }, { ...J, Authorization: "Bearer " + token }); show(); };
+applyLabels();
+call("GET", "/demo/people").then(people => { $("who").innerHTML = people.map(p => `<option value="${esc(p.fin)}">${esc(p.fin)} · ${esc(p.label)}</option>`).join(""); });
+</script>
+</body>
+</html>

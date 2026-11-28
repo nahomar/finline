@@ -1,0 +1,155 @@
+# Handoff: finish Tamagn
+
+## What this is
+
+An entry for the KAMA programme, FaydaVerse challenge 03 ("A verified ID becomes a credit record").
+Deadline to apply: **7 January 2027**. With a person's consent through Fayda, the repayment record they built
+at one lender is shown to the next lender as a score with reasons. Records stay with the lenders.
+
+The application answers challenge 03. The same code also carries the measures for challenge 02
+(institutions connect in days) and challenge 01 (failed checks resolved), which is the selling point.
+
+## State today (version 0.10)
+
+Fixed in 0.10 (28 November 2026), after a review of the product's weak points (each has a test):
+- In real use a lender's system can no longer send the person's code (`/v1/consents/{id}/confirm` is demo
+  only). The person approves on the phone menu or, signed in, at `POST /v1/me/consents/{id}/confirm`. The demo
+  page now approves through the phone menu, as a real phone would.
+- Unlocking needs a Fayda code on the phone menu and takes effect 24 hours later. Locking again cancels it.
+  For 7 days after, checks carry a RECENT_UNLOCK warning. This slows a thief with a swapped SIM.
+- Live lenders send their customer list (`POST /v1/lender/directory`) and are asked only about listed people.
+  Before, every check sent the Fayda number to every live lender. Lenders with no list are not asked, and
+  the check says so (`lenders_not_asked_no_list`). The list of lenders that have sent one is kept in the
+  database, so it survives a restart.
+Still open from the same review: every holder learns its customer is applying elsewhere (the price of
+records staying with lenders); the shown score needs three instalments due; one consent allows repeated
+checks for 30 days; no Ethiopian data, lender partner or legal view yet.
+
+Added in 0.9 (closer to how US credit reporting works):
+- Loan statuses in the record format: restructured, settled, written off, in collection (see MODEL_CARD).
+- Each check says how people in its band repaid when tested, and where (`GET /v1/models/odds`).
+- Refusal notice: `POST /v1/consents/{id}/decision`. A refusal returns the text the lender sends the person.
+- Key versions (item 4 below). Plain reason phrases in `i18n.py` (part of item 2).
+- `GET /v1/me/summary`: a short summary for apps and assistants. EthioShare shows it and Tibeb explains
+  it (local drafts, `ethioshare-ai/docs/credit-passport.md`). Before relying on this in the application,
+  settle the team question below: it ties this entry to EthioShare's.
+
+Security review fixes in 0.9 (each has a test): Fayda numbers and codes must be plain ASCII digits (other
+scripts' digits slipped past a lock); the audit chain is keyed and a purge anchor must match a logged purge;
+rate limits count and record in one locked step; the Vault key version is explicit; learning-approval picks
+cannot be re-rolled; pilot dates are validated; demo mode never starts because a secret is missing; the
+live check has a total time limit, runs two at a time, waits a minute per partner and connects to the address
+it checked; partner sign-ups are capped per hour; model statistics need a manager and are cached.
+
+Taken from abroad in 0.9 (docs/ABROAD.md): fraud alert, standard dispute reasons, a human review of a refusal,
+a consent dashboard with withdraw, "who holds my records", and a fairness check (`passport/fairness.py`).
+
+Working and tested (151 tests): consent with a Fayda check (stand-in), approval by code or basic-phone menu,
+lender connectors (memory, file, HTTP), record directory, two score models with silent comparison, reasons,
+risk signals (stacking, new loans, device and phone links, new SIM, asking far above history), lock, self-view,
+tips, disputes with a 30-day clock, forgetting after five years, forbearance periods, audit trail, retry of
+lenders that were down, billing by loan size, staff roles, case tracker, self-serve onboarding, pilot assignment
+and measures, English plus draft Amharic, Ethiopian calendar, four demo screens.
+
+Safety fixes in 0.8 (from a review of what would break in real use):
+- The phone menu answers only the operator's gateway (`PASSPORT_USSD_KEY`) and keeps no session.
+- Sign-in codes are limited per person per hour. Stand-in codes expire after ten minutes.
+- A lender sees and changes only its own cases and pilot records. A new **operator** role is the service's staff.
+- Forbearance is saved in the database. A lender covers only its own loans; a national period needs an operator.
+- A live lender must use HTTPS, and its loans are always labelled with its own id.
+- The person's view no longer shows the silent model's score or staff ids.
+- Demo mode is on by default only when no secret is set. Real use needs `PASSPORT_DB`.
+- Lenders for real use come from a file (`PASSPORT_LENDERS`). Before this, real mode had no lenders at all.
+- One locked storage layer (`passport/db.py`): the audit chain no longer breaks under parallel requests.
+- Indexes on the audit trail. `/health` checks only new entries; the timer job checks everything.
+- Lenders are asked at the same time, with one 8-second limit in total.
+- Safety headers on every answer; no caching of personal data.
+
+Evidence already produced (do not redo; see `docs/MODEL_CARD.md`):
+- 4,368 real Nigerian digital-loan customers: top third repaid 89.1%, bottom third 60.9%.
+- 263,491 real applicants with 27.3 million repayment records: riskiest tenth defaulted 18.3%, safest 3.1%.
+
+## What to finish, in this order
+
+Do one item at a time. Add tests with each. Keep every existing test passing.
+
+1. **DONE (0.9):** "Work a case" panel on `/lender`, with `GET /v1/cases/options`. It can be viewed as Bank B or as service staff.
+   **Screens for cases and for staff.** Add a cases panel to `web/lender.html`: open a case, add a note, close it
+   with an outcome, see the queue per route. All endpoints exist (`/v1/cases...`). Since 0.8 a lender sees only
+   its own cases; the demo operator key `demo-key-ops` sees every queue.
+2. **DONE (0.9):** every score reason has a text key with its numbers (`why.*`), so the person's view shows
+   it in draft Amharic. The English lenders see is unchanged, word for word. `web/me.html` takes all its
+   labels from `GET /v1/labels?page=me`. The product name is in one place: `i18n.PRODUCT`.
+   **Score reasons and screen labels in Amharic.** Move reason texts (`passport/score.py`) and the remaining
+   English labels in `web/me.html` into `passport/i18n.py`. Draft Amharic only; mark it as a draft.
+3. **Retention. DONE in 0.8.** Exposed to the service operator (`POST /v1/admin/audit/purge`) and the timer
+   job, not to lender managers, because the audit trail is shared by every lender. Never less than 30 days.
+   Add `ConsentStore.purge(older_than_days)` that removes audit rows older than a set age while
+   keeping the hash chain verifiable (keep the last removed row's hash as the new starting point). Expose it to managers.
+4. **Key safety. DONE in 0.9.** Also in 0.9: the key can live in Vault (`identity.VaultTransit`). A key held
+   by the service, if stolen with the database, lets someone try all 10^12 Fayda numbers in minutes.
+   **Key safety. DONE in 0.9** (`identity.KeyRing`, `PASSPORT_SECRET_V2`...). Sign-in sessions use only the
+   newest key, so people sign in again after a change. Today one secret makes every fingerprint. Add key versions: store a version with each
+   fingerprint, allow a new key to be introduced, and re-fingerprint lazily. Document that the key belongs in a
+   hardware vault. Add a test that data written under version 1 still matches after version 2 is added.
+5. **DONE (0.9), untested against the real service:** `passport/fayda.py`, from the 2022 Fayda Platform API
+   Specification and the JWS and cryptography pages on nidp.atlassian.net. It is tested against a fake Fayda
+   that checks the signature and decrypts the request. Six details to confirm in the test area are settings,
+   listed at the top of the file. The most important: whether Fayda takes the 12-digit FIN as `UIN`, or wants
+   a VID. Fayda's newer route, VeriFayda 2.0 (eSignet), suits an app sign-in, not the lender and menu flows.
+   **Fayda connection.** Implement `identity.FaydaPlatform` against Fayda's published steps: client authentication,
+   OTP request, resident authentication (base URL for testing: dev.fayda.et). It cannot be tested without partner
+   credentials, so write it behind the existing interface, unit-test it against a fake HTTP server, and leave
+   `MockFayda` as the default. Say plainly in the README that it is untested against the real service.
+6. **DONE (0.9):** `onboarding.check_live` and `POST /v1/partners/{id}/live-check`, with a demo lender at
+   `/demo/lender-api` to try it on (`/connect`). The address must be HTTPS and on the public internet; redirects
+   are not followed, answers are capped at 1 MB and 5 seconds a person, 20 seconds in all, two checks at a time.
+   The call goes to the very address that was checked (the name is kept for the certificate), so a name that
+   changes a moment later cannot redirect it. An egress firewall is still good practice.
+   **Live-connection check in onboarding.** Besides the file check, let a lender give an HTTPS address and have
+   the service call it with the five demo Fayda numbers and validate the answers against the record format.
+7. **Persistence. DONE in 0.8** (`passport/sessions.py`, `passport/jobs.py`). Menu sessions are not kept at all:
+   the gateway sends the Fayda number with every request. Move sign-in sessions and menu sessions out of process memory into the database, so a
+   restart does not sign everyone out. Add a small scheduler entry point (`python -m passport.jobs`) that runs
+   `retry_missed`, the purges, and nothing else.
+8. **Database. DONE (0.9) as far as it can go without PostgreSQL:** every SQLite-only statement now lives in
+   `passport/db.py` (`tables`, `move_key`); the rest is SQL both understand, and a test keeps it that way. A
+   PostgreSQL `Database` class would translate "?" to %s and use identity columns in the table definitions. Put the storage calls behind one small interface so SQLite can be swapped for PostgreSQL.
+   Do not add PostgreSQL itself unless asked.
+9. **DONE (0.9):** `passport/boosted.py`. Four of the 21 extra facts are approximations (listed in the file).
+   No model file ships, because the Home Credit data may not be committed; train one with
+   `python -m passport.boosted train <folder> boosted.pkl`. It is loaded only if its SHA-256 matches.
+   **Third challenger.** Extend the record format use: when lenders send balance and limit, compute the extra
+   facts from `passport/adapters/homecredit.py` that can be derived from `Loan`, and let a boosted model run as a
+   second silent challenger if scikit-learn is installed. Shipping it switched on is NOT wanted.
+10. **DONE (0.9):** "learning approvals" in `pilot.py`, off by default, per lender, at most 10%, shown on weak-band
+   checks for Tamagn-group applicants, with their own measures in `GET /v1/pilot/metrics`.
+   **Exploration in the pilot.** Add an option to `pilot.py` that marks a small random share of applicants
+    the score would refuse as "approve anyway for learning", off by default, with a clear note that lenders must agree.
+11. **A 12-page deck** for the optional upload (PDF or HTML): problem, flow, real-data results, Ethiopia pain
+    points, one platform for three challenges, what is a stand-in, roadmap. Never use the made-up pilot numbers
+    from the lender screen as if they were results.
+
+## What NOT to do
+
+- Do not claim the product is finished or in use. The Fayda check, lender data and phone network are stand-ins
+  until the pilot.
+- Do not tune score points to look better on the research data.
+- Do not remove the labels that say data is made up.
+- Do not write the "team" answer for the application. Only the founders can state their own experience.
+
+## Things only the owner can do (remind him, do not attempt)
+
+- Decide who is on this team. He is on the EthioShare application and one person can be on only one.
+- Ask KAMA (info@kama.et): which lenders are FaydaVerse's pilot partners, when immersion starts, what
+  "no prior record" means, and whether a winning team may extend into another challenge.
+- Open apply.kama.et, copy the exact application questions, read the programme agreement.
+- Have a native speaker correct the Amharic and supply the other three languages.
+- Ask a lawyer whether scoring shared records needs National Bank approval, and check the device-data wording.
+
+## Where the thinking is written down
+
+- `docs/ETHIOPIA.md`: pain points, and the product checked against the brief.
+- `docs/AT_SCALE.md`: what goes wrong at national scale, solved and unsolved.
+- `docs/ROADMAP.md`: lessons from the United States, and versions.
+- The working document with draft application answers: https://claude.ai/artifact/8jtd3fnqQ8FaUHQBCgpFEP

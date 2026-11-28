@@ -1,0 +1,21 @@
+{
+  "v": 5,
+  "createdOnFiles": {"v": 1, "at": "2026-11-28T08:10:00Z"},
+  "lists": "css",
+  "format": {"v": 1, "shared": ["project/deck.css"]},
+  "title": "Tamagn — KAMA FaydaVerse 03",
+  "order": ["cover", "problem", "how", "trust", "evidence", "ethiopia", "built", "three", "market", "pilot", "honest", "next"],
+  "sections": {
+    "s1": {"description": "Why: a good repayment record stops at the first lender", "start": "cover"},
+    "s2": {"description": "What: a consented record under one Fayda identity, built to be trusted", "start": "how"},
+    "s3": {"description": "Proof: tested on real loans, designed for Ethiopia, working today", "start": "evidence"},
+    "s4": {"description": "Business and pilot: one platform, lenders pay, measured against a control group", "start": "three"},
+    "s5": {"description": "Honest status, what comes next, and the team", "start": "honest"}
+  },
+  "faces": {
+    "libre-baskerville": {"family": "Libre Baskerville", "href": "https://fonts.googleapis.com/css2?family=Libre+Baskerville:wght@400;700&display=swap"},
+    "public-sans": {"family": "Public Sans", "href": "https://fonts.googleapis.com/css2?family=Public+Sans:wght@400;600;700&display=swap"},
+    "noto-sans-ethiopic": {"family": "Noto Sans Ethiopic", "href": "https://fonts.googleapis.com/css2?family=Noto+Sans+Ethiopic:wght@400;600&display=swap"}
+  },
+  "designSystems": []
+}

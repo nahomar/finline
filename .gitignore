@@ -1,0 +1,13 @@
+.venv/
+__pycache__/
+.pytest_cache/
+.DS_Store
+
+# local databases
+*.db
+*.db-wal
+*.db-shm
+
+# research datasets must never be committed (CLAUDE.md): only fitted weights live in passport/model_files/
+*.parquet
+data/

@@ -1,0 +1,80 @@
+{
+ "source": "Home Credit Default Risk (public competition data, 2018)",
+ "people_in_file": 307511,
+ "people_with_history_at_other_lenders": 263491,
+ "earlier_loans": 1716428,
+ "monthly_repayment_records": 27299925,
+ "default_rate": 0.0773,
+ "seconds_to_build_facts_for_everyone": 59.7,
+ "auc": {
+  "scorecard_7_facts": 0.601,
+  "boosted_7_facts": 0.6101,
+  "boosted_28_facts": 0.6639,
+  "boosted_28_facts_plus_anomaly_score": 0.6639
+ },
+ "default_rate_by_tenth_worst_first": {
+  "scorecard": [
+   0.1278,
+   0.1078,
+   0.0929,
+   0.0849,
+   0.0777,
+   0.0675,
+   0.0646,
+   0.0569,
+   0.051,
+   0.0421
+  ],
+  "boosted": [
+   0.1827,
+   0.1233,
+   0.0951,
+   0.0775,
+   0.0666,
+   0.0629,
+   0.0496,
+   0.0472,
+   0.0376,
+   0.0305
+  ]
+ },
+ "signals": {
+  "three_or_more_loans_opened_in_90_days": {
+   "people": 1791,
+   "share": 0.0068,
+   "default_rate": 0.22,
+   "times_the_average": 2.85
+  },
+  "five_or_more_loans_opened_in_180_days": {
+   "people": 1308,
+   "share": 0.005,
+   "default_rate": 0.2416,
+   "times_the_average": 3.13
+  },
+  "newest_loan_three_times_usual_size": {
+   "people": 16879,
+   "share": 0.0641,
+   "default_rate": 0.0763,
+   "times_the_average": 0.99
+  },
+  "something_overdue_right_now": {
+   "people": 3397,
+   "share": 0.0129,
+   "default_rate": 0.159,
+   "times_the_average": 2.06
+  },
+  "anomaly_score_top_1_percent": {
+   "people": 2635,
+   "share": 0.01,
+   "default_rate": 0.2046,
+   "times_the_average": 2.65
+  },
+  "anomaly_score_top_5_percent": {
+   "people": 13175,
+   "share": 0.05,
+   "default_rate": 0.1379,
+   "times_the_average": 1.78
+  }
+ },
+ "score_stability_psi_random_halves": 0.00011
+}

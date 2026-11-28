@@ -1,0 +1,490 @@
+"""The passport service: ties consent, lender connectors and the score together.
+
+Rules it enforces:
+  1. No check without an active consent for that person and that lender.
+  2. A lender can ask only if it also answers (it must have a connector of its own).
+  3. Loan details are fetched, scored and discarded. Only the result is returned, and only
+     the result (band, score, reason codes) is written to the audit trail. No copy of anyone's
+     loan history is kept.
+  4. The score advises. It never returns "approve" or "reject".
+"""
+from __future__ import annotations
+
+import json
+import time
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
+from datetime import date, datetime, timezone
+
+from .connectors import LenderConnector
+from .consent import Consent, ConsentStore
+from .fayda import FaydaError
+from .identity import IdentityProvider, KeyRing, valid_fin
+from .models import Loan
+from .monitor import Signal, record_signals, request_signals
+from .network import Network
+from . import policy
+from .billing import price_for
+from .monitor import amount_signal
+from .score import PointsTable, ScoreModel, ScoreResult
+
+
+class PassportError(Exception):
+    def __init__(self, code: str, message: str) -> None:
+        super().__init__(message)
+        self.code, self.message = code, message
+
+
+@dataclass(frozen=True)
+class CheckResult:
+    result: ScoreResult
+    lenders_asked: int
+    lenders_answered: int
+    lenders_failed: tuple[str, ...]
+    oldest_data_as_of: date | None
+    signals: tuple[Signal, ...] = ()
+    left_out: dict | None = None
+    not_asked: tuple[str, ...] = ()     # connected lenders never asked, because they have sent no customer list
+
+
+FORBEARANCE_SCHEMA = """
+CREATE TABLE IF NOT EXISTS forbearance (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    start_day TEXT NOT NULL,
+    end_day TEXT NOT NULL,
+    label TEXT NOT NULL,
+    lenders TEXT NOT NULL,
+    declared_by TEXT,
+    declared_at TEXT NOT NULL
+);
+"""
+
+
+class PassportService:
+    MAX_REQUESTS_PER_PERSON_PER_HOUR = 5   # stops a lender or a fraudster flooding someone's phone
+    MAX_SIGN_INS_PER_PERSON_PER_HOUR = 5   # the same, for codes a person asks for to see their own record
+    MAX_CHECKS_PER_LENDER_PER_HOUR = 2000
+    MAX_VIEWS_PER_PERSON_PER_HOUR = 60     # a person's own view asks every lender, so it is limited too
+    FETCH_SECONDS = 8.0                    # lenders are asked at the same time; slower ones count as not reached
+
+    # Tables whose rows are moved to the newest key version when the person is next seen.
+    # The audit trail is not among them: it is never rewritten, and is searched under every version.
+    PERSON_TABLES = ("consents", "disputes", "freezes", "fraud_alerts", "directory", "links", "fraud_reports", "cases",
+                     "applications")
+
+    def __init__(self, store: ConsentStore, identity: IdentityProvider, secret: "str | dict[int, str] | KeyRing",
+                 model: ScoreModel | None = None, challenger: ScoreModel | None = None,
+                 challenger2: ScoreModel | None = None) -> None:
+        self.store, self.identity = store, identity
+        self.keyring = KeyRing(secret)
+        self._fresh: set[str] = set()   # people already moved to the newest key in this process
+        self.lenders: dict[str, LenderConnector] = {}
+        self.model: ScoreModel = model or PointsTable()      # the model lenders see ("champion")
+        self.challenger = challenger                          # scored silently and logged, never shown
+        self.challenger2 = challenger2                        # a second silent one (the 28-fact model), off by default
+        self.network = Network(store.db, self.keyring)
+        store.db.executescript(FORBEARANCE_SCHEMA)
+        self._pool = ThreadPoolExecutor(max_workers=16, thread_name_prefix="lender-fetch")
+        store.db.execute("CREATE TABLE IF NOT EXISTS directory (fin_key TEXT, lender_id TEXT, PRIMARY KEY (fin_key, lender_id))")
+        store.db.execute("CREATE TABLE IF NOT EXISTS directory_lenders (lender_id TEXT PRIMARY KEY, updated_at TEXT NOT NULL)")
+        store.db.execute("CREATE TABLE IF NOT EXISTS retries (consent_id TEXT, lender_id TEXT, since TEXT, "
+                         "PRIMARY KEY (consent_id, lender_id))")
+
+    def register_lender(self, connector: LenderConnector) -> None:
+        self.lenders[connector.lender_id] = connector
+        known = getattr(connector, "_loans", None)      # file and in-memory lenders know their people up front
+        if isinstance(known, dict):
+            self.publish_directory(connector.lender_id, list(known))
+
+    def publish_directory(self, lender_id: str, fins: list[str], remove: list[str] = ()) -> dict:
+        """A lender tells the service WHOSE records it holds (never what is in them), as Fayda
+        numbers that are turned into fingerprints on arrival. A lender is asked about a person
+        only if its list names them: a lender that sends no list is never asked, so no lender
+        learns the Fayda number of someone who is not its customer. At national scale this also
+        stops every check from going to every lender in the country."""
+        valid = [f.strip() for f in fins if valid_fin(f.strip())]
+        gone = [f.strip() for f in remove if valid_fin(f.strip())]
+        keys = self.keyring.fingerprints(valid)   # one batch, so a vault is asked once per thousand people
+        with self.store.db.transaction():
+            self.store.db.executemany("INSERT INTO directory VALUES (?,?) ON CONFLICT DO NOTHING", [(k, lender_id) for k in keys])
+            for fin in gone:                      # under every key version, so an old fingerprint goes too
+                for k in self.keyring.all_keys(fin):
+                    self.store.db.execute("DELETE FROM directory WHERE fin_key = ? AND lender_id = ?", (k, lender_id))
+            self.store.db.execute("INSERT INTO directory_lenders VALUES (?, ?) ON CONFLICT (lender_id) DO UPDATE SET "
+                                  "updated_at = excluded.updated_at", (lender_id, datetime.now(timezone.utc).isoformat()))
+        return {"added": len(keys), "removed": len(gone), "ignored": len(fins) + len(remove) - len(valid) - len(gone)}
+
+    def _listed_lenders(self) -> set[str]:
+        return {r["lender_id"] for r in self.store.db.execute("SELECT lender_id FROM directory_lenders")}
+
+    def _key(self, fin: str) -> str:
+        if not valid_fin(fin):
+            raise PassportError("bad_fin", "A Fayda number is 12 digits.")
+        key = self.keyring.key(fin)
+        if self.keyring.rotated and key not in self._fresh:
+            self._move_to_newest_key(fin, key)
+        return key
+
+    def _keys(self, fin: str) -> list[str]:
+        """The person's fingerprint under every key version, for searching the audit trail."""
+        self._key(fin)
+        return self.keyring.all_keys(fin)
+
+    def _move_to_newest_key(self, fin: str, key: str) -> None:
+        old = self.keyring.old_keys(fin)
+        present = self.store.db.tables()
+        with self.store.db.transaction():
+            for table in self.PERSON_TABLES:
+                if table in present:
+                    self.store.db.move_key(table, "fin_key", key, old)
+        if len(self._fresh) > 100_000:
+            self._fresh.clear()
+        self._fresh.add(key)
+
+    def rows_on_old_keys(self) -> dict:
+        """How many rows still use an older key version. Remove an old version only when 'records' is 0."""
+        prefix = self.keyring.current_prefix()
+        if prefix is None:
+            return {"records": 0, "audit": 0}
+        present = self.store.db.tables()
+        count = lambda table: self.store.db.execute(
+            f"SELECT COUNT(*) AS n FROM {table} WHERE fin_key IS NOT NULL AND fin_key NOT LIKE ?", (prefix + "%",)).fetchone()["n"]
+        return {"records": sum(count(t) for t in self.PERSON_TABLES if t in present), "audit": count("audit")}
+
+    # ---- forbearance: kept in the database, so a restart does not change anyone's score ----
+    @property
+    def forbearance(self) -> tuple[policy.Forbearance, ...]:
+        return tuple(policy.Forbearance(date.fromisoformat(r["start_day"]), date.fromisoformat(r["end_day"]),
+                                        r["label"], tuple(json.loads(r["lenders"])))
+                     for r in self.store.db.execute("SELECT * FROM forbearance ORDER BY id"))
+
+    def declare_forbearance(self, period: policy.Forbearance, declared_by: str, *, service_staff: bool = False) -> int:
+        """A lender may declare a period only for its own loans. A period for every lender, or
+        for other lenders, changes everyone's scores, so only the service's own staff may declare it."""
+        if period.end < period.start:
+            raise PassportError("bad_dates", "The end is before the start.")
+        if not service_staff and period.lenders != (declared_by,):
+            raise PassportError("not_allowed", "A lender can declare a period only for its own loans.")
+        with self.store.db.transaction():
+            self.store.db.execute(
+                "INSERT INTO forbearance (start_day, end_day, label, lenders, declared_by, declared_at) VALUES (?,?,?,?,?,?)",
+                (period.start.isoformat(), period.end.isoformat(), period.label, json.dumps(list(period.lenders)),
+                 declared_by, datetime.now(timezone.utc).isoformat()))
+            self.store.log("forbearance_declared", lender_id=declared_by,
+                           detail={"start": period.start.isoformat(), "end": period.end.isoformat(),
+                                   "label": period.label, "lenders": list(period.lenders) or "all"})
+        return len(self.forbearance)
+
+    def _require_member(self, lender_id: str) -> None:
+        if lender_id not in self.lenders:
+            raise PassportError("not_a_member", "Only lenders that also answer requests may ask.")
+
+    # ---- consent -------------------------------------------------------------------
+    def request_consent(self, fin: str, lender_id: str, purpose: str, days: int = 7, *,
+                        device_id: str | None = None, phone: str | None = None) -> Consent:
+        self._require_member(lender_id)
+        key = self._key(fin)
+        if self.store.is_frozen(key):
+            self.store.log("consent_blocked_locked", fin_key=key, lender_id=lender_id)
+            raise PassportError("locked", "This person has locked their passport. They must unlock it first.")
+        self._within_limit("code_sent_for_consent", fin, self.MAX_REQUESTS_PER_PERSON_PER_HOUR,
+                           "Too many requests for this person in the last hour. Try later.", lender_id=lender_id)
+        self.network.observe(key, device_id=device_id, phone=phone)
+        txn_id = self._ask_fayda(self.identity.request_otp, fin)
+        try:
+            return self.store.start(key, lender_id, purpose, txn_id, days)
+        except ValueError as exc:
+            raise PassportError("bad_consent", str(exc)) from exc
+
+    def confirm_consent(self, consent_id: str, fin: str, code: str) -> Consent:
+        keys = self._keys(fin)
+        consent = self.store.get(consent_id)
+        if consent is None or consent.fin_key not in keys:
+            raise PassportError("no_consent", "No such consent request for this person.")
+        if consent.status != "pending":
+            raise PassportError("consent_state", f"This consent is already {consent.status}.")
+        if not self._ask_fayda(self.identity.verify_otp, fin, consent.txn_id, code):
+            self.store.log("consent_check_failed", fin_key=consent.fin_key, lender_id=consent.lender_id,
+                           consent_id=consent.id)
+            raise PassportError("bad_code", "The code did not match.")
+        self.store.activate(consent)
+        return self.store.get(consent_id)  # type: ignore[return-value]
+
+    def withdraw_consent(self, consent_id: str, fin: str) -> None:
+        keys = self._keys(fin)
+        consent = self.store.get(consent_id)
+        if consent is None or consent.fin_key not in keys:
+            raise PassportError("no_consent", "No such consent for this person.")
+        self.store.revoke(consent)
+
+    # ---- the check -----------------------------------------------------------------
+    def _collect(self, fin: str, skip: str | None) -> tuple[list[Loan], int, list[str], date | None, list[str]]:
+        loans: list[Loan] = []
+        failed: list[str] = []
+        oldest: date | None = None
+        keys = self._keys(fin)
+        marks = ", ".join("?" * len(keys))
+        holders = {r["lender_id"] for r in self.store.db.execute(
+            f"SELECT lender_id FROM directory WHERE fin_key IN ({marks})", keys)}
+        listed = self._listed_lenders()
+        others = [(lender_id, connector) for lender_id, connector in self.lenders.items()
+                  if lender_id != skip]   # the asking lender already knows its own records
+        targets = [(lender_id, connector) for lender_id, connector in others if lender_id in holders]
+        not_asked = sorted(lender_id for lender_id, _ in others if lender_id not in listed)
+        # Every lender is asked at once, with one shared time limit, so a slow lender delays the answer
+        # by at most FETCH_SECONDS however many lenders there are.
+        asked = [(lender_id, connector, self._pool.submit(connector.fetch, fin)) for lender_id, connector in targets]
+        deadline = time.monotonic() + self.FETCH_SECONDS
+        for lender_id, connector, answer in asked:
+            try:
+                loans.extend(answer.result(timeout=max(0.0, deadline - time.monotonic())))
+                fresh = connector.fresh_as_of()
+                if fresh is not None and (oldest is None or fresh < oldest):
+                    oldest = fresh
+            except Exception:  # one lender being down or slow must not block the answer from the others
+                failed.append(lender_id)
+        return loans, len(asked), failed, oldest, not_asked
+
+    def check(self, fin: str, lender_id: str, consent_id: str, as_of: date | None = None, *,
+              sim_changed_days: int | None = None, amount_requested: float | None = None,
+              staff: str | None = None) -> CheckResult:
+        self._require_member(lender_id)
+        key = self._key(fin)
+        consent = self.store.get(consent_id)
+        if consent is None or consent.fin_key not in self.keyring.all_keys(fin) or consent.lender_id != lender_id:
+            self.store.log("check_refused", fin_key=key, lender_id=lender_id,
+                           detail={"why": "no matching consent", "staff": staff})
+            raise PassportError("no_consent", "There is no consent from this person for this lender.")
+        if not consent.is_active():
+            self.store.log("check_refused", fin_key=key, lender_id=lender_id, consent_id=consent.id,
+                           detail={"why": f"consent is {consent.status} or expired"})
+            raise PassportError("consent_inactive", "The consent is not active. Ask the person again.")
+
+        with self.store.db.transaction():   # reserve the check first, so checks sent together cannot pass the cap
+            if self.store.count_recent("check_started", lender_id=lender_id) >= self.MAX_CHECKS_PER_LENDER_PER_HOUR:
+                raise PassportError("too_many", "This lender has reached its hourly limit of checks.")
+            self.store.log("check_started", lender_id=lender_id, consent_id=consent.id)
+
+        loans, asked, failed, oldest, not_asked = self._collect(fin, skip=lender_id)
+        day = as_of or date.today()
+        answered_by = sorted({l.lender_id for l in loans})
+        disputed = {(r["lender_id"], r["loan_id"]) for r in self.store.db.execute(
+            "SELECT lender_id, loan_id FROM disputes WHERE fin_key = ? AND status = 'open'", (key,))}
+        loans, left_out = policy.apply(loans, day, self.forbearance, disputed)
+        result = self.model.score(loans, day)
+        detail = {"usable": result.usable, "band": result.band, "score": result.score, "model": result.model,
+                  "reasons": [{"code": x.code, "points": x.points} for x in result.reasons],
+                  "purpose": consent.purpose, "lenders_answered": asked - len(failed), "answered_by": answered_by,
+                  "price": price_for(amount_requested), "staff": staff, "left_out": left_out}
+        for slot, silent in (("challenger", self.challenger), ("challenger2", self.challenger2)):
+            if silent is None:
+                continue
+            try:   # a silent model failing must never block a lender's check
+                other = silent.score(loans, day)
+                detail[slot] = {"model": other.model, "usable": other.usable, "band": other.band, "score": other.score}
+            except Exception as exc:
+                detail[slot] = {"model": getattr(silent, "name", "?"), "error": type(exc).__name__}
+        with self.store.db.transaction():
+            self.store.log("check", fin_key=key, lender_id=lender_id, consent_id=consent.id, detail=detail)
+            self.store.db.execute("DELETE FROM retries WHERE consent_id = ?", (consent.id,))
+            for missed in failed:
+                self.store.db.execute("INSERT INTO retries VALUES (?,?,?) ON CONFLICT DO NOTHING",
+                                      (consent.id, missed, datetime.now(timezone.utc).isoformat()))
+        alert = [Signal("FRAUD_ALERT", "warning", "The person has set a fraud alert. Confirm it is really them "
+                        "in another way before lending, even though the code was right.")] if self.store.alert_until(key) else []
+        if self.store.unlocked_recently(key):
+            alert.append(Signal("RECENT_UNLOCK", "warning", "The person unlocked their record in the last 7 days. "
+                                "Confirm it is really them in another way before lending."))
+        signals = tuple(alert + request_signals(self.store, self.keyring.all_keys(fin)) + record_signals(loans, day)
+                        + self.network.signals(key, sim_changed_days=sim_changed_days)
+                        + amount_signal(result.facts.get("largest_loan_repaid", 0.0), amount_requested))
+        return CheckResult(result, asked, asked - len(failed), tuple(failed), oldest, signals, left_out, tuple(not_asked))
+
+    def record_decision(self, consent_id: str, lender_id: str, approved: bool) -> dict:
+        """The lender says what it decided after a check. A refusal comes back with the score
+        reasons that lowered the score, so the lender can tell the person why, and the person
+        sees the same in their own record."""
+        consent = self.store.get(consent_id)
+        if consent is None or consent.lender_id != lender_id:
+            raise PassportError("no_consent", "There is no consent from this person for this lender.")
+        rows = self.store.db.execute("SELECT event, detail FROM audit WHERE consent_id = ? AND lender_id = ? "
+                                     "AND event IN ('check', 'decision') ORDER BY seq", (consent_id, lender_id)).fetchall()
+        checks = [json.loads(r["detail"]) for r in rows if r["event"] == "check"]
+        if not checks:
+            raise PassportError("no_check", "Record a decision only after a check.")
+        if any(r["event"] == "decision" for r in rows):
+            raise PassportError("already_decided", "A decision is already recorded for this consent.")
+        lowered = [] if approved else [x["code"] for x in checks[-1].get("reasons", []) if x["points"] < 0]
+        self.store.log("decision", fin_key=consent.fin_key, lender_id=lender_id, consent_id=consent_id,
+                       detail={"approved": approved, "lowered_by": lowered})
+        return {"approved": approved, "lowered_by": lowered}
+
+    # ---- what a person can do for themselves ----------------------------------------
+    def request_sign_in(self, fin: str) -> str:
+        """Send a one-time code so a person can see their own record. Limited per hour, so nobody
+        can flood a person's phone with codes."""
+        self._within_limit("sign_in_code_sent", fin, self.MAX_SIGN_INS_PER_PERSON_PER_HOUR,
+                           "Too many codes were asked for in the last hour. Try later.")
+        return self._ask_fayda(self.identity.request_otp, fin)
+
+    def _within_limit(self, event: str, fin: str, limit: int, message: str, lender_id: str | None = None) -> None:
+        """Count and record in one locked step, so requests sent at the same moment cannot all pass."""
+        keys = self._keys(fin)
+        with self.store.db.transaction():
+            if self.store.count_recent(event, fin_key=keys) >= limit:
+                raise PassportError("too_many", message)
+            self.store.log(event, fin_key=keys[0], lender_id=lender_id)
+
+    def verify_sign_in(self, fin: str, txn_id: str, code: str) -> bool:
+        return self._ask_fayda(self.identity.verify_otp, fin, txn_id, code)
+
+    @staticmethod
+    def _ask_fayda(call, *args):
+        """Fayda being down is not the person's fault and must not count as a wrong code."""
+        try:
+            return call(*args)
+        except FaydaError as exc:
+            raise PassportError("identity_failed", "The Fayda check is not answering. Please try again shortly.") from exc
+
+    def my_passport(self, fin: str, as_of: date | None = None) -> tuple[ScoreResult, list[Loan], list[dict]]:
+        """The person's own view: their score, their loans, and who has looked. Caller must
+        already have proved who they are with a Fayda check."""
+        key = self._key(fin)
+        self._within_limit("self_view", fin, self.MAX_VIEWS_PER_PERSON_PER_HOUR,
+                           "Too many views of this record in the last hour. Try later.")
+        loans, *_ = self._collect(fin, skip=None)
+        day = as_of or date.today()
+        disputed = {(r["lender_id"], r["loan_id"]) for r in self.store.db.execute(
+            "SELECT lender_id, loan_id FROM disputes WHERE fin_key = ? AND status = 'open'", (key,))}
+        counted, _ = policy.apply(loans, day, self.forbearance, disputed)
+        return self.model.score(counted, day), loans, self.store.history_for(self.keyring.all_keys(fin))
+
+    def retry_missed(self) -> list[dict]:
+        """Try again every lender that did not answer an earlier check. Run this on a timer.
+        Returns the checks worth re-running, so the asking lender can be told."""
+        ready = []
+        for r in self.store.db.execute("SELECT consent_id, lender_id FROM retries").fetchall():
+            consent = self.store.get(r["consent_id"])
+            connector = self.lenders.get(r["lender_id"])
+            if consent is None or not consent.is_active() or connector is None:
+                self.store.db.execute("DELETE FROM retries WHERE consent_id = ? AND lender_id = ?", tuple(r))
+                continue
+            try:
+                connector.fetch("000000000000")   # a harmless probe: is the lender answering again?
+            except Exception:
+                continue
+            self.store.db.execute("DELETE FROM retries WHERE consent_id = ? AND lender_id = ?", tuple(r))
+            self.store.log("lender_answering_again", fin_key=consent.fin_key, lender_id=consent.lender_id,
+                           consent_id=consent.id, detail={"lender_back": r["lender_id"]})
+            ready.append({"consent_id": consent.id, "asking_lender": consent.lender_id, "lender_back": r["lender_id"]})
+        self.store.db.commit()
+        return ready
+
+    def report_fraud(self, fin: str, lender_id: str, reason: str) -> None:
+        self._require_member(lender_id)
+        if not reason.strip():
+            raise PassportError("bad_report", "Say what happened.")
+        key = self._key(fin)
+        self.network.report_fraud(key, lender_id, reason)
+        self.store.log("fraud_reported", fin_key=key, lender_id=lender_id)
+
+    def lock(self, fin: str, locked: bool) -> str | None:
+        """Locking is immediate. Unlocking waits UNLOCK_WAIT_HOURS: returns when the lock will lift."""
+        return self.store.set_frozen(self._key(fin), locked)
+
+    def is_locked(self, fin: str) -> bool:
+        return self.store.is_frozen(self._key(fin))
+
+    def unlock_pending(self, fin: str) -> str | None:
+        return self.store.unlock_at(self._key(fin))
+
+    def request_unlock_code(self, fin: str) -> str:
+        """The phone menu asks for a Fayda code before it starts an unlock."""
+        key = self._key(fin)
+        if not self.store.is_frozen(key):
+            raise PassportError("not_locked", "The record is not locked.")
+        self._within_limit("unlock_code_sent", fin, self.MAX_SIGN_INS_PER_PERSON_PER_HOUR,
+                           "Too many codes asked for in the last hour. Try later.")
+        txn_id = self._ask_fayda(self.identity.request_otp, fin)
+        self.store.set_unlock_txn(key, txn_id)
+        return txn_id
+
+    def unlock_with_code(self, fin: str, code: str) -> str:
+        key = self._key(fin)
+        txn_id = self.store.unlock_txn(key)
+        if not txn_id or not self._ask_fayda(self.identity.verify_otp, fin, txn_id, code):
+            self.store.log("unlock_code_failed", fin_key=key)
+            raise PassportError("bad_code", "The code did not match.")
+        at = self.store.schedule_unlock(key)
+        if at is None:
+            raise PassportError("not_locked", "The record is not locked.")
+        return at
+
+    @staticmethod
+    def tip_keys(result: ScoreResult) -> list[str]:
+        f = result.facts
+        if not result.usable:
+            return ["tip.start"]
+        out = []
+        if f.get("worst_current_overdue_days", 0) > 7:
+            out.append("tip.overdue")
+        if f.get("loans_open_now", 0) >= 2:
+            out.append("tip.many_open")
+        if (f.get("on_time_share") or 1) < 0.9 or f.get("last_loan_delay_days", 0) > 3:
+            out.append("tip.on_time")
+        if f.get("loans_repaid", 0) < 3:
+            out.append("tip.more_loans")
+        if (f.get("days_since_last_activity") or 0) > 365:
+            out.append("tip.old")
+        return out or ["tip.good"]
+
+    @classmethod
+    def tips(cls, result: ScoreResult, lang: str = "en") -> list[str]:
+        """Plain advice on what would raise the score. Shown to the person, never to lenders."""
+        from .i18n import t
+        return [t(k, lang) for k in cls.tip_keys(result)]
+
+    def dispute(self, fin: str, lender_id: str, loan_id: str, message: str, reason: str = "other") -> str:
+        if lender_id not in self.lenders:
+            raise PassportError("unknown_lender", "That lender is not connected.")
+        if not message.strip():
+            raise PassportError("bad_dispute", "Say what is wrong with the entry.")
+        key = self._key(fin)
+        try:
+            dispute_id = self.store.open_dispute(key, lender_id, loan_id, message, reason)
+        except ValueError as exc:
+            raise PassportError("bad_dispute", str(exc)) from exc
+        if reason == "identity_theft":   # as US law does: a claim of identity theft also warns every lender
+            self.store.set_alert(key, True, reason="identity theft reported in a dispute")
+        return dispute_id
+
+    def my_consents(self, fin: str) -> list[dict]:
+        """Who may see the record, for what and until when: the person's own consent dashboard."""
+        out = []
+        for c in self.store.consents_for(self._keys(fin)):
+            state = "expired" if c.status != "revoked" and c.expires_at <= datetime.now(timezone.utc) else c.status
+            out.append({"consent_id": c.id, "lender_id": c.lender_id,
+                        "lender": getattr(self.lenders.get(c.lender_id), "name", c.lender_id),
+                        "purpose": c.purpose, "status": state, "expires_at": c.expires_at.isoformat(),
+                        "can_withdraw": state in ("pending", "active")})
+        return out
+
+    def holders(self, fin: str) -> dict:
+        """Which lenders hold records about this person (their customer list names them), and which
+        connected lenders are never asked because they have sent no list yet."""
+        keys = self._keys(fin)
+        marks = ", ".join("?" * len(keys))
+        listed = {r["lender_id"] for r in self.store.db.execute(
+            f"SELECT lender_id FROM directory WHERE fin_key IN ({marks})", keys)}
+        name = lambda lender_id: getattr(self.lenders.get(lender_id), "name", lender_id)
+        sent_list = self._listed_lenders()
+        return {"hold_your_records": sorted(name(x) for x in listed if x in self.lenders),
+                "not_asked_no_list": sorted(name(x) for x in self.lenders if x not in sent_list)}
+
+    def set_fraud_alert(self, fin: str, on: bool) -> str | None:
+        key = self._key(fin)
+        self.store.set_alert(key, on)
+        return self.store.alert_until(key)
+
+    def fraud_alert(self, fin: str) -> str | None:
+        return self.store.alert_until(self._key(fin))
