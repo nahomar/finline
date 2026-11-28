@@ -3,6 +3,11 @@
     python -m finline.bench [people]
         How many people one processor core can score per second (the score alone).
 
+    python -m finline.bench --scale [--people 50000]
+        Every model at national size: wallet transactions folded into each person's running ledger,
+        cash-flow scores, repayment scores, and the ring index of shared phones. Prints how many
+        processor cores a billion transactions and 100 million people a day would need.
+
     python -m finline.bench --service [--db PATH_OR_POSTGRESQL_URL] [--checks 2000] [--workers 8]
         The whole path a lender's check takes: consent request, the person's approval, the check
         (lenders asked, rules, score, warnings, audit entries), with several checks at once. This is
@@ -10,6 +15,7 @@
 """
 from __future__ import annotations
 
+import json
 import statistics
 import sys
 import tempfile
@@ -33,6 +39,63 @@ def run(n: int = 20000) -> dict:
         secs = time.perf_counter() - t0
         out[label] = {"seconds": round(secs, 2), "people_per_second_per_core": round(n / secs)}
     return out
+
+
+TARGET = {"transactions_per_day": 1_000_000_000, "people_per_day": 100_000_000, "peak_over_average": 5}
+
+
+def scale_run(people: int = 50_000, seed: int = 5) -> dict:
+    import random
+    from . import cashflow
+    from .cashflow_score import CashflowPoints, make_statements
+    from .network import RingIndex
+    as_of = date(2026, 11, 1)
+    # 1. wallet transactions, in time order, into each person's running ledger
+    rows = [(f"p{i}", t) for i, (statement, _) in enumerate(make_statements(people, as_of, seed))
+            for t in cashflow.parse(statement)]
+    rows.sort(key=lambda r: r[1].day)
+    stream = cashflow.Stream()
+    t0 = time.perf_counter()
+    for person, txn in rows:
+        stream.add(person, txn)
+    ingest = len(rows) / (time.perf_counter() - t0)
+    # 2. cash-flow facts and score, per person
+    model = CashflowPoints()
+    t0 = time.perf_counter()
+    for person in stream.books:
+        model.score(stream.facts(person, as_of))
+    cash_scores = len(stream.books) / (time.perf_counter() - t0)
+    # 3. repayment scores (the points table)
+    repay = run(min(people, 20_000))["points_table_v1"]["people_per_second_per_core"]
+    # 4. the ring index: people linked to phones and numbers, then lookups
+    rng = random.Random(seed)
+    index, n_links = RingIndex(), people * 3
+    t0 = time.perf_counter()
+    for _ in range(n_links):
+        index.link(f"k{rng.randrange(people)}", "device", f"d{rng.randrange(people)}")
+    link_rate = n_links / (time.perf_counter() - t0)
+    t0 = time.perf_counter()
+    for i in range(people):
+        index.group(f"k{i}")
+    lookups = people / (time.perf_counter() - t0)
+
+    peak = TARGET["peak_over_average"]
+    per_second = lambda per_day: per_day / 86_400 * peak
+    cores = lambda need, rate: round(need / rate, 2)
+    return {
+        "made_up_people": people, "transactions": len(rows),
+        "per_core_per_second": {"transactions_into_ledgers": round(ingest), "cash_flow_scores": round(cash_scores),
+                                "repayment_scores": repay, "ring_links_added": round(link_rate),
+                                "ring_lookups": round(lookups)},
+        "cores_at_peak_for": {
+            "1_billion_transactions_a_day": cores(per_second(TARGET["transactions_per_day"]), ingest),
+            "100_million_cash_flow_scores_a_day": cores(per_second(TARGET["people_per_day"]), cash_scores),
+            "100_million_repayment_scores_a_day": cores(per_second(TARGET["people_per_day"]), repay),
+            "100_million_ring_checks_a_day": cores(per_second(TARGET["people_per_day"]), lookups),
+        },
+        "peak_assumed": f"{peak} times the daily average",
+        "memory_note": "about 80 numbers per person per ledger and about 150 bytes per ring link, in plain Python",
+    }
 
 
 def service_run(db: str | None = None, checks: int = 2000, workers: int = 8) -> dict:
@@ -73,6 +136,10 @@ def service_run(db: str | None = None, checks: int = 2000, workers: int = 8) -> 
 
 if __name__ == "__main__":
     args = sys.argv[1:]
+    if "--scale" in args:
+        n = int(args[args.index("--people") + 1]) if "--people" in args else 50_000
+        print(json.dumps(scale_run(n), indent=1))
+        sys.exit(0)
     if "--service" in args:
         opt = lambda name, default: args[args.index(name) + 1] if name in args else default
         r = service_run(opt("--db", None), int(opt("--checks", 2000)), int(opt("--workers", 8)))

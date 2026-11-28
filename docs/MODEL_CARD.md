@@ -169,10 +169,35 @@ A suggested limit comes with every check too (`limits.py`): the starter amount w
 the person's income can carry when the lender sends a cash-flow view. A rule a credit officer can
 explain, not a fitted model. The lender sets its own numbers.
 
+## Cash-flow score
+
+For people with no loan history: a 0-100 score from a wallet or bank statement (`cashflow_score.py`), always
+separate from the repayment score. The facts come from a running monthly ledger per person, so a wallet provider
+can keep them up to date in one step per transaction and a statement gives exactly the same answer.
+
+- v1 is a points table: steady income, a salary, money left over, the share of income going to loans, loans
+  paid in, low balances, bills paid, and airtime bought most months. Not yet checked on real outcomes.
+- v2 is a logistic scorecard fitted on real outcomes by whoever holds them, with the same facts. On made-up
+  statements it separates repayers from non-repayers (AUC above 0.65 in the tests), which checks the method only.
+- Airtime is there because the World Bank study the FaydaVerse brief cites (Björkegren and Grissen, 2020) found
+  that how people use their phones, including top-ups, predicts repayment: a 2.8 times difference in default
+  between the best- and worst-scored borrowers.
+
+## Ring model
+
+People who share handsets and numbers form groups (`network.py`). An in-memory index answers a person's group
+size and how many in it were reported for fraud in constant time. A logistic model is fitted on lenders' own fraud
+reports as labels (group size, others reported in the group, people per handset and number, handsets in 30 days)
+and adds a RING_RISK warning above 50%. A warning never changes a score. Tested on made-up rings only.
+
 ## Speed
 
+
 - Building the facts for 263,491 people from 27.3 million records took 60 seconds on one small machine.
-- Scoring runs at about 37,000 to 42,000 people a second on one processor core (made-up people,
-  in memory). At that rate 130 million people is about an hour on one core.
+- Scoring runs at about 37,000 to 62,000 people a second on one processor core (made-up people,
+  in memory). At that rate 130 million people is under an hour on one core.
+- `python -m finline.bench --scale` (28 November 2026, one MacBook core, 50,000 made-up people and 2.1 million
+  transactions): 260,000 transactions a second into running ledgers, 61,000 cash-flow scores a second,
+  62,000 repayment scores a second, 990,000 ring links and 3.2 million ring lookups a second.
 - These figures leave out the slow parts of a live check: the Fayda check and each lender's
   answer over the network. Those, not the scoring, will set the real speed.

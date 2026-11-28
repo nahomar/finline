@@ -98,6 +98,8 @@ class FinlineService:
         self.thin_file_model = (challenger if challenger is not None and getattr(challenger, "min_due_instalments", 99)
                                 < getattr(self.model, "min_due_instalments", 0) else None)
         self.challenger2 = challenger2                        # a second silent one (the 28-fact model), off by default
+        from .cashflow_score import CashflowPoints
+        self.cashflow_model = CashflowPoints()                # or FittedCashflow, from FINLINE_CASHFLOW_MODEL
         self.network = Network(store.db, self.keyring)
         store.db.executescript(FORBEARANCE_SCHEMA)
         self._pool = ThreadPoolExecutor(max_workers=16, thread_name_prefix="lender-fetch")
@@ -153,6 +155,7 @@ class FinlineService:
             for table in self.PERSON_TABLES:
                 if table in present:
                     self.store.db.move_key(table, "fin_key", key, old)
+        self.network.invalidate()          # the ring index holds fingerprints under the old key
         if len(self._fresh) > 100_000:
             self._fresh.clear()
         self._fresh.add(key)
@@ -420,7 +423,7 @@ class FinlineService:
             v = cashflow.view(f)
             self.store.log("cashflow_viewed", fin_key=key, lender_id=lender_id, consent_id=consent.id,
                            detail={"transactions": f["transactions"], "label": v["label"]})
-        return {"facts": f, "view": v,
+        return {"facts": f, "view": v, "cashflow_score": self.cashflow_model.score(f),
                 "note": "A separate view. It never changes the repayment score. The statement was not kept."}
 
     def record_decision(self, consent_id: str, lender_id: str, approved: bool) -> dict:

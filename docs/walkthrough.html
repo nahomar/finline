@@ -155,7 +155,7 @@ html { scroll-behavior: smooth; }
   <h1>Inside FINline</h1>
   <p class="lede prose">FINline carries a person’s repayment record to the next lender, with their consent through Fayda. This page walks through what the prototype does today, in the order the code runs it, and which problem each step answers.</p>
   <ul class="chips" aria-label="Status">
-    <li class="ok">175 automated tests passing</li>
+    <li class="ok">182 automated tests passing</li>
     <li>All lender data is made up</li>
     <li class="warn">Fayda check is a stand-in</li>
     <li class="warn">Not live with any lender</li>
@@ -719,7 +719,7 @@ html { scroll-behavior: smooth; }
     <table>
       <thead><tr><th>Part</th><th>Status</th><th>Detail</th></tr></thead>
       <tbody>
-        <tr><td>Consent, audit trail, score, connectors, warnings, pilot measures, web pages, API</td><td><span class="tag ok">Working</span></td><td>175 automated tests, all passing on SQLite and PostgreSQL</td></tr>
+        <tr><td>Consent, audit trail, score, connectors, warnings, pilot measures, web pages, API</td><td><span class="tag ok">Working</span></td><td>182 automated tests, all passing on SQLite and PostgreSQL</td></tr>
         <tr><td>Fayda check</td><td><span class="tag warn">Stand-in</span></td><td>The real connection is written to Fayda’s published partner steps and tested only against a fake Fayda. It still has to be tried in Fayda’s test area</td></tr>
         <tr><td>Lender data</td><td><span class="tag warn">Made up</span></td><td>Two demo lenders and five made-up applicants</td></tr>
         <tr><td>Score</td><td><span class="tag warn">Not tested here</span></td><td>Checked on Nigerian loans only. Needs a partner lender’s past loans, with names removed</td></tr>

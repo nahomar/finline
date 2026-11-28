@@ -23,6 +23,8 @@ starting position to be tuned in the pilot.
 """
 from __future__ import annotations
 
+import math
+
 from collections import deque
 from datetime import datetime, timedelta, timezone
 
@@ -39,6 +41,7 @@ CREATE TABLE IF NOT EXISTS links (
     PRIMARY KEY (fin_key, kind, value)
 );
 CREATE INDEX IF NOT EXISTS links_by_value ON links (kind, value);
+CREATE INDEX IF NOT EXISTS links_by_first_seen ON links (first_seen);
 CREATE TABLE IF NOT EXISTS shared_points (
     kind TEXT NOT NULL,
     value TEXT NOT NULL,
@@ -67,10 +70,74 @@ def _now() -> datetime:
     return datetime.now(timezone.utc)
 
 
+class RingIndex:
+    """Who is connected to whom through shared phones and numbers, kept in memory as a union-find.
+
+    Adding a link, or asking how big a person's group is and how many in it were reported for fraud,
+    takes about constant time however large the graph grows. The search it replaces walked the
+    database person by person and stopped at RING_SEARCH_CAP. About 150 bytes per link, so tens of
+    millions of people fit one process; beyond that, split people across processes by fingerprint.
+    Links through a registered shared point (a branch tablet, an agent's phone) are left out."""
+
+    def __init__(self) -> None:
+        self.parent: dict[str, str] = {}
+        self.size: dict[str, int] = {}        # nodes under a root, to keep the trees shallow
+        self.people: dict[str, int] = {}      # people under a root
+        self.reported: dict[str, int] = {}    # people reported for fraud under a root
+        self.reported_people: set[str] = set()
+
+    def _node(self, x: str, person: bool) -> None:
+        if x not in self.parent:
+            self.parent[x], self.size[x], self.people[x], self.reported[x] = x, 1, int(person), 0
+
+    def find(self, x: str) -> str:
+        parent = self.parent
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]     # path halving
+            x = parent[x]
+        return x
+
+    def link(self, fin_key: str, kind: str, value: str) -> None:
+        a, b = "p:" + fin_key, f"v:{kind}:{value}"
+        self._node(a, True)
+        self._node(b, False)
+        ra, rb = self.find(a), self.find(b)
+        if ra == rb:
+            return
+        if self.size[ra] < self.size[rb]:
+            ra, rb = rb, ra
+        self.parent[rb] = ra
+        self.size[ra] += self.size.pop(rb)
+        self.people[ra] += self.people.pop(rb)
+        self.reported[ra] += self.reported.pop(rb)
+
+    def report(self, fin_key: str) -> None:
+        if fin_key in self.reported_people:
+            return
+        self._node("p:" + fin_key, True)
+        self.reported_people.add(fin_key)
+        self.reported[self.find("p:" + fin_key)] += 1
+
+    def group(self, fin_key: str) -> tuple[int, int]:
+        """(people in the person's group, people in it reported for fraud), the person included."""
+        a = "p:" + fin_key
+        if a not in self.parent:
+            return 1, int(fin_key in self.reported_people)
+        r = self.find(a)
+        return self.people[r], self.reported[r]
+
+
+RING_FEATURES = ("log_group_size", "reported_others_in_group", "most_people_on_one_handset",
+                 "most_people_on_one_number", "handsets_in_30_days")
+
+
 class Network:
     def __init__(self, db, secret: "str | dict | KeyRing") -> None:
         self.db, self.keyring = db, KeyRing(secret)
         self.db.executescript(SCHEMA)
+        self._index: RingIndex | None = None
+        self._links_mark, self._reports_mark = "", ""
+        self.ring_model: dict | None = None     # a logistic model fitted on lenders' fraud reports (train_ring_model)
 
     @staticmethod
     def _clean(kind: str, raw: str) -> str:
@@ -87,6 +154,7 @@ class Network:
         with self.db.transaction():
             for table in ("links", "shared_points"):
                 self.db.move_key(table, "value", new, old, extra=("kind", kind))
+        self.invalidate()
 
     # ---- recording -------------------------------------------------------------------
     def observe(self, fin_key: str, *, device_id: str | None = None, phone: str | None = None,
@@ -99,6 +167,7 @@ class Network:
                     "INSERT INTO links VALUES (?,?,?,?,?) ON CONFLICT(fin_key, kind, value) DO UPDATE SET last_seen = excluded.last_seen",
                     (fin_key, kind, self._hash(kind, raw), ts, ts))
         self.db.commit()
+        self._index_up_to_date()
 
     def register_shared_point(self, lender_id: str, *, device_id: str | None = None, phone: str | None = None) -> None:
         """A branch tablet, a kiosk or a mobile-money agent's phone serves hundreds of customers.
@@ -108,12 +177,14 @@ class Network:
                 self._move_to_newest_key(kind, raw)
                 self.db.execute("INSERT INTO shared_points VALUES (?,?,?) ON CONFLICT DO NOTHING", (kind, self._hash(kind, raw), lender_id))
         self.db.commit()
+        self.invalidate()                      # links through it must come out of the index
 
     def purge(self, older_than_days: int = 365) -> int:
         """Forget phone and device links not seen for a year. The graph must not become a permanent map of who knows whom."""
         cut = (_now() - timedelta(days=older_than_days)).isoformat()
         cur = self.db.execute("DELETE FROM links WHERE last_seen < ?", (cut,))
         self.db.commit()
+        self.invalidate()
         return cur.rowcount
 
     def report_fraud(self, fin_key: str, lender_id: str, reason: str) -> None:
@@ -121,11 +192,53 @@ class Network:
                         "DO UPDATE SET reason = excluded.reason, ts = excluded.ts",
                         (fin_key, lender_id, reason.strip(), _now().isoformat()))
         self.db.commit()
+        self._index_up_to_date()
 
     def is_reported(self, fin_key: str) -> bool:
         return self.db.execute("SELECT 1 FROM fraud_reports WHERE fin_key = ?", (fin_key,)).fetchone() is not None
 
     # ---- the graph -------------------------------------------------------------------
+    def invalidate(self) -> None:
+        """Rebuild the ring index on next use (after a purge, a new shared point or a key change)."""
+        self._index = None
+
+    def _index_up_to_date(self) -> RingIndex:
+        """The ring index, built once from the database and then brought up to date with any links and
+        fraud reports written since, including by other server processes."""
+        if self._index is None:
+            self._index, self._links_mark, self._reports_mark = RingIndex(), "", ""
+        shared = {(r["kind"], r["value"]) for r in self.db.execute("SELECT kind, value FROM shared_points")}
+        for r in self.db.execute("SELECT fin_key, kind, value, first_seen FROM links WHERE first_seen >= ? ORDER BY first_seen",
+                                 (self._links_mark,)):
+            if (r["kind"], r["value"]) not in shared:
+                self._index.link(r["fin_key"], r["kind"], r["value"])
+            self._links_mark = max(self._links_mark, r["first_seen"])
+        for r in self.db.execute("SELECT fin_key, ts FROM fraud_reports WHERE ts >= ?", (self._reports_mark,)):
+            self._index.report(r["fin_key"])
+            self._reports_mark = max(self._reports_mark, r["ts"])
+        return self._index
+
+    def ring_features(self, fin_key: str, at: datetime | None = None) -> list[float]:
+        size, reported = self._index_up_to_date().group(fin_key)
+        worst = {"device": 0, "phone": 0}
+        for kind, value in self._values_of(fin_key):
+            worst[kind] = max(worst[kind], len(self._people_on(kind, value)))
+        since = ((at or _now()) - timedelta(days=WINDOW_DAYS)).isoformat()
+        handsets = self.db.execute("SELECT COUNT(*) AS n FROM links WHERE fin_key = ? AND kind = 'device' AND last_seen >= ?",
+                                   (fin_key, since)).fetchone()["n"]
+        return [math.log(size), reported - int(self.is_reported(fin_key)), worst["device"], worst["phone"], handsets]
+
+    def train_ring_model(self) -> dict:
+        """Fit the ring model on lenders' own fraud reports: everyone in the graph is a row, and a report
+        is the label. Needs numpy (requirements-train.txt). Run it on a schedule, never per request."""
+        from . import logit
+        people = sorted({r["fin_key"] for r in self.db.execute("SELECT DISTINCT fin_key FROM links")} |
+                        {r["fin_key"] for r in self.db.execute("SELECT fin_key FROM fraud_reports")})
+        rows = [self.ring_features(p) for p in people]
+        model = logit.fit(rows, [int(self.is_reported(p)) for p in people], list(RING_FEATURES))
+        model["name"] = "ring-model-v1"
+        return model
+
     def _values_of(self, fin_key: str) -> list[tuple[str, str]]:
         return [(r["kind"], r["value"]) for r in self.db.execute(
             "SELECT kind, value FROM links l WHERE fin_key = ? AND NOT EXISTS "
@@ -168,15 +281,20 @@ class Network:
             out.append(Signal("MANY_DEVICES", "warning",
                               f"This person appeared on {devices} different handsets in {WINDOW_DAYS} days."))
 
-        group = self.ring(fin_key)
-        reported = [p for p in group if p != fin_key and self.is_reported(p)]
+        size, reported_all = self._index_up_to_date().group(fin_key)
+        reported = reported_all - int(self.is_reported(fin_key))
         if reported:
             out.append(Signal("RING_HAS_FRAUD", "warning",
-                              f"Linked through shared phones to {len(reported)} "
-                              f"{'person' if len(reported) == 1 else 'people'} reported for fraud."))
-        if len(group) >= RING_SIZE:
-            size = f"{len(group)}" if len(group) < RING_SEARCH_CAP else f"at least {RING_SEARCH_CAP}"
+                              f"Linked through shared phones to {reported} "
+                              f"{'person' if reported == 1 else 'people'} reported for fraud."))
+        if size >= RING_SIZE:
             out.append(Signal("RING", "warning", f"Part of a group of {size} people connected by shared phones."))
+        if self.ring_model is not None:
+            from . import logit
+            p = logit.predict(self.ring_model, self.ring_features(fin_key, at))
+            if p >= 0.5:
+                out.append(Signal("RING_RISK", "warning", f"A model trained on lenders' fraud reports puts this "
+                                  f"pattern of shared phones at {round(100 * p)}% risk. Confirm the person another way."))
         if self.is_reported(fin_key):
             out.append(Signal("REPORTED", "warning", "A lender has reported this person for fraud."))
 

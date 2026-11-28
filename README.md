@@ -46,11 +46,12 @@ With no `FINLINE_SECRET` set it starts in demo mode. Open http://127.0.0.1:8000 
 made-up applicants. Interactive API pages are at http://127.0.0.1:8000/docs.
 
 ```bash
-python -m pytest -q          # 175 automated tests
+python -m pytest -q          # 182 automated tests
 python -m finline.backtest  # scoring check on made-up borrowers
 python -m finline.train --help   # fit a scorecard on a lender's real past loans
 python -m finline.bench     # speed: people scored per second
 python -m finline.bench --service [--db postgresql://...]   # speed of a whole check, with the database
+python -m finline.bench --scale   # every model at national size: cores needed for 1 billion transactions a day
 FINLINE_TEST_PG=embedded python -m pytest -q   # every test again on PostgreSQL (pip install pgserver)
 python -m finline.study <folder> out.json   # the large real-data study
 ```
@@ -107,6 +108,9 @@ people who defaulted 2.9 times as often as average.
 | Sign in with Fayda | Built to Fayda's eSignet (OpenID Connect, PKCE, signed client assertion), tested against a fake eSignet only. Which claim carries the Fayda number must be confirmed in Fayda's test area |
 | Group loans and guarantors | Built. A loan can carry a group id, and a person can be a guarantor. A guaranteed loan never moves the guarantor's score; the lender is told if it is overdue |
 | Cash-flow view | Built. A wallet or bank statement the applicant gives the lender becomes a separate view: steady or uneven income, money left over, an affordable instalment. Tested on made-up statements; no wallet sends statements directly yet |
+| Cash-flow score | Built: a 0-100 score from a wallet or bank statement, for people with no loan history, separate from the repayment score. A points table now, and a logistic scorecard fitted on real outcomes when a wallet provider has them (`python -m finline.cashflow_score train`). Reads airtime top-ups too, the phone-use signal in the World Bank study the brief cites. Not yet checked on real data |
+| Fraud rings | Built: an in-memory index of who shares phones and numbers answers in constant time, and a model fitted on lenders' own fraud reports adds a RING_RISK warning (`Network.train_ring_model`, `FINLINE_RING_MODEL`). Tested on made-up rings only |
+| National scale | Measured on one MacBook core (`bench --scale`): 260,000 wallet transactions a second into people's running ledgers, 61,000 cash-flow scores and 62,000 repayment scores a second, 3 million ring lookups a second. A billion transactions a day at five times the average peak needs about a quarter of one core for the models |
 | Default rate and suggested limit | Built. Every check carries a default rate with a range, from the lender's own past loans once it calibrates (`POST /v1/lender/calibration`), else from the model's Nigerian test. A suggested limit grows with repayment and is cut to what income can carry. Both are advice |
 
 ## Rules the code enforces
@@ -201,6 +205,8 @@ finline/esignet.py     Sign in with Fayda, through Fayda's eSignet
 finline/cashflow.py    the cash-flow view from a wallet or bank statement
 finline/calibration.py default rates per score, fitted on a lender's own past loans
 finline/limits.py      the suggested loan limit
+finline/logit.py       logistic regression: fitted offline with numpy, scored in plain Python
+finline/cashflow_score.py  the cash-flow score: a points table, and a scorecard fitted on outcomes
 finline/deadlines.py   answer-by dates under the National Bank's rules, in working days around Ethiopian holidays
 finline/sessions.py    sign-in sessions kept in the database, without the Fayda number
 finline/jobs.py        upkeep to run on a timer: retries, purges, full audit check
@@ -278,6 +284,7 @@ Every setting is listed in `finline/config.py`. The main ones:
 | `FINLINE_HOLIDAYS` | This year's moving public holidays (Eids, Mawlid, Good Friday, Easter Monday), as 2027-03-30,... |
 | `FINLINE_MAX_CHECKS_30_DAYS`, `FINLINE_MAX_PEOPLE_PER_LENDER` | A pilot's limits. Off unless set |
 | `FINLINE_THIN_FILE` | `0` turns off the one-payment model for short records. On by default |
+| `FINLINE_CASHFLOW_MODEL`, `FINLINE_RING_MODEL` | Model files fitted on real outcomes (cash-flow scorecard; ring model fitted on fraud reports). Without them, the points table and no ring model |
 | `FINLINE_ALERT_CONSENTS` | `1` allows alert consents for real people, `0` turns them off in the demo. By default on in the demo, off in real use |
 | `FINLINE_PUBLIC_URL` | Where this service is reached (https). Named as the issuer in every signed record |
 | `FINLINE_ISSUER_KEY` | An Ed25519 private key (PEM file) that signs records. Without it a key is derived from the secret |

@@ -9,7 +9,18 @@ at one lender is shown to the next lender as a score with reasons. Records stay 
 The application answers challenge 03. The same code also carries the measures for challenge 02
 (institutions connect in days) and challenge 01 (failed checks resolved), which is the selling point.
 
-## State today (version 0.13)
+## State today (version 0.14)
+
+Added in 0.14 (28 November 2026), models built for national scale (182 tests, SQLite and PostgreSQL):
+- Cash-flow facts from a running monthly ledger per person (`cashflow.Ledger`, `cashflow.Stream`), the same for a
+  statement and a live wallet stream; a cash-flow score (points table now, fitted scorecard when outcomes exist).
+- Airtime bought most months as a cash-flow fact, after the World Bank study the brief cites.
+- A ring index (union-find) for shared phones and numbers, kept up to date across server processes, and a ring
+  model fitted on lenders' fraud reports (RING_RISK warning).
+- `finline/logit.py`: logistic regression fitted with numpy, scored in plain Python.
+- `python -m finline.bench --scale`: models at national volume. CI now also installs requirements-train.txt.
+
+## State today (version 0.13, kept for history)
 
 Added in 0.13 (28 November 2026), on the owner's decisions (175 tests, SQLite and PostgreSQL):
 - Alert consents for lenders that already lend to a person: separate, up to 12 months, yes/no alerts at most once a

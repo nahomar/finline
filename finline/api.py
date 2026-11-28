@@ -282,7 +282,8 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
                challenger2=None, esignet: ESignet | None = None, issuer_pem: str | None = None,
                public_url: str | None = None, holidays: str | None = None,
                max_checks_30_days: int | None = None, max_people_per_lender: int | None = None,
-               thin_file: bool = True, alert_consents: bool | None = None) -> FastAPI:
+               thin_file: bool = True, alert_consents: bool | None = None,
+               cashflow_model: dict | None = None, ring_model: dict | None = None) -> FastAPI:
     """lender_keys maps each caller's secret key to "lender-id" or "lender-id:role". Keys are held
     only as hashes. lenders are the connectors that answer requests (see config.load_lenders).
     ussd_key is the key the telecom operator's menu gateway must send."""
@@ -304,6 +305,10 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
     # Alert consents: on in the demo so lenders and judges can see them; off for real people until a lawyer
     # confirms the consent wording and the 12-month period (FINLINE_ALERT_CONSENTS=1 turns them on).
     service.ALERT_CONSENTS = demo if alert_consents is None else alert_consents
+    if cashflow_model is not None:               # a cash-flow scorecard fitted on real outcomes
+        from .cashflow_score import FittedCashflow
+        service.cashflow_model = FittedCashflow(cashflow_model)
+    service.network.ring_model = ring_model      # a ring model fitted on lenders' fraud reports
     deadlines.configure(holidays or "")
     pilot = PilotLog(store.db, salt=keyring.secret, explore_share=explore_share, explore_lenders=explore_lenders)
     sessions = Sessions(store.db, keyring, SESSION_MINUTES)
@@ -350,7 +355,7 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
         if not issuer_pem:
             log.warning("Signed records use a key derived from the secret. Set FINLINE_ISSUER_KEY to an Ed25519 key.")
 
-    app = FastAPI(title="FINline", version="0.13.0")
+    app = FastAPI(title="FINline", version="0.14.0")
     app.state.service, app.state.pilot, app.state.identity, app.state.demo = service, pilot, identity, demo
     app.state.cases, app.state.onboarding, app.state.sessions = cases, onboarding, sessions
     app.state.records, app.state.calibrations, app.state.sign_ins = records, calibrations, sign_ins
@@ -426,7 +431,8 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
                 "model": service.model.name, "challenger": service.challenger.name if service.challenger else None,
                 "second_challenger": service.challenger2.name if service.challenger2 else None,
                 "fayda_sign_in": esignet is not None, "signed_records": True, "database": store.db.kind,
-                "alert_consents": service.ALERT_CONSENTS}
+                "alert_consents": service.ALERT_CONSENTS, "cashflow_model": service.cashflow_model.name,
+                "ring_model": (service.network.ring_model or {}).get("name")}
 
     @app.get("/")
     def home():
@@ -1258,7 +1264,7 @@ def app_from_env() -> FastAPI:
                       challenger2=s.challenger2, esignet=s.esignet, issuer_pem=s.issuer_pem, public_url=s.public_url,
                       holidays=s.holidays, max_checks_30_days=s.max_checks_30_days,
                       max_people_per_lender=s.max_people_per_lender, thin_file=s.thin_file,
-                      alert_consents=s.alert_consents)
+                      alert_consents=s.alert_consents, cashflow_model=s.cashflow_model, ring_model=s.ring_model)
 
 
 app = app_from_env()

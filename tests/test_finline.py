@@ -2720,3 +2720,95 @@ def test_real_use_refuses_a_daily_file_held_by_the_service(tmp_path):
     with pytest.raises(RuntimeError) as e:
         Settings.from_env(env)
     assert "connector_server" in str(e.value)
+
+
+
+# ================================================================ added with version 0.14: models built for national scale
+from finline import cashflow_score, logit
+from finline.network import Network, RingIndex
+
+
+def test_a_running_ledger_gives_the_same_cash_flow_facts_as_a_whole_statement():
+    rows = wallet_statement()
+    stream = cashflow.Stream()
+    for t in sorted(cashflow.parse(rows), key=lambda t: t.day):
+        stream.add("p1", t)                                                  # one step per transaction, as a wallet would
+    assert stream.facts("p1", TODAY) == cashflow.facts(cashflow.parse(rows), TODAY)
+    book = stream.books["p1"]
+    with pytest.raises(ValueError):
+        book.add(cashflow.Txn(TODAY - timedelta(days=400), 5.0))            # out of order is refused
+    book.prune(TODAY + timedelta(days=400))
+    assert book.months == {}                                                 # memory stays fixed per person
+
+
+def test_the_cash_flow_score_rewards_steady_money_and_says_why():
+    model = cashflow_score.CashflowPoints()
+    steady = model.score(cashflow.facts(cashflow.parse(wallet_statement()), TODAY))
+    uneven = model.score(cashflow.facts(cashflow.parse(wallet_statement(steady=False)), TODAY))
+    assert steady["usable"] and steady["score"] > uneven["score"] and steady["reasons"]
+    assert "never changes the repayment score" in steady["note"]
+    assert not model.score(cashflow.facts(cashflow.parse(wallet_statement(months=1)), TODAY))["usable"]
+
+
+def test_a_lender_gets_the_cash_flow_score_with_the_view(client):
+    cid, _ = consented_check(client, FIN)
+    out = client.post("/v1/cashflow", headers=B, json={"fin": FIN, "consent_id": cid, "transactions": wallet_statement()}).json()
+    assert out["cashflow_score"]["usable"] and out["cashflow_score"]["model"] == "cashflow-points-v1"
+
+
+def test_a_cash_flow_scorecard_can_be_fitted_on_outcomes_and_separates_repayers():
+    pytest.importorskip("numpy")
+    data = cashflow_score.make_statements(1600, TODAY, seed=8)
+    train, test = data[:1200], data[1200:]
+    model = cashflow_score.train([(rows, TODAY, y) for rows, y in train], checked_on_real_data=False)
+    fitted = cashflow_score.FittedCashflow(model)
+    scored = [(fitted.score(cashflow.facts(cashflow.parse(rows), TODAY)), y) for rows, y in test]
+    scored = [(s["score"], y) for s, y in scored if s["usable"]]
+    assert logit.auc([s for s, _ in scored], [y for _, y in scored]) > 0.65   # made-up data: checks the method only
+    assert "made-up" in fitted.score(cashflow.facts(cashflow.parse(test[0][0]), TODAY))["note"]
+
+
+def test_the_ring_index_finds_the_same_groups_as_the_full_search(tmp_path):
+    import random
+    rng = random.Random(4)
+    n = Network(Database(str(tmp_path / "net.db")), "secret")
+    for i in range(400):
+        n.observe(f"p{i}", device_id=f"d{rng.randrange(260)}", phone=f"+2519{rng.randrange(300):08d}")
+    n.report_fraud("p7", "lender-a", "used a forged document")
+    index = n._index_up_to_date()
+    for p in (f"p{i}" for i in range(0, 400, 37)):
+        group = n.ring(p)
+        if len(group) < 300:                                                 # the old search stops at 300
+            assert index.group(p)[0] == len(group)
+            assert index.group(p)[1] == sum(1 for q in group if n.is_reported(q))
+    other = Network(n.db, "secret")                                          # a second server process
+    other._index_up_to_date()
+    n.observe("p999", device_id="d1")
+    assert other._index_up_to_date().group("p999")[0] == index.group("p999")[0] > 1   # it sees links others add
+
+
+def test_a_ring_model_learns_from_lenders_fraud_reports():
+    pytest.importorskip("numpy")
+    import random
+    rng = random.Random(9)
+    n = Network(Database(), "secret")
+    for g in range(12):                                                      # twelve fraud rings: many people, few phones
+        for i in range(8):
+            n.observe(f"ring{g}-{i}", device_id=f"rd{g}-{i % 2}", phone=f"+2519{g:03d}{i % 2:05d}")
+            if rng.random() < 0.7:
+                n.report_fraud(f"ring{g}-{i}", "lender-a", "fake application")
+    for i in range(300):                                                     # ordinary people, a few sharing a family phone
+        n.observe(f"u{i}", device_id=f"ud{i // 2}")
+    n.ring_model = n.train_ring_model()
+    risk = lambda p: logit.predict(n.ring_model, n.ring_features(p))
+    assert risk("ring3-1") > 0.5 > risk("u10")
+    codes = [s.code for s in n.signals("ring3-1")]
+    assert "RING_RISK" in codes and "RING_RISK" not in [s.code for s in n.signals("u10")]
+
+
+def test_every_model_keeps_up_with_national_volume():
+    from finline.bench import scale_run
+    out = scale_run(people=300)
+    assert all(v > 0 for v in out["per_core_per_second"].values())
+    assert set(out["cores_at_peak_for"]) == {"1_billion_transactions_a_day", "100_million_cash_flow_scores_a_day",
+                                             "100_million_repayment_scores_a_day", "100_million_ring_checks_a_day"}

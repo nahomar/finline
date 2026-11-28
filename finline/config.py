@@ -121,6 +121,8 @@ class Settings:
     max_people_per_lender: int | None = None
     thin_file: bool = True               # score short records with the one-payment model, marked as such
     alert_consents: bool | None = None   # year-long alert consents: on in demo, off in real use unless set to 1
+    cashflow_model: dict | None = None   # FINLINE_CASHFLOW_MODEL: a cash-flow scorecard fitted on real outcomes
+    ring_model: dict | None = None       # FINLINE_RING_MODEL: a ring model fitted on lenders' fraud reports
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] = os.environ) -> "Settings":
@@ -183,7 +185,16 @@ class Settings:
             max_people_per_lender=_whole(env, "FINLINE_MAX_PEOPLE_PER_LENDER"),
             thin_file=env.get("FINLINE_THIN_FILE", "1") != "0",
             alert_consents={"1": True, "0": False}.get(env.get("FINLINE_ALERT_CONSENTS", "")),
+            cashflow_model=_model(env.get("FINLINE_CASHFLOW_MODEL")),
+            ring_model=_model(env.get("FINLINE_RING_MODEL")),
         )
+
+
+def _model(path: str | None) -> dict | None:
+    if not path:
+        return None
+    from .logit import load
+    return load(path)
 
 
 def _whole(env: Mapping[str, str], name: str) -> int | None:
