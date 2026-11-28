@@ -313,6 +313,9 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
         from .cashflow_score import FittedCashflow
         service.cashflow_model = FittedCashflow(cashflow_model)
     service.network.ring_model = ring_model      # a ring model fitted on lenders' fraud reports
+    # Machine-drafted languages: shown in the demo only. A real borrower sees text a native speaker approved.
+    from . import i18n
+    i18n.show_drafts(demo)
     deadlines.configure(holidays or "")
     pilot = PilotLog(store.db, salt=keyring.secret, explore_share=explore_share, explore_lenders=explore_lenders)
     sessions = Sessions(store.db, keyring, SESSION_MINUTES)
@@ -460,8 +463,9 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
 
     @app.get("/v1/languages")
     def languages() -> dict:
-        from .i18n import LANGUAGES, missing
-        return {"languages": LANGUAGES, "still_to_translate": {k: len(v) for k, v in missing().items()}}
+        from .i18n import LANGUAGES, SHOW_DRAFTS, drafts_waiting, missing
+        return {"languages": LANGUAGES, "still_to_translate": {k: len(v) for k, v in missing().items()},
+                "machine_drafts_waiting_review": drafts_waiting(), "machine_drafts_shown": SHOW_DRAFTS}
 
     @app.post("/v1/admin/retry")
     def retry(staff: str = Depends(operator)) -> list[dict]:

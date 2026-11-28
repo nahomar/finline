@@ -11,11 +11,15 @@ The application answers challenge 03. The same code also carries the measures fo
 
 ## State today (version 0.15)
 
-Added in 0.15: languages the way Ethio Telecom's telebirr does it (185 tests). A first-time caller picks a
+Added in 0.15: languages the way Ethio Telecom's telebirr does it (187 tests). A first-time caller picks a
 language from a menu in each language's own script (no translation needed); the choice is kept and used on the
 phone menu, the person's page and the refusal notice; 7 changes it. Native speakers fill in a spreadsheet
 (`python -m finline.i18n export om`) and `import` checks every blank and that every phone screen fits before it
-is used. Still needed: a native speaker for each of Afaan Oromoo, Tigrinya and Somali, and to correct the Amharic.
+is used. Machine drafts in all three languages come from Gemma 4 31B on Sol (`tools/translate/`, glossary first,
+FINline's own checks, GlotLID language check, three candidates, translation back into English and a meaning
+check): 95 of 157 texts in Afaan Oromoo, 85 in Tigrinya and 135 in Somali passed. They show in the demo only
+(`finline/translations/drafts/`). Still needed: a native speaker for each of Afaan Oromoo, Tigrinya and Somali to
+approve the drafts through the sheet, and one to correct the Amharic. See `docs/LANGUAGES.md`.
 
 ## State today (version 0.14, kept for history)
 

@@ -31,7 +31,7 @@ No word limit is published for these. Keep them short.
 
 **Existing users, customers or traction:**
 
-A working prototype with 185 automated tests, covering consent, approval on the person's own phone,
+A working prototype with 187 automated tests, covering consent, approval on the person's own phone,
 connections to lenders, the score, the borrower's rights and all five pilot measures in the brief.
 Two studies on real repayment data, both from outside Ethiopia: public data from a Nigerian digital
 lender and a public international dataset. A draft application to the National Bank of Ethiopia's
@@ -66,7 +66,7 @@ The same gap hurts lenders. A lender that cannot see loans open elsewhere cannot
 Draft heading. Track 1A criterion: Problem–Solution Fit and Value Proposition (25%), "direct alignment
 with brief requirements and measurable pilot impact".
 
-Words: 244 of 150 to 250
+Words: 245 of 150 to 250
 
 <!-- answer S2 -->
 FINline carries a person's repayment record to the next lender, with their consent, verified through Fayda.
@@ -82,7 +82,7 @@ What is unusual:
 
 For borrowers: a good record travels with them, free, with the right to see, correct and lock it. For lenders: faster decisions and a view of loans taken elsewhere. For FaydaVerse: every consent runs on a Fayda check.
 
-The Amharic is a draft that native speakers must correct, and the basic-phone menu is not yet connected to a telecom operator. Both are immersion tasks.
+Amharic and three more languages are drafts that native speakers must approve. The basic-phone menu is not yet connected to a telecom operator. Both are immersion tasks.
 <!-- /answer -->
 
 ### S3. The twelve-week pilot and the five measures
@@ -120,7 +120,7 @@ Records usually stay inside one lender or go into one central database. FINline 
 
 What is hard to copy:
 
-1. A working prototype with 185 automated tests. A live demonstration is on offer.
+1. A working prototype with 187 automated tests. A live demonstration is on offer.
 2. Evidence from real repayment data, not yet Ethiopian. On public data from a Nigerian digital lender (4,368 customers), repayment history alone separated people who repaid their next loan about 9 times in 10 from people who repaid about 6 times in 10. On a public international file of 263,491 applicants, with 1.7 million earlier loans at other lenders and 27.3 million monthly repayment records, the riskiest tenth defaulted at 18.3% against 3.1% for the safest. People who opened three or more loans in 90 days defaulted 2.9 times as often as average. Only a service that sees across lenders can catch that.
 3. Protections borrowers have in the United States, the European Union and Singapore, built in from day one: a free view of one's record, disputes answered within 5 working days as the National Bank requires, a lock, a fraud alert, reasons for a refusal, a human review of it, and a list of every lender allowed to look.
 4. It works with Fayda's sign-in and Fayda's digital wallet, built to the open standards Fayda uses, so far tested only against stand-ins.
@@ -177,7 +177,7 @@ Draft heading. Track 1A rubric: "team capability" sits under Market Potential (2
 can write this answer. The skeleton below holds only facts the repository supports. Keep names out
 (double-blind): use roles.
 
-Words: 199 of 150 to 250, with placeholders. Recount after filling in.
+Words: 203 of 150 to 250, with placeholders. Recount after filling in.
 
 <!-- answer S7 -->
 [Number] founders.
@@ -188,11 +188,11 @@ Words: 199 of 150 to 250, with placeholders. Recount after filling in.
 
 [Team member 3: same, or delete.]
 
-What the team has already shown: a working prototype with 185 automated tests; two studies on real public repayment data, with their limits written down; a review of our own build for weak points, with each fix tested; and a draft application to the National Bank's regulatory sandbox. [Say in plain words who did which.]
+What the team has already shown: a working prototype with 187 automated tests; two studies on real public repayment data, with their limits written down; a review of our own build for weak points, with each fix tested; and a draft application to the National Bank's regulatory sandbox. [Say in plain words who did which.]
 
 In-person immersion in Addis Ababa: [Team member 1] and [Team member 2]. Full-time for the twelve-week pilot: [Team member X]. Time: [confirm who gives at least 20 hours a week for the whole programme, and full time during immersion and the pilot].
 
-What we lack, and how we will fill it: lending and credit-risk practice, from the partner lenders' staff and [adviser, by role only]; native speakers to correct the Amharic and write Afaan Oromoo, Tigrinya and Somali; and a lawyer for the data protection and National Bank questions. We will ask KAMA's mentors for introductions.
+What we lack, and how we will fill it: lending and credit-risk practice, from the partner lenders' staff and [adviser, by role only]; native speakers to correct the Amharic and approve the machine drafts in Afaan Oromoo, Tigrinya and Somali; and a lawyer for the data protection and National Bank questions. We will ask KAMA's mentors for introductions.
 
 Why us: [one or two sentences only the founders can write].
 <!-- /answer -->
@@ -228,7 +228,7 @@ Deliverable: a one-page pilot charter agreed with FaydaVerse: the five measures 
 
 ### P2. Week 2: connect to Fayda's test area and to the lenders
 
-Words: 177 of 150 to 250
+Words: 178 of 150 to 250
 
 <!-- answer P2 -->
 Goal: replace each stand-in with the real thing, in test.
@@ -237,7 +237,7 @@ Goal: replace each stand-in with the real thing, in test.
 2. Connect each partner lender's test records, by daily file or live link, and run the connection check on them. Fix what fails.
 3. Set up hosting in Ethiopia for the pilot, with the security steps the prototype already lists for real data.
 4. Work with a telecom operator, through FaydaVerse or the lenders, on the basic-phone menu and text messages. Neither is connected yet.
-5. Native speakers correct the Amharic and write the consent screens and refusal notices in the other languages the lenders' customers use.
+5. Native speakers correct the Amharic and approve the machine-drafted consent screens and refusal notices in the other languages the lenders' customers use.
 
 Needs from FaydaVerse: test-area credentials, and help reaching a telecom operator.
 

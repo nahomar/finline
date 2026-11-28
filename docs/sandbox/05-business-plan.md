@@ -17,7 +17,7 @@ through a Fayda code on their own phone. It asks the lenders that hold the recor
 The borrower pays nothing. The lender that asks pays per check, and lenders that answer earn part of the fee.
 That is what gives a lender a reason to share.
 
-Today FINline is a working prototype with 185 automated tests. It has not been used with real borrowers.
+Today FINline is a working prototype with 187 automated tests. It has not been used with real borrowers.
 The Fayda connection is tested only against a fake Fayda. All lender data in the demo is made up. The score's
 evidence comes from public Nigerian and international data, not Ethiopian loans. No lender has signed up and
 no legal review has been done.
@@ -66,7 +66,7 @@ decide what licence or authorisation, if any, should follow.
 | Borrower's rights | Self-view, who looked, consents with withdraw, disputes, lock, fraud alert, refusal notice, human review | Working and tested |
 | Case tracker | One case number across menu, app, counter and call centre | Working and tested |
 | Pilot tools | Random groups and the four measures | Working and tested |
-| Languages | English complete; Amharic a draft; Afaan Oromoo, Tigrinya and Somali not written | Partial |
+| Languages | English complete; Amharic a draft; Afaan Oromoo, Tigrinya and Somali machine drafts awaiting native speakers | Partial |
 | Database | SQLite or PostgreSQL | A managed PostgreSQL with backups, in Ethiopia |
 
 Built in version 0.11, tested with stand-ins only: a signed copy of the person's record for their Fayda wallet (SD-JWT

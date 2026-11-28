@@ -797,8 +797,15 @@ def test_every_text_has_english_and_amharic_and_the_same_blanks():
         blanks = lambda s: sorted(re.findall(r"{(\w+)}", s))
         assert blanks(entry["en"]) == blanks(entry["am"]), key
     todo = i18n.missing()
-    assert todo["am"] == [] and len(todo["om"]) == len(i18n.TEXT)   # honest: three languages not written yet
-    assert i18n.t("menu.locked", "om") == i18n.t("menu.locked", "en")  # falls back to English
+    assert todo["am"] == [] and len(todo["om"]) == len(i18n.TEXT)   # honest: no approved text in three languages yet
+    was = i18n.SHOW_DRAFTS
+    try:
+        i18n.show_drafts(False)                                          # real use: English until a speaker approves
+        assert i18n.t("menu.locked", "om") == i18n.t("menu.locked", "en")
+        i18n.show_drafts(True)                                           # the demo: the machine draft, where one passed
+        assert i18n.t("menu.locked", "om") == i18n.DRAFTS["om"].get("menu.locked", i18n.TEXT["menu.locked"]["en"])
+    finally:
+        i18n.show_drafts(was)
 
 
 def test_menu_and_tips_in_amharic(client):
@@ -2851,7 +2858,7 @@ def test_a_native_speaker_fills_in_a_sheet_and_it_is_checked_before_use(tmp_path
 
     def filled(rows):
         out = io.StringIO()
-        w = csv.DictWriter(out, fieldnames=["key", "english", "amharic_draft", "translation", "shown_on", "keep_these_blanks"])
+        w = csv.DictWriter(out, fieldnames=list(rows[0]))
         w.writeheader()
         w.writerows(rows)
         return out.getvalue()
@@ -2860,7 +2867,8 @@ def test_a_native_speaker_fills_in_a_sheet_and_it_is_checked_before_use(tmp_path
     try:
         lost_blank = filled([{**ask, "translation": "[om] asks about your record. 1. 2. 9."}])
         assert _i18n.import_sheet("om", lost_blank, tmp_path)["saved"] == 0               # {lender} and {purpose} were dropped
-        too_long = filled([{**ask, "translation": "{lender} {purpose} " + "x" * 200}])
+        too_long = filled([{**ask, "translation": "{lender} {purpose} " + "x" * 200 + "\n1.\n2.\n9."}])
+        assert "lines" in _i18n.import_sheet("om", filled([{**ask, "translation": "{lender} {purpose} 1. 2. 9."}]), tmp_path)["problems"][0]
         assert "basic phone" in _i18n.import_sheet("om", too_long, tmp_path)["problems"][0]
         good = filled([{**ask, "translation": "[om] {lender} {purpose}\n1.\n2.\n9."}])
         out = _i18n.import_sheet("om", good, tmp_path)
@@ -2870,3 +2878,50 @@ def test_a_native_speaker_fills_in_a_sheet_and_it_is_checked_before_use(tmp_path
     finally:
         for v in _i18n.TEXT.values():
             v.pop("om", None)
+
+
+def test_machine_drafts_show_in_the_demo_only_and_an_approved_text_wins(tmp_path):
+    import json as _j
+    (tmp_path / "drafts").mkdir()
+    # placeholder text standing in for a model's draft; this test checks the rules, not a language
+    (tmp_path / "drafts" / "om.json").write_text(_j.dumps({
+        "menu.no_request": {"text": "[om draft] no request\n8.\n9.\n0.", "back_to_english": "No request.", "usable": True},
+        "menu.ask": {"text": "[om draft] lost its blanks\n1.\n2.\n9.", "usable": True},          # fails the checks
+        "menu.agreed": {"text": "[om draft] agreed", "usable": False},                            # failed on Sol
+    }), encoding="utf-8")
+    saved = ({k: dict(v) for k, v in _i18n.DRAFTS.items()}, {k: dict(v) for k, v in _i18n.DRAFT_NOTES.items()})
+    _i18n.DRAFTS.clear()
+    _i18n.DRAFT_NOTES.clear()
+    try:
+        _i18n.load_translations(tmp_path)
+        assert _i18n.DRAFTS["om"] == {"menu.no_request": "[om draft] no request\n8.\n9.\n0."}
+        create_app(demo=True, secret="s")
+        assert _i18n.t("menu.no_request", "om") == "[om draft] no request\n8.\n9.\n0."
+        row = next(r for r in __import__("csv").DictReader(__import__("io").StringIO(_i18n.export_sheet("om")))
+                   if r["key"] == "menu.no_request")
+        assert row["machine_draft"] == "[om draft] no request\n8.\n9.\n0." and row["machine_draft_back_to_english"] == "No request."
+        assert row["translation"] == ""                                   # a reviewer must still approve it
+        c = TestClient(create_app(demo=False, secret="s"))
+        assert _i18n.t("menu.no_request", "om") == _i18n.TEXT["menu.no_request"]["en"]   # real borrowers: English
+        assert c.get("/v1/languages").json()["machine_drafts_shown"] is False
+        _i18n.TEXT["menu.no_request"]["om"] = "[om approved] no request\n8.\n9.\n0."
+        create_app(demo=True, secret="s")
+        assert _i18n.t("menu.no_request", "om") == "[om approved] no request\n8.\n9.\n0."
+        assert _i18n.drafts_waiting()["om"] == 0
+    finally:
+        _i18n.DRAFTS.clear()
+        _i18n.DRAFTS.update(saved[0])
+        _i18n.DRAFT_NOTES.clear()
+        _i18n.DRAFT_NOTES.update(saved[1])
+        _i18n.TEXT["menu.no_request"].pop("om", None)
+        _i18n.show_drafts(False)
+
+
+def test_the_shipped_machine_drafts_all_pass_the_checks():
+    """The drafts in finline/translations/drafts/ were made by tools/translate/; only those that kept
+    their meaning on the round trip are loaded, and each still passes FINline's own checks."""
+    for lang in ("om", "ti", "so"):
+        assert len(_i18n.DRAFTS.get(lang, {})) >= 50, lang
+        for key, text in _i18n.DRAFTS[lang].items():
+            assert _i18n.problem(key, text) is None, (lang, key)
+            assert _i18n.DRAFT_NOTES[lang][key]["meaning_kept"] is True, (lang, key)

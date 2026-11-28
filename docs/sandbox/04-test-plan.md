@@ -35,7 +35,7 @@ The first borrower is enrolled only when all of these hold. The Admission Letter
 | P6 | Back-test on [Lead applicant name]'s past loans, with names removed. Decides which model is shown | Both | Not done; no lender data yet |
 | P7 | Independent security test, with serious findings fixed | [Technology partner name], [Security tester] | Not done |
 | P8 | A way for borrowers to approve on their own phone: the basic-phone menu through [Telecom operator or gateway], or the borrower's own signed-in page, or both | [Technology partner name] | Menu built; not connected to an operator. Fewer than one in four people has a smartphone (`docs/ETHIOPIA.md`) |
-| P9 | Information sheet, consent form and messages in [languages], checked by native speakers | [Founder name] | English drafted here. Amharic in the product is a draft. Other languages not written |
+| P9 | Information sheet, consent form and messages in [languages], checked by native speakers | [Founder name] | English drafted here. Amharic in the product is a draft. Afaan Oromoo, Tigrinya and Somali are machine drafts awaiting native speakers |
 | P10 | Product changes needed by this plan (list below) built and tested | [Technology partner name] | Built in version 0.12; settings to be applied on the test server |
 | P11 | Branch staff trained on the test, consent and complaints | [Lead applicant name] | Not started |
 | P12 | Compensation arrangement in place (section 10.1.6) | Both | Not agreed |

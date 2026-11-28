@@ -271,7 +271,7 @@ is unlikely to start before that window.
 - No lender has signed up.
 - No legal review has been done.
 - Text messages are not sent; the basic-phone menu is not connected to a telecom operator.
-- The Amharic is a draft. Afaan Oromoo, Tigrinya and Somali are not written.
+- The Amharic is a draft. Afaan Oromoo, Tigrinya and Somali are machine drafts that native speakers must approve.
 
 ## Open items for the founder
 

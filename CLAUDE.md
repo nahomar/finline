@@ -11,9 +11,11 @@ Read `docs/HANDOFF.md` first. It lists what is built, what is left, and the orde
 - Keep the rules in `README.md` ("Rules the code enforces") true. If a change would break one, stop and ask.
 - Warnings never change a score and never refuse anyone. The score only advises.
 - Be honest in docs and screens about what is a stand-in. Do not write "production ready" anywhere.
-- Words shown to people go in `finline/i18n.py`. Do not invent translations for Afaan Oromoo, Tigrinya or Somali;
-  leave them falling back to English until a native speaker supplies them through the translation sheet
-  (`python -m finline.i18n export|import`, files in `finline/translations/`). Amharic is a draft awaiting correction.
+- Words shown to people go in `finline/i18n.py`. Do not write Afaan Oromoo, Tigrinya or Somali text yourself.
+  Machine drafts come only from the open-model job in `tools/translate/` (the owner approved this on 28 November
+  2026), live in `finline/translations/drafts/`, and are shown in the demo only. Real borrowers see a text only
+  after a native speaker approves it through the translation sheet (`python -m finline.i18n export|import`,
+  files in `finline/translations/`); until then, English. Amharic is a draft awaiting correction.
 - Write plain, short sentences in docs and in text shown to people.
 - The code is on GitHub at github.com/nahomar/finline (private). Push only when the owner asks in that
   conversation. Do not create accounts or enter credentials.
@@ -22,7 +24,7 @@ Read `docs/HANDOFF.md` first. It lists what is built, what is left, and the orde
 
     finline/  the service (see README for a file-by-file list)
     web/          four demo screens: / , /lender , /me , /connect
-    tests/        one file, 185 tests (conftest.py can run them all on PostgreSQL)
+    tests/        one file, 187 tests (conftest.py can run them all on PostgreSQL)
     docs/         MODEL_CARD, ROADMAP, ETHIOPIA, AT_SCALE, ABROAD, HANDOFF, large_study.json, sandbox/ (NBE application drafts)
 
 ## Run

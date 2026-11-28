@@ -276,17 +276,37 @@ TEXT: dict[str, dict[str, str]] = {
 }
 
 
-def t(key: str, lang: str = "en", **values) -> str:
+# Machine drafts, made with an open model (tools/translate/), fill the gaps in the demo only. A real
+# borrower sees a draft never: only text a native speaker approved, else English. create_app turns
+# drafts on for the demo and off otherwise (one app per process, so a module setting is enough).
+DRAFTS: dict[str, dict[str, str]] = {}
+SHOW_DRAFTS = False
+
+
+def show_drafts(on: bool) -> None:
+    global SHOW_DRAFTS
+    SHOW_DRAFTS = bool(on)
+
+
+def _text(key: str, lang: str) -> str:
     entry = TEXT[key]
-    return entry.get(lang, entry["en"]).format(**values)
+    if lang in entry:
+        return entry[lang]
+    if SHOW_DRAFTS and key in DRAFTS.get(lang, {}):
+        return DRAFTS[lang][key]
+    return entry["en"]
+
+
+def t(key: str, lang: str = "en", **values) -> str:
+    return _text(key, lang).format(**values)
 
 
 def labels(page: str, lang: str = "en") -> dict[str, str]:
     """Every label for one page, in one language (English where a line is not written yet).
     Blanks such as {score} are left for the page to fill."""
     prefix = f"{page}."
-    out = {k[len(prefix):]: v.get(lang, v["en"]) for k, v in TEXT.items() if k.startswith(prefix)}
-    out.update({k: v.get(lang, v["en"]) for k, v in TEXT.items() if k.split(".")[0] in ("band", "status")})
+    out = {k[len(prefix):]: _text(k, lang) for k in TEXT if k.startswith(prefix)}
+    out.update({k: _text(k, lang) for k in TEXT if k.split(".")[0] in ("band", "status")})
     return out
 
 
@@ -307,8 +327,9 @@ def refusal_notice(lender: str, codes: list[str], lang: str = "en") -> str:
 # ---- languages, the way telebirr does it ---------------------------------------------------------
 # The person picks a language once from a menu that shows each language in its own script, so the menu
 # itself needs no translation, and the choice is stored. Every text then comes from that language's
-# templates. The templates are written by people who speak the language; machine translation is not used
-# for anything a person must understand to give or refuse consent.
+# templates. As in Singapore (Singpass, SG Translate) and India (Bhashini): a machine draft first, then a
+# native speaker corrects and approves every text in one spreadsheet, and only approved text reaches a
+# real borrower. A wrong word in a consent message can harm someone.
 MENU_ORDER = ("am", "om", "ti", "so", "en")
 LANGUAGE_MENU = "\n".join(f"{i}. {LANGUAGES[code]}" for i, code in enumerate(MENU_ORDER, start=1))
 
@@ -327,18 +348,59 @@ TRANSLATIONS = _Path(__file__).with_name("translations")
 _BLANK = _re.compile(r"{(\w+)}")
 
 
+SAMPLE = {"lender": "Commercial Bank", "purpose": "loan", "months": 12, "date": "Hidar 26, 2019 E.C.",
+          "when": "Hidar 26, 2019 E.C.", "days": 7, "code": "123456", "pin": "123456", "reasons": "late payments",
+          "n": 3, "pct": 86, "score": 72, "until": "Hidar 26, 2019 E.C.", "case": "AB12CD34EF", "next": "...",
+          "by": "2027-01-20", "names": "Bank B", "paid": 2, "total": 3}
+
+
+def problem(key: str, text: str) -> str | None:
+    """Why a translated text cannot be used, or None. The same checks for a native speaker's sheet and a
+    machine draft: every blank such as {lender} kept and none added; menu lines kept; every phone
+    screen fits a basic phone with typical values filled in."""
+    if key not in TEXT:
+        return f"unknown key {key!r}"
+    want, got = set(_BLANK.findall(TEXT[key]["en"])), set(_BLANK.findall(text))
+    if want != got:
+        return f"keep exactly these blanks: {', '.join('{' + b + '}' for b in sorted(want)) or 'none'}"
+    try:
+        shown = text.format(**{b: SAMPLE.get(b, "x") for b in got})
+    except (IndexError, KeyError, ValueError):
+        return "stray { or } in the text"
+    if key.startswith("menu."):
+        english = TEXT[key]["en"]
+        if english.count("\n") != text.count("\n"):
+            return f"keep the {english.count(chr(10)) + 1} lines of the phone screen"
+        if len(shown) > screen_limit(shown):
+            return f"{len(shown)} characters; a basic phone shows {screen_limit(shown)}"
+    return None
+
+
 def load_translations(directory: "str | _Path" = TRANSLATIONS) -> int:
-    """Merge the translation files into TEXT. Unknown keys are ignored. Returns how many texts were loaded."""
+    """Merge the approved translation files into TEXT, and the machine drafts (drafts/<code>.json) into
+    DRAFTS. Texts that fail the checks are left out. Returns how many approved texts were loaded."""
     n = 0
     for f in sorted(_Path(directory).glob("*.json")):
         lang = f.stem
         if lang not in LANGUAGES or lang == "en":
             continue
         for key, text in _json.loads(f.read_text(encoding="utf-8")).items():
-            if key in TEXT and isinstance(text, str) and text.strip():
+            if isinstance(text, str) and text.strip() and problem(key, text) is None:
                 TEXT[key][lang] = text
                 n += 1
+    for f in sorted((_Path(directory) / "drafts").glob("*.json")):
+        lang = f.stem
+        if lang not in LANGUAGES or lang == "en":
+            continue
+        for key, d in _json.loads(f.read_text(encoding="utf-8")).items():
+            text = d.get("text") if isinstance(d, dict) else None
+            if text and d.get("usable", True) and problem(key, text) is None:
+                DRAFTS.setdefault(lang, {})[key] = text
+                DRAFT_NOTES.setdefault(lang, {})[key] = d
     return n
+
+
+DRAFT_NOTES: dict[str, dict[str, dict]] = {}
 
 
 def _where(key: str, lang: str) -> str:
@@ -356,10 +418,13 @@ def export_sheet(lang: str) -> str:
     import io
     out = io.StringIO()
     w = csv.writer(out)
-    w.writerow(["key", "english", "amharic_draft", "translation", "shown_on", "keep_these_blanks"])
+    w.writerow(["key", "english", "amharic_draft", "translation", "shown_on", "keep_these_blanks",
+                "machine_draft", "machine_draft_back_to_english"])
     for key, v in TEXT.items():
+        note = DRAFT_NOTES.get(lang, {}).get(key, {})
         w.writerow([key, v["en"], v.get("am", ""), v.get(lang, ""), _where(key, lang),
-                    " ".join("{" + b + "}" for b in sorted(set(_BLANK.findall(v["en"]))))])
+                    " ".join("{" + b + "}" for b in sorted(set(_BLANK.findall(v["en"])))),
+                    DRAFTS.get(lang, {}).get(key, ""), note.get("back_to_english", "")])
     return out.getvalue()
 
 
@@ -371,27 +436,15 @@ def import_sheet(lang: str, sheet: str, directory: "str | _Path" = TRANSLATIONS)
     import io
     if lang not in LANGUAGES or lang == "en":
         raise ValueError(f"Pick one of: {', '.join(k for k in LANGUAGES if k != 'en')}.")
-    sample = {"lender": "Commercial Bank", "purpose": "loan", "months": 12, "date": "Hidar 26, 2019 E.C.",
-              "when": "Hidar 26, 2019 E.C.", "days": 7, "code": "123456", "pin": "123456", "reasons": "late payments",
-              "n": 3, "pct": 86, "score": 72, "until": "Hidar 26, 2019 E.C.", "case": "AB12CD34EF", "next": "...",
-              "by": "2027-01-20", "names": "Bank B", "paid": 2, "total": 3}
     accepted, problems = {}, []
     for n, row in enumerate(csv.DictReader(io.StringIO(sheet)), start=2):
         key, text = (row.get("key") or "").strip(), (row.get("translation") or "").strip()
         if not text:
             continue
-        if key not in TEXT:
-            problems.append(f"Line {n}: unknown key {key!r}.")
+        why = problem(key, text)
+        if why:
+            problems.append(f"Line {n} ({key}): {why}.")
             continue
-        want, got = set(_BLANK.findall(TEXT[key]["en"])), set(_BLANK.findall(text))
-        if want != got:
-            problems.append(f"Line {n} ({key}): keep exactly these blanks: {', '.join('{' + b + '}' for b in sorted(want)) or 'none'}.")
-            continue
-        if key.startswith("menu."):
-            shown = text.format(**{b: sample.get(b, "x") for b in got})
-            if len(shown) > screen_limit(shown):
-                problems.append(f"Line {n} ({key}): {len(shown)} characters; a basic phone shows {screen_limit(shown)}.")
-                continue
         accepted[key] = text
     if problems:
         return {"saved": 0, "problems": problems}
@@ -406,8 +459,13 @@ def import_sheet(lang: str, sheet: str, directory: "str | _Path" = TRANSLATIONS)
     return {"saved": len(accepted), "problems": [], "still_missing": len(missing()[lang])}
 
 
+def drafts_waiting() -> dict[str, int]:
+    """Machine drafts a native speaker has not yet approved, per language."""
+    return {lang: sum(1 for k in d if lang not in TEXT[k]) for lang, d in DRAFTS.items()}
+
+
 def missing() -> dict[str, list[str]]:
-    """Which texts each language still needs."""
+    """Which texts each language still needs a native speaker's approved text for."""
     return {lang: [k for k, v in TEXT.items() if lang not in v] for lang in LANGUAGES if lang != "en"}
 
 

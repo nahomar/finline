@@ -61,7 +61,7 @@ A working prototype, version 0.12 (28 November 2026).
 
 | Part | Status |
 | --- | --- |
-| Consent rules, audit trail, score with reasons, lender connections, pilot measures, web interface | Working; 185 automated tests |
+| Consent rules, audit trail, score with reasons, lender connections, pilot measures, web interface | Working; 187 automated tests |
 | Borrower rights: self-view, disputes, lock, fraud alert, refusal notice, human review | Working and tested |
 | Case tracking, one case number across channels | Working and tested |
 | Fayda check | Written to Fayda's published partner steps. **Tested only against a fake Fayda**, never the real service |
@@ -69,7 +69,7 @@ A working prototype, version 0.12 (28 November 2026).
 | Score evidence | Public data: a Nigerian digital lender (4,368 customers) and a public international dataset (263,491 applicants). **Not Ethiopian loans** |
 | Basic-phone menu | Works against the gateway's request format. Not connected to a telecom operator |
 | Text messages | Not sent. The service holds no phone numbers |
-| Languages | English complete. Amharic is a draft awaiting a native speaker. Afaan Oromoo, Tigrinya and Somali not written |
+| Languages | English complete. Amharic is a draft awaiting a native speaker. Afaan Oromoo, Tigrinya and Somali are machine drafts, shown in the demo only until native speakers approve them |
 | Database | SQLite or PostgreSQL; every test passes on both. A managed PostgreSQL with backups is still to be set up |
 | Hosting in Ethiopia, key in a vault | Supported by the code; not set up |
 

@@ -46,7 +46,7 @@ With no `FINLINE_SECRET` set it starts in demo mode. Open http://127.0.0.1:8000 
 made-up applicants. Interactive API pages are at http://127.0.0.1:8000/docs.
 
 ```bash
-python -m pytest -q          # 185 automated tests
+python -m pytest -q          # 187 automated tests
 python -m finline.backtest  # scoring check on made-up borrowers
 python -m finline.train --help   # fit a scorecard on a lender's real past loans
 python -m finline.bench     # speed: people scored per second
@@ -99,7 +99,7 @@ people who defaulted 2.9 times as often as average.
 | Second silent challenger | Built, off by default. A 28-fact gradient-boosted model (`finline/boosted.py`) runs beside the others and is compared, never shown. Needs scikit-learn and a model file you trained, checked by its SHA-256 |
 | Learning approvals | Built, off by default. A lender that agrees in writing can let up to 10% of weak-band applicants in the FINline group be marked "approve anyway for learning". The score is never changed |
 | Basic-phone menu | Working against the gateway request shape. It answers only a gateway that sends the key in `FINLINE_USSD_KEY`. Not yet connected to a telecom operator |
-| Languages | Done the way telebirr does it: a person picks a language once from a menu that shows each language in its own script, the choice is kept, and every screen and the refusal notice come from that language's templates. English is complete and Amharic is a draft. Afaan Oromoo, Tigrinya and Somali templates come from native speakers through a checked spreadsheet (`python -m finline.i18n export om`, then `import`), with no code change; until then those texts fall back to English. `GET /v1/languages` shows what is missing |
+| Languages | Done the way telebirr, Singapore (Singpass) and India (Bhashini) do it (`docs/LANGUAGES.md`): a person picks a language once from a menu in each language's own script, the choice is kept, and every screen and the refusal notice come from that language's templates. English is complete and Amharic is a draft. Afaan Oromoo, Tigrinya and Somali have machine drafts from an open model run on our own GPU job (`tools/translate/`), with a glossary first, automatic checks, a translation back into English and a meaning check: 95 of 157 texts in Afaan Oromoo, 85 in Tigrinya and 135 in Somali passed. Drafts show in the demo only. A native speaker approves each text through a checked spreadsheet (`python -m finline.i18n export om`, then `import`) before a real borrower sees it; until then, English. `GET /v1/languages` shows what is waiting |
 | Dates | Shown to people in the Ethiopian calendar |
 | Lender that was down | Remembered and retried by `python -m finline.jobs`, run on a timer |
 | Sign-ins | Kept in the database, so a restart does not sign people out. The Fayda number is not stored with them |
