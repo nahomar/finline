@@ -151,11 +151,11 @@ html { scroll-behavior: smooth; }
 <div class="wrap">
 
 <header class="hero">
-  <p class="eyebrow">KAMA · FaydaVerse challenge 03 · prototype version 0.10</p>
+  <p class="eyebrow">KAMA · FaydaVerse challenge 03 · prototype version 0.11</p>
   <h1>Inside FaydaScore</h1>
   <p class="lede prose">FaydaScore carries a person’s repayment record to the next lender, with their consent through Fayda. This page walks through what the prototype does today, in the order the code runs it, and which problem each step answers.</p>
   <ul class="chips" aria-label="Status">
-    <li class="ok">151 automated tests passing</li>
+    <li class="ok">164 automated tests passing</li>
     <li>All lender data is made up</li>
     <li class="warn">Fayda check is a stand-in</li>
     <li class="warn">Not live with any lender</li>
@@ -719,14 +719,16 @@ html { scroll-behavior: smooth; }
     <table>
       <thead><tr><th>Part</th><th>Status</th><th>Detail</th></tr></thead>
       <tbody>
-        <tr><td>Consent, audit trail, score, connectors, warnings, pilot measures, web pages, API</td><td><span class="tag ok">Working</span></td><td>151 automated tests, all passing</td></tr>
+        <tr><td>Consent, audit trail, score, connectors, warnings, pilot measures, web pages, API</td><td><span class="tag ok">Working</span></td><td>164 automated tests, all passing on SQLite and PostgreSQL</td></tr>
         <tr><td>Fayda check</td><td><span class="tag warn">Stand-in</span></td><td>The real connection is written to Fayda’s published partner steps and tested only against a fake Fayda. It still has to be tried in Fayda’s test area</td></tr>
         <tr><td>Lender data</td><td><span class="tag warn">Made up</span></td><td>Two demo lenders and five made-up applicants</td></tr>
         <tr><td>Score</td><td><span class="tag warn">Not tested here</span></td><td>Checked on Nigerian loans only. Needs a partner lender’s past loans, with names removed</td></tr>
         <tr><td>Phone menu</td><td><span class="tag warn">Not connected</span></td><td>Works against the gateway’s request format; no telecom operator yet</td></tr>
         <tr><td>Text messages</td><td><span class="tag no">Not sent</span></td><td>In the demo the code is shown on screen</td></tr>
         <tr><td>Languages</td><td><span class="tag warn">Partial</span></td><td>English complete, Amharic a draft for a native speaker to correct. Afaan Oromoo, Tigrinya and Somali not written</td></tr>
-        <tr><td>Database</td><td><span class="tag warn">One file</span></td><td>SQLite, safe for one server. A managed database with backups before real volume</td></tr>
+        <tr><td>Database</td><td><span class="tag ok">Working</span></td><td>SQLite or PostgreSQL. A managed PostgreSQL with backups, hosted in Ethiopia, is still to be set up</td></tr>
+        <tr><td>Signed record for the Fayda wallet, Sign in with Fayda</td><td><span class="tag warn">Stand-in tested</span></td><td>Built to the published standards (SD-JWT VC, OpenID4VCI, eSignet) and tested against fakes. Not yet tried with FaydaPass, Inji or Fayda's eSignet</td></tr>
+        <tr><td>Group loans, guarantors, cash-flow view, default rates, suggested limit</td><td><span class="tag ok">Working</span></td><td>Tested on made-up data. Default rates become Ethiopian once a lender calibrates on its own past loans</td></tr>
         <tr><td>Legal</td><td><span class="tag no">Not started</span></td><td>National Bank approval question, data protection registration, hosting in Ethiopia</td></tr>
       </tbody>
     </table>
@@ -734,7 +736,7 @@ html { scroll-behavior: smooth; }
 </section>
 
 <footer>
-  Written from the code in <span class="mono">github.com/nahomar/faydascore</span> on 28 November 2026 (version 0.10). Demo data is made up. Nothing here is a pilot result. Example hashes and fingerprints are illustrative.
+  Written from the code in <span class="mono">github.com/nahomar/faydascore</span> on 28 November 2026 (version 0.11). Demo data is made up. Nothing here is a pilot result. Example hashes and fingerprints are illustrative.
 </footer>
 
 </div>
