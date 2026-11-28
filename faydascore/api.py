@@ -29,7 +29,7 @@ from . import deadlines, jose, limits
 from .calibration import Calibrations
 from .cases import CaseTracker
 from .config import ROLES, Settings
-from .connectors import InMemoryLender, LenderConnector
+from .connectors import CsvLender, InMemoryLender, LenderConnector
 from .esignet import ESignet, ESignetError, SignIns
 from .consent import MIN_AUDIT_KEEP_DAYS, ConsentStore
 from .identity import IdentityProvider, KeyRing, MockFayda, valid_fin
@@ -42,6 +42,8 @@ from .synth import demo_people
 
 WEB = Path(__file__).resolve().parent.parent / "web"
 SESSION_MINUTES = 10
+FILE_STAYS_WITH_LENDER = ("In real use a lender's daily file stays with the lender: it runs `python -m faydascore.connector_server` "
+                          "in its own building and is connected as a live lender. FaydaScore keeps no copy of anyone's loan history.")
 FRESH_SIGN_IN_MINUTES = 10   # after "Sign in with Fayda", a consent can be agreed without a second code for this long
 DEMO_SIGN_INS_PER_HOUR = 30   # the demo screens sign in on every click; real use keeps the stricter limit
 PAGE_POLICY = ("default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; "
@@ -52,7 +54,8 @@ log = logging.getLogger("faydascore")
 class ConsentRequest(BaseModel):
     fin: str
     purpose: str = Field(min_length=3, max_length=200)
-    days: int = Field(default=7, ge=1, le=30)
+    days: int = Field(default=7, ge=1, le=365)                        # application: at most 30; alerts: at most 365
+    kind: str = Field(default="application", pattern="^(application|alerts)$")
     device_id: str | None = Field(default=None, max_length=200)   # optional; only a fingerprint is kept
     phone: str | None = Field(default=None, max_length=30)        # optional; only a fingerprint is kept
 
@@ -279,7 +282,7 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
                challenger2=None, esignet: ESignet | None = None, issuer_pem: str | None = None,
                public_url: str | None = None, answer_rule: str | None = None, holidays: str | None = None,
                max_checks_30_days: int | None = None, max_people_per_lender: int | None = None,
-               thin_file: bool = True) -> FastAPI:
+               thin_file: bool = True, alert_consents: bool = False) -> FastAPI:
     """lender_keys maps each caller's secret key to "lender-id" or "lender-id:role". Keys are held
     only as hashes. lenders are the connectors that answer requests (see config.load_lenders).
     ussd_key is the key the telecom operator's menu gateway must send."""
@@ -287,6 +290,8 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
         if not demo:
             raise RuntimeError("Set FAYDASCORE_SECRET to a long private value before running outside demo mode.")
         secret = secrets.token_hex(32)
+    if not demo and any(isinstance(c, CsvLender) for c in lenders or []):
+        raise RuntimeError(FILE_STAYS_WITH_LENDER)
     keyring = KeyRing(secret)
     store = ConsentStore(db_path, chain_key=keyring.audit_key())
     identity = identity or MockFayda()   # FaydaPlatform once FaydaVerse issues partner credentials
@@ -296,6 +301,7 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
     if not thin_file:
         service.thin_file_model = None
     service.MAX_CHECKS_PER_LENDER_30_DAYS, service.MAX_PEOPLE_PER_LENDER = max_checks_30_days, max_people_per_lender
+    service.ALERT_CONSENTS = alert_consents
     deadlines.configure(answer_rule or "30 days", holidays or "")
     pilot = PilotLog(store.db, salt=keyring.secret, explore_share=explore_share, explore_lenders=explore_lenders)
     sessions = Sessions(store.db, keyring, SESSION_MINUTES)
@@ -342,7 +348,7 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
         if not issuer_pem:
             log.warning("Signed records use a key derived from the secret. Set FAYDASCORE_ISSUER_KEY to an Ed25519 key.")
 
-    app = FastAPI(title="FaydaScore", version="0.12.0")
+    app = FastAPI(title="FaydaScore", version="0.13.0")
     app.state.service, app.state.pilot, app.state.identity, app.state.demo = service, pilot, identity, demo
     app.state.cases, app.state.onboarding, app.state.sessions = cases, onboarding, sessions
     app.state.records, app.state.calibrations, app.state.sign_ins = records, calibrations, sign_ins
@@ -363,7 +369,8 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
     def fail(exc: FaydaScoreError) -> HTTPException:
         status = {"no_consent": 403, "consent_inactive": 403, "not_a_member": 403, "locked": 403,
                   "not_allowed": 403, "bad_code": 401, "too_many": 429, "already_decided": 409,
-                  "identity_failed": 503, "not_locked": 409, "consent_used_up": 403, "pilot_full": 403}.get(exc.code, 400)
+                  "identity_failed": 503, "not_locked": 409, "consent_used_up": 403, "pilot_full": 403,
+                  "alerts_off": 403, "not_a_customer": 403, "wrong_consent": 403}.get(exc.code, 400)
         return HTTPException(status, {"code": exc.code, "message": exc.message})
 
     def _who(x_lender_key: str) -> tuple[str, str]:
@@ -416,7 +423,8 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
                 "fingerprint_key": "vault" if service.keyring.in_vault else "held by this service",
                 "model": service.model.name, "challenger": service.challenger.name if service.challenger else None,
                 "second_challenger": service.challenger2.name if service.challenger2 else None,
-                "fayda_sign_in": esignet is not None, "signed_records": True, "database": store.db.kind}
+                "fayda_sign_in": esignet is not None, "signed_records": True, "database": store.db.kind,
+                "alert_consents": service.ALERT_CONSENTS}
 
     @app.get("/")
     def home():
@@ -463,7 +471,7 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
     def request_consent(body: ConsentRequest, lender_id: str = Depends(lender)) -> dict:
         try:
             c = service.request_consent(body.fin, lender_id, body.purpose, body.days,
-                                        device_id=body.device_id, phone=body.phone)
+                                        device_id=body.device_id, phone=body.phone, kind=body.kind)
         except FaydaScoreError as exc:
             raise fail(exc)
         from .i18n import t
@@ -700,7 +708,7 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
                      for h in history if h["event"] == "decision"]
         looked = [{"when": h["when"], "shown": show_when(h["when"], language), "event": h["event"], "lender_id": h["lender_id"],
                    "detail": {"purpose": h["detail"].get("purpose")}}   # not the silent model's score or staff ids
-                  for h in history if h["event"] in ("check", "check_refused", "record_verified", "cashflow_viewed")]
+                  for h in history if h["event"] in ("check", "check_refused", "record_verified", "cashflow_viewed", "alert_checked")]
         return {
             "usable": result.usable, "score": result.score, "band": result.band,
             "band_label": t(f"band.{result.band}", language) if result.band else None,
@@ -836,6 +844,9 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
             if not pending:
                 return {"reply": "CON " + t("menu.title", lang) + "\n" + t("menu.no_request", lang)}
             c = pending[0]
+            if c.kind == "alerts":
+                months = max(1, round((c.expires_at - c.created_at).days / 30))
+                return {"reply": "CON " + fit_screen("menu.ask_alerts", lang, lender=name(c.lender_id), months=months)}
             return {"reply": "CON " + fit_screen("menu.ask", lang, lender=name(c.lender_id), purpose=c.purpose)}
         choice = steps[0]
         if choice == "9":
@@ -1201,6 +1212,15 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
                 "method": "fayda_sign_in"}
 
     # ---- cash-flow view, default rates, calibration -------------------------------------------
+    @app.post("/v1/lender/alerts/check")
+    def alert_check(body: CheckRequest, lender_id: str = Depends(lender)) -> dict:
+        """Under an alert consent, at most once a day: has this customer fallen behind with another lender?
+        Send the Fayda number you already hold; FaydaScore does not keep it. Yes/no alerts only."""
+        try:
+            return service.alert_check(body.fin, lender_id, body.consent_id)
+        except FaydaScoreError as exc:
+            raise fail(exc)
+
     @app.post("/v1/cashflow")
     def cashflow_view(body: CashflowRequest, lender_id: str = Depends(lender)) -> dict:
         """A statement the applicant gave the lender, summarised under the same consent as the check.
@@ -1235,7 +1255,8 @@ def app_from_env() -> FastAPI:
                       identity=s.identity, explore_share=s.explore_share, explore_lenders=s.explore_lenders,
                       challenger2=s.challenger2, esignet=s.esignet, issuer_pem=s.issuer_pem, public_url=s.public_url,
                       answer_rule=s.answer_rule, holidays=s.holidays, max_checks_30_days=s.max_checks_30_days,
-                      max_people_per_lender=s.max_people_per_lender, thin_file=s.thin_file)
+                      max_people_per_lender=s.max_people_per_lender, thin_file=s.thin_file,
+                      alert_consents=s.alert_consents)
 
 
 app = app_from_env()

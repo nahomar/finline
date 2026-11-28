@@ -1236,7 +1236,9 @@ def test_lenders_file_connects_lenders_for_real_use(tmp_path):
     assert [l.lender_id for l in got] == ["lender-z", "bank-y"] and got[1].fetch(FIN)
     with pytest.raises(ValueError):
         load_lenders(cfg, {})                                             # the key's variable is not set
-    app = create_app(demo=False, secret="s", lender_keys={"k": "bank-y"}, lenders=got[1:])
+    with pytest.raises(RuntimeError):            # in real use a daily file stays with the lender (connector_server)
+        create_app(demo=False, secret="s", lender_keys={"k": "bank-y"}, lenders=got[1:])
+    app = create_app(demo=False, secret="s", lender_keys={"k": "lender-z"}, lenders=got[:1])
     c = TestClient(app)
     r = c.post("/v1/consents", headers={"X-Lender-Key": "k"}, json={"fin": FIN, "purpose": "Loan application"})
     assert r.status_code == 200 and "demo_code" not in r.json()
@@ -2610,3 +2612,103 @@ def test_a_person_complains_and_gets_a_case_number_and_an_answer_date():
     assert about_us["case_id"] in [q["id"] for q in c.get("/v1/cases/queue/faydascore_support", headers=OPS).json()]
     assert c.post("/v1/me/complaints", headers=me, json={"note": "xyz", "lender_id": "nobody"}).status_code == 400
     deadlines.configure("30 days", "")
+
+
+
+# ================================================================ added with version 0.13: alerts, and files that stay with the lender
+import os
+
+from faydascore.connector_server import FileSource, create_connector_app, publish as publish_list
+
+
+def _overdue_elsewhere(fin=FIN):
+    opened = date.today() - timedelta(days=120)
+    inst = (Instalment(opened + timedelta(days=30), 1000.0, opened + timedelta(days=30)),
+            Instalment(opened + timedelta(days=60), 1000.0, None))              # about 60 days overdue now
+    return InMemoryLender("lender-c", "Lender C", {fin: [Loan("C9", "lender-c", 2000.0, opened, inst)]})
+
+
+def test_alert_consents_are_off_until_switched_on():
+    c = TestClient(create_app(demo=True, secret="s"))
+    r = c.post("/v1/consents", headers=A, json={"fin": FIN, "purpose": "Alerts on my loan", "days": 365, "kind": "alerts"})
+    assert r.status_code == 403 and r.json()["detail"]["code"] == "alerts_off"
+    assert c.post("/v1/consents", headers=A, json={"fin": FIN, "purpose": "Loan", "days": 60}).status_code == 400   # applications: 30 days
+
+
+def test_an_existing_lender_gets_yes_no_alerts_under_a_separate_consent_and_the_person_sees_them():
+    c = TestClient(create_app(demo=True, secret="s", alert_consents=True, lenders=[_overdue_elsewhere()]))
+    stranger = c.post("/v1/consents", headers=B, json={"fin": FIN, "purpose": "Alerts", "days": 365, "kind": "alerts"})
+    assert stranger.status_code == 403 and stranger.json()["detail"]["code"] == "not_a_customer"   # Bank B does not lend to them
+    r = c.post("/v1/consents", headers=A, json={"fin": FIN, "purpose": "Alerts on my loan", "days": 365, "kind": "alerts"}).json()
+    screen = c.post("/ussd", json={**MENU, "text": "", "language": "am"}).json()["reply"][4:]
+    assert "12" in screen and len(screen) <= 80                                  # fits a basic phone, in Amharic
+    assert c.post("/ussd", json={**MENU, "text": "1*" + r["demo_code"]}).json()["reply"].startswith("END Agreed")
+    check = c.post("/v1/checks", headers=A, json={"fin": FIN, "consent_id": r["consent_id"]})
+    assert check.status_code == 403 and check.json()["detail"]["code"] == "wrong_consent"   # alerts never give a score
+    out = c.post("/v1/lender/alerts/check", headers=A, json={"fin": FIN, "consent_id": r["consent_id"]}).json()
+    assert [a["code"] for a in out["alerts_now"]] == ["LATE_ELSEWHERE_30"] and out["new_since_last_check"]
+    assert "score" not in out and "loans" not in out
+    again = c.post("/v1/lender/alerts/check", headers=A, json={"fin": FIN, "consent_id": r["consent_id"]})
+    assert again.status_code == 429                                              # once a day at most
+    me = signed_in(c, FIN)
+    assert any(h["event"] == "alert_checked" for h in c.get("/v1/me/record", headers=me).json()["who_has_looked"])
+    listed = [x for x in c.get("/v1/me/consents", headers=me).json() if x["kind"] == "alerts"]
+    assert listed and listed[0]["months"] == 12 and listed[0]["can_withdraw"]
+    app_consent, _ = consented_check(c, FIN)
+    wrong = c.post("/v1/lender/alerts/check", headers=B, json={"fin": FIN, "consent_id": app_consent})
+    assert wrong.status_code == 403 and wrong.json()["detail"]["code"] == "wrong_consent"
+
+
+DAILY = ("fin,loan_id,principal,opened,due,amount,paid\n"
+         "100000000001,M1,3000,2026-03-01,2026-04-01,1500,2026-04-01\n"
+         "100000000001,M1,3000,2026-03-01,2026-05-01,1500,2026-05-02\n"
+         "100000000002,M2,1000,2026-06-01,2026-07-01,1000,2026-07-01\n")
+
+
+def test_the_lender_connector_answers_one_person_at_a_time_from_a_file_that_stays_with_the_lender(tmp_path):
+    path = tmp_path / "daily.csv"
+    path.write_text(DAILY)
+    source = FileSource(path, "mfi-c")
+    key = "k" * 32
+    c = TestClient(create_connector_app(source, key))
+    auth = {"Authorization": f"Bearer {key}"}
+    assert c.post("/records", json={"fin": FIN}).status_code == 401
+    got = [Loan.from_dict({**d, "lender_id": "mfi-c"}) for d in c.post("/records", headers=auth, json={"fin": FIN}).json()["loans"]]
+    assert got == CsvLender("mfi-c", "mfi-c", path).fetch(FIN)                  # the same answer a live lender gives
+    assert c.post("/records", headers=auth, json={"fin": "100000000009"}).json() == {"loans": []}
+    assert c.post("/records", headers=auth, json={"fin": "12"}).status_code == 422
+    path.write_text(DAILY + "100000000009,N1,500,2026-08-01,2026-09-01,500,2026-09-01\n")
+    os.utime(path, (time.time() + 5, time.time() + 5))
+    assert len(c.post("/records", headers=auth, json={"fin": "100000000009"}).json()["loans"]) == 1   # tonight's file
+    path.write_text("not,a,daily,file\n")
+    os.utime(path, (time.time() + 10, time.time() + 10))
+    assert len(c.post("/records", headers=auth, json={"fin": FIN}).json()["loans"]) == 1             # a broken file keeps the last good one
+    with pytest.raises(ValueError):
+        create_connector_app(source, "short")
+
+
+def test_the_connector_sends_the_customer_list_and_takes_off_people_who_left(tmp_path):
+    path = tmp_path / "daily.csv"
+    path.write_text(DAILY)
+    sent = []
+    transport = httpx.MockTransport(lambda req: (sent.append(json.loads(req.content)), httpx.Response(200, json={}))[1])
+    source = FileSource(path, "mfi-c")
+    published = publish_list(source, "https://faydascore.example.et", "manager-key", set(), transport=transport)
+    assert sent[-1] == {"fins": ["100000000001", "100000000002"], "remove": []}
+    path.write_text(DAILY.split("100000000002")[0])
+    os.utime(path, (time.time() + 5, time.time() + 5))
+    source.refresh()
+    publish_list(source, "https://faydascore.example.et", "manager-key", published, transport=transport)
+    assert sent[-1] == {"fins": [], "remove": ["100000000002"]}
+
+
+def test_real_use_refuses_a_daily_file_held_by_the_service(tmp_path):
+    csv_path = tmp_path / "bank.csv"
+    csv_path.write_text(DAILY)
+    cfg = tmp_path / "lenders.json"
+    cfg.write_text(json.dumps([{"id": "bank-y", "name": "Bank Y", "kind": "file", "path": str(csv_path)}]))
+    env = {"FAYDASCORE_SECRET": "s" * 32, "FAYDASCORE_DB": str(tmp_path / "x.db"), "FAYDASCORE_DEMO": "0",
+           "FAYDASCORE_LENDERS": str(cfg)}
+    with pytest.raises(RuntimeError) as e:
+        Settings.from_env(env)
+    assert "connector_server" in str(e.value)

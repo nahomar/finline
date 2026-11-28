@@ -162,7 +162,8 @@ async function show() {
     ? p.who_has_looked.map(h => `<li>${esc(h.shown)} · ${esc(h.lender_id)} · ${esc(
         h.event === "check" ? fmt(W.looked_for, { purpose: h.detail.purpose || "" })
         : h.event === "record_verified" ? W.verified_record
-        : h.event === "cashflow_viewed" ? W.cashflow_viewed : W.was_refused)}</li>`).join("")
+        : h.event === "cashflow_viewed" ? W.cashflow_viewed
+        : h.event === "alert_checked" ? W.alert_checked : W.was_refused)}</li>`).join("")
     : `<li>${esc(W.none)}</li>`;
   $("decisions").innerHTML = p.decisions.map(d => `<li>${esc(d.shown)} · ${esc(d.lender_id)} · ${esc(
       d.approved ? W.approved : d.lowered_by.length ? fmt(W.refused, { reasons: d.lowered_by.join("; ") }) : W.refused_clean)}${
@@ -171,7 +172,7 @@ async function show() {
   // A request waiting for the person: they agree here with the code Fayda sent, never on a lender's screen.
   $("consents").innerHTML = consents.length
     ? consents.map(c => c.status === "pending"
-      ? `<li>${esc(fmt(W.asks, { lender: c.lender, purpose: c.purpose }))}
+      ? `<li>${esc(c.kind === "alerts" ? fmt(W.asks_alerts, { lender: c.lender, months: c.months }) : fmt(W.asks, { lender: c.lender, purpose: c.purpose }))}
            <span class="row" style="margin-top:6px"><input id="code-${esc(c.consent_id)}" inputmode="numeric" maxlength="6" placeholder="${esc(W.code)}" aria-label="${esc(W.code)}" style="max-width:150px">
            <button data-agree="${esc(c.consent_id)}" ${small}>${esc(W.agree)}</button>
            <button class="plain" data-withdraw="${esc(c.consent_id)}" ${small}>${esc(W.refuse)}</button></span></li>`

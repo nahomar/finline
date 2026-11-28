@@ -121,6 +121,7 @@ class Settings:
     max_checks_30_days: int | None = None     # pilot limits from the sandbox test plan; off unless set
     max_people_per_lender: int | None = None
     thin_file: bool = True               # score short records with the one-payment model, marked as such
+    alert_consents: bool = False         # year-long alert consents; switch on only after a lawyer confirms them
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] = os.environ) -> "Settings":
@@ -156,13 +157,17 @@ class Settings:
             if db_path == ":memory:":
                 raise RuntimeError("Set FAYDASCORE_DB to a database file outside demo mode. "
                                    "The audit trail and consents must survive a restart.")
+        lenders = load_lenders(env["FAYDASCORE_LENDERS"], env) if env.get("FAYDASCORE_LENDERS") else []
+        if not demo and any(isinstance(l, CsvLender) for l in lenders):
+            from .api import FILE_STAYS_WITH_LENDER
+            raise RuntimeError(FILE_STAYS_WITH_LENDER)
         keep = env.get("FAYDASCORE_AUDIT_KEEP_DAYS")
         if keep and (not keep.isdigit() or int(keep) < MIN_AUDIT_KEEP_DAYS):
             raise RuntimeError(f"FAYDASCORE_AUDIT_KEEP_DAYS must be a whole number of days, at least {MIN_AUDIT_KEEP_DAYS}.")
         return cls(
             demo=demo, secret=secret, db_path=db_path,
             lender_keys=parse_keys(env.get("FAYDASCORE_LENDER_KEYS", "")),
-            lenders=load_lenders(env["FAYDASCORE_LENDERS"], env) if env.get("FAYDASCORE_LENDERS") else [],
+            lenders=lenders,
             model=env.get("FAYDASCORE_MODEL", "v1"),
             challenger=env.get("FAYDASCORE_CHALLENGER", "v2") or None,
             ussd_key=env.get("FAYDASCORE_USSD_KEY") or None,
@@ -179,6 +184,7 @@ class Settings:
             max_checks_30_days=_whole(env, "FAYDASCORE_MAX_CHECKS_30_DAYS"),
             max_people_per_lender=_whole(env, "FAYDASCORE_MAX_PEOPLE_PER_LENDER"),
             thin_file=env.get("FAYDASCORE_THIN_FILE", "1") != "0",
+            alert_consents=env.get("FAYDASCORE_ALERT_CONSENTS") == "1",
         )
 
 

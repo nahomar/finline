@@ -27,7 +27,13 @@ CREATE TABLE IF NOT EXISTS consents (
     txn_id TEXT NOT NULL,
     created_at TEXT NOT NULL,
     expires_at TEXT NOT NULL,
-    status TEXT NOT NULL CHECK (status IN ('pending', 'active', 'revoked'))
+    status TEXT NOT NULL CHECK (status IN ('pending', 'active', 'revoked')),
+    kind TEXT NOT NULL DEFAULT 'application'
+);
+CREATE TABLE IF NOT EXISTS alert_state (
+    consent_id TEXT PRIMARY KEY,
+    codes TEXT NOT NULL,
+    checked_at TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS audit (
     seq INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -89,6 +95,13 @@ DISPUTE_REASONS = ("not_mine", "paid_on_time", "wrong_amount", "wrong_dates", "s
                    "identity_theft", "other")
 
 MAX_CONSENT_DAYS = 30
+# Two kinds of consent:
+#   application  one lender, one purpose, at most 30 days and a few checks: deciding one loan
+#   alerts       a lender that already lends to the person may ask, at most once a day for up to a year,
+#                whether they have fallen behind elsewhere. Yes/no alerts only, no score and no loans.
+#                Asked for separately, withdrawable at any time, and switched off until a lawyer confirms it
+KINDS = ("application", "alerts")
+MAX_DAYS = {"application": MAX_CONSENT_DAYS, "alerts": 365}
 
 # A lock lifts only a day after the person asks. Someone who has stolen or swapped the person's SIM
 # could otherwise unlock and borrow in minutes. Locking again during the wait cancels the unlock.
@@ -110,6 +123,7 @@ class Consent:
     created_at: datetime
     expires_at: datetime
     status: str
+    kind: str = "application"
 
     def is_active(self, at: datetime | None = None) -> bool:
         return self.status == "active" and (at or now()) < self.expires_at
@@ -138,6 +152,7 @@ class ConsentStore:
         self.db.add_column("disputes", "reason", "TEXT NOT NULL DEFAULT 'other'")   # tables made before 0.9
         self.db.add_column("freezes", "unlock_at", "TEXT")                          # tables made before 0.10
         self.db.add_column("freezes", "unlock_txn", "TEXT")
+        self.db.add_column("consents", "kind", "TEXT NOT NULL DEFAULT 'application'")   # tables made before 0.13
         self.db.executescript(SCHEMA)
         self._checked: tuple[int, str] | None = None   # last entry the quick check has reached
 
@@ -226,22 +241,25 @@ class ConsentStore:
             f"SELECT id FROM consents WHERE {where} ORDER BY created_at DESC", args)) if c]
 
     # ---- consents ------------------------------------------------------------------
-    def start(self, fin_key: str, lender_id: str, purpose: str, txn_id: str, days: int) -> Consent:
+    def start(self, fin_key: str, lender_id: str, purpose: str, txn_id: str, days: int, kind: str = "application") -> Consent:
         if not purpose.strip():
             raise ValueError("A consent must state its purpose.")
-        if not 1 <= days <= MAX_CONSENT_DAYS:
-            raise ValueError(f"A consent lasts between 1 and {MAX_CONSENT_DAYS} days.")
+        if kind not in KINDS:
+            raise ValueError(f"A consent is one of: {', '.join(KINDS)}.")
+        if not 1 <= days <= MAX_DAYS[kind]:
+            raise ValueError(f"This consent lasts between 1 and {MAX_DAYS[kind]} days.")
         created = now()
         consent = Consent(secrets.token_hex(8), fin_key, lender_id, purpose.strip(), txn_id,
-                          created, created + timedelta(days=days), "pending")
+                          created, created + timedelta(days=days), "pending", kind)
         self.db.execute(
-            "INSERT INTO consents VALUES (?,?,?,?,?,?,?,?)",
+            "INSERT INTO consents (id, fin_key, lender_id, purpose, txn_id, created_at, expires_at, status, kind) "
+            "VALUES (?,?,?,?,?,?,?,?,?)",
             (consent.id, fin_key, lender_id, consent.purpose, txn_id,
-             created.isoformat(), consent.expires_at.isoformat(), "pending"),
+             created.isoformat(), consent.expires_at.isoformat(), "pending", kind),
         )
         self.db.commit()
         self.log("consent_requested", fin_key=fin_key, lender_id=lender_id, consent_id=consent.id,
-                 detail={"purpose": consent.purpose, "days": days})
+                 detail={"purpose": consent.purpose, "days": days, "kind": kind})
         return consent
 
     def get(self, consent_id: str) -> Consent | None:
@@ -249,7 +267,8 @@ class ConsentStore:
         if r is None:
             return None
         return Consent(r["id"], r["fin_key"], r["lender_id"], r["purpose"], r["txn_id"],
-                       datetime.fromisoformat(r["created_at"]), datetime.fromisoformat(r["expires_at"]), r["status"])
+                       datetime.fromisoformat(r["created_at"]), datetime.fromisoformat(r["expires_at"]), r["status"],
+                       r["kind"])
 
     def _set_status(self, consent_id: str, status: str) -> None:
         self.db.execute("UPDATE consents SET status = ? WHERE id = ?", (status, consent_id))

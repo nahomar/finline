@@ -14,7 +14,7 @@ import json
 import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
 from .connectors import LenderConnector
 from .consent import Consent, ConsentStore
@@ -68,6 +68,13 @@ class FaydaScoreService:
     MAX_CHECKS_PER_CONSENT = 3             # one application needs a check, perhaps a second after the person adds a loan; not a month of watching
     MAX_CHECKS_PER_LENDER_30_DAYS: int | None = None   # a pilot's limit (sandbox test plan); off unless set
     MAX_PEOPLE_PER_LENDER: int | None = None           # a pilot's limit on how many people take part; off unless set
+    ALERT_CONSENTS = False                 # year-long alert consents: off until a lawyer confirms them (FAYDASCORE_ALERT_CONSENTS)
+
+    ALERTS = {
+        "LATE_ELSEWHERE_30": "More than 30 days late on a loan with another lender.",
+        "NEW_LOANS_ELSEWHERE_3": "Three or more new loans with other lenders in the last 90 days.",
+        "ENDED_BADLY_ELSEWHERE": "A loan with another lender was written off or sent to collections.",
+    }
     MAX_VIEWS_PER_PERSON_PER_HOUR = 60     # a person's own view asks every lender, so it is limited too
     FETCH_SECONDS = 8.0                    # lenders are asked at the same time; slower ones count as not reached
 
@@ -190,9 +197,17 @@ class FaydaScoreService:
 
     # ---- consent -------------------------------------------------------------------
     def request_consent(self, fin: str, lender_id: str, purpose: str, days: int = 7, *,
-                        device_id: str | None = None, phone: str | None = None) -> Consent:
+                        device_id: str | None = None, phone: str | None = None, kind: str = "application") -> Consent:
         self._require_member(lender_id)
         key = self._key(fin)
+        if kind == "alerts":
+            if not self.ALERT_CONSENTS:
+                raise FaydaScoreError("alerts_off", "Alert consents are switched off until a lawyer has confirmed them.")
+            keys = self.keyring.all_keys(fin)
+            holds = self.store.db.execute(f"SELECT 1 FROM directory WHERE lender_id = ? AND fin_key IN ({', '.join('?' * len(keys))})",
+                                          (lender_id, *keys)).fetchone()
+            if holds is None:
+                raise FaydaScoreError("not_a_customer", "Only a lender that already lends to this person can ask for alerts.")
         if self.store.is_frozen(key):
             self.store.log("consent_blocked_locked", fin_key=key, lender_id=lender_id)
             raise FaydaScoreError("locked", "This person has locked their record. They must unlock it first.")
@@ -208,7 +223,7 @@ class FaydaScoreService:
         self.network.observe(key, device_id=device_id, phone=phone)
         txn_id = self._ask_fayda(self.identity.request_otp, fin)
         try:
-            return self.store.start(key, lender_id, purpose, txn_id, days)
+            return self.store.start(key, lender_id, purpose, txn_id, days, kind)
         except ValueError as exc:
             raise FaydaScoreError("bad_consent", str(exc)) from exc
 
@@ -283,7 +298,8 @@ class FaydaScoreService:
             self.store.log("check_started", lender_id=lender_id, consent_id=consent.id)
         return self._run_check(fin, key, consent, lender_id, as_of, sim_changed_days, amount_requested, staff)
 
-    def _usable_consent(self, fin: str, lender_id: str, consent_id: str, staff: str | None = None) -> tuple[str, Consent]:
+    def _usable_consent(self, fin: str, lender_id: str, consent_id: str, staff: str | None = None,
+                        kind: str = "application") -> tuple[str, Consent]:
         """The person's active consent for this lender, or a refusal that is written to the audit trail."""
         self._require_member(lender_id)
         key = self._key(fin)
@@ -296,7 +312,48 @@ class FaydaScoreService:
             self.store.log("check_refused", fin_key=key, lender_id=lender_id, consent_id=consent.id,
                            detail={"why": f"consent is {consent.status} or expired"})
             raise FaydaScoreError("consent_inactive", "The consent is not active. Ask the person again.")
+        if consent.kind != kind:
+            self.store.log("check_refused", fin_key=key, lender_id=lender_id, consent_id=consent.id,
+                           detail={"why": f"a {consent.kind} consent cannot be used for this"})
+            raise FaydaScoreError("wrong_consent", "An alert consent gives yes/no alerts only, never a check."
+                                  if consent.kind == "alerts" else
+                                  "This consent is for one application. Alerts need a separate alert consent.")
         return key, consent
+
+    def alert_check(self, fin: str, lender_id: str, consent_id: str, as_of: date | None = None) -> dict:
+        """Under an alert consent: has the person fallen behind with another lender? Yes/no alerts only,
+        never the score or any loan. At most once a day per consent. The lender sends the Fayda number it
+        already holds, so FaydaScore never has to keep it."""
+        key, consent = self._usable_consent(fin, lender_id, consent_id, kind="alerts")
+        with self.store.db.transaction():
+            recent = self.store.db.execute("SELECT checked_at FROM alert_state WHERE consent_id = ?", (consent.id,)).fetchone()
+            if recent and datetime.fromisoformat(recent["checked_at"]) > datetime.now(timezone.utc) - timedelta(hours=23):
+                raise FaydaScoreError("too_many", "Alerts can be checked once a day.")
+        loans, *_ = self._collect(fin, skip=lender_id)
+        day = as_of or date.today()
+        disputed = {(r["lender_id"], r["loan_id"]) for r in self.store.db.execute(
+            "SELECT lender_id, loan_id FROM disputes WHERE fin_key = ? AND status = 'open'", (key,))}
+        counted, _ = policy.apply(loans, day, self.forbearance, disputed)
+        own = [l for l in counted if l.own and l.opened <= day]
+        now_codes = []
+        if any(l.is_open(day) and l.currently_overdue_days(day) > 30 for l in own):
+            now_codes.append("LATE_ELSEWHERE_30")
+        if sum(1 for l in own if (day - l.opened).days <= 90) >= 3:
+            now_codes.append("NEW_LOANS_ELSEWHERE_3")
+        if any(l.status in ("written_off", "in_collection") for l in own):
+            now_codes.append("ENDED_BADLY_ELSEWHERE")
+        before = set(json.loads(recent["codes"])) if recent else set()
+        new = [c for c in now_codes if c not in before]
+        checked = datetime.now(timezone.utc).isoformat()
+        with self.store.db.transaction():
+            self.store.db.execute("INSERT INTO alert_state VALUES (?,?,?) ON CONFLICT (consent_id) DO UPDATE SET "
+                                  "codes = excluded.codes, checked_at = excluded.checked_at",
+                                  (consent.id, json.dumps(now_codes), checked))
+            self.store.log("alert_checked", fin_key=key, lender_id=lender_id, consent_id=consent.id,
+                           detail={"alerts": now_codes, "new": new})
+        describe = lambda codes: [{"code": c, "text": self.ALERTS[c]} for c in codes]
+        return {"consent_id": consent.id, "alerts_now": describe(now_codes), "new_since_last_check": describe(new),
+                "checked_at": checked, "note": "Yes/no alerts only. The person sees every alert check."}
 
     def _run_check(self, fin, key, consent, lender_id, as_of, sim_changed_days, amount_requested, staff) -> CheckResult:
         loans, asked, failed, oldest, not_asked = self._collect(fin, skip=lender_id)
@@ -527,7 +584,8 @@ class FaydaScoreService:
         out = []
         for c in self.store.consents_for(self._keys(fin)):
             state = "expired" if c.status != "revoked" and c.expires_at <= datetime.now(timezone.utc) else c.status
-            out.append({"consent_id": c.id, "lender_id": c.lender_id,
+            out.append({"consent_id": c.id, "lender_id": c.lender_id, "kind": c.kind,
+                        "months": max(1, round((c.expires_at - c.created_at).days / 30)),
                         "lender": getattr(self.lenders.get(c.lender_id), "name", c.lender_id),
                         "purpose": c.purpose, "status": state, "expires_at": c.expires_at.isoformat(),
                         "can_withdraw": state in ("pending", "active")})

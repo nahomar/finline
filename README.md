@@ -46,7 +46,7 @@ With no `FAYDASCORE_SECRET` set it starts in demo mode. Open http://127.0.0.1:80
 made-up applicants. Interactive API pages are at http://127.0.0.1:8000/docs.
 
 ```bash
-python -m pytest -q          # 169 automated tests
+python -m pytest -q          # 174 automated tests
 python -m faydascore.backtest  # scoring check on made-up borrowers
 python -m faydascore.train --help   # fit a scorecard on a lender's real past loans
 python -m faydascore.bench     # speed: people scored per second
@@ -88,7 +88,8 @@ people who defaulted 2.9 times as often as average.
 | Consent rules, audit trail, score, connectors, pilot measures, HTTP interface | Working and tested |
 | Fayda check | **Stand-in** (`MockFayda`) by default. The real connection is written (`faydascore/fayda.py`, `FAYDASCORE_IDENTITY=fayda`) to Fayda's published partner steps: client sign-in, a code sent to the person's phone, then the signed and encrypted check. **It is untested against the real service**, only against a fake Fayda in the tests. Six details to confirm in Fayda's test area are listed in the file |
 | Fingerprint key | Held by the service by default. It can be held in HashiCorp Vault or OpenBao instead (`FAYDASCORE_VAULT_*`), so a stolen copy of the service and database reveals no Fayda numbers. Do this before real people's data |
-| Lender data | **Made up.** Real lenders connect through `CsvLender` (daily file) or `HttpLender` (live) |
+| Lender data | **Made up.** Real lenders connect live (`HttpLender`). A lender that can only make a daily file runs the FaydaScore connector (`python -m faydascore.connector_server`) in its own building, so the file never leaves it |
+| Alerts for existing lenders | Built, **switched off** (`FAYDASCORE_ALERT_CONSENTS=1` turns it on) until a lawyer confirms the consent. A lender that already lends to a person can ask, at most once a day, whether they have fallen behind elsewhere |
 | Text messages to phones | Not sent. In demo mode the code is shown on screen |
 | Score models | Points table (shown) and a scorecard fitted on real Nigerian loans (challenger). Neither is checked on Ethiopian loans yet. Each band says how people in it repaid when tested, and where that was measured (`GET /v1/models/odds`) |
 | Apps for people | Built. `GET /v1/me/summary` gives a signed-in person a short summary (no Fayda number, lender names, loan numbers or amounts) for an app such as EthioShare to show, and an assistant such as Tibeb to explain. EthioShare's side is a local draft (`ethioshare-ai/docs/faydascore.md`) |
@@ -114,9 +115,15 @@ people who defaulted 2.9 times as often as average.
 - Only the person can approve a consent: on the phone menu, or on their own signed-in page. A lender's system
   cannot send the person's code, so "read me your code" fraud has no way in.
 - A consent names one lender and one purpose and lasts at most 30 days. The person can withdraw it.
+- An alert consent is separate and switched off until a lawyer confirms it. It is asked for on its own, says that
+  refusing does not affect the loan, lasts at most 12 months, and can be withdrawn at any time. Only a lender that
+  already lends to the person may ask for one. It answers at most once a day, with yes/no alerts only (more than
+  30 days late, three new loans, a loan written off elsewhere): never a score and never a loan. The person sees
+  every alert check. An alert consent can never be used for a check, nor an application consent for alerts.
 - A lender can ask only if it also answers.
 - The Fayda number is never stored, only a keyed fingerprint of it.
-- Loan details are fetched, scored and discarded. No copy of anyone's loan history is kept.
+- Loan details are fetched, scored and discarded. No copy of anyone's loan history is kept. In real use the
+  service will not hold a lender's daily file: a lender with only a file runs the connector in its own building.
 - Every event goes into an audit trail that shows if an entry was changed or removed. Entries older than
   a set age (never less than 30 days) can be removed on purpose; the removal is itself logged and the rest of the trail still checks.
 - A person can see their own score, see who has looked, and dispute an entry.
@@ -135,7 +142,7 @@ people who defaulted 2.9 times as often as average.
 - A refused person can ask for a person at the lender to review the decision. It becomes a case the lender must answer in 30 days
   (10 working days during a sandbox test: `FAYDASCORE_ANSWER_RULE`).
 - A person can complain about FaydaScore or a lender from their own page, and gets a case number and an answer-by date.
-- One consent allows at most three checks. Watching a person needs a new consent each time.
+- One application consent allows at most three checks.
 - When a record is too short for the main score, a model that scores from one payment answers, and the answer says so.
 - Requests to one person, and sign-in codes for one person, are limited per hour. Lender keys are held only as hashes.
 - A lender sees and changes only its own cases and pilot records.
@@ -160,6 +167,7 @@ faydascore/identity.py    the Fayda stand-in, and fingerprint keys (held here or
 faydascore/fayda.py       the real Fayda connection, to Fayda's published steps (untested against the real service)
 faydascore/consent.py     consents, audit trail, disputes
 faydascore/connectors.py  how lenders answer: in memory, daily file, or live
+faydascore/connector_server.py  the program a lender runs in its own building to answer from its daily file
 faydascore/score.py       both score models and the reasons
 faydascore/train.py       fit a scorecard on real past loans
 faydascore/adapters/      turn a lender's export into the common format
@@ -205,6 +213,16 @@ Dockerfile              run it as a container
 ```
 
 ## A lender's daily file
+
+The file stays in the lender's building. The lender runs the connector there, which answers FaydaScore one
+person at a time over HTTPS and sends the customer list:
+
+```
+FAYDASCORE_CONNECTOR_KEY=... python -m faydascore.connector_server --file loans.csv --lender-id mfi-c \
+    --ssl-keyfile key.pem --ssl-certfile cert.pem --publish https://<faydascore address>
+```
+
+FaydaScore then connects to it as a live lender. The file's columns:
 
 One row per instalment. Dates are YYYY-MM-DD; `paid` is empty if not yet paid.
 Optional columns: `balance` (still owed today), `limit` (credit limit), and `status`:
@@ -256,6 +274,7 @@ Every setting is listed in `faydascore/config.py`. The main ones:
 | `FAYDASCORE_HOLIDAYS` | This year's moving public holidays (Eids, Mawlid, Good Friday, Easter Monday), as 2027-03-30,... |
 | `FAYDASCORE_MAX_CHECKS_30_DAYS`, `FAYDASCORE_MAX_PEOPLE_PER_LENDER` | A pilot's limits. Off unless set |
 | `FAYDASCORE_THIN_FILE` | `0` turns off the one-payment model for short records. On by default |
+| `FAYDASCORE_ALERT_CONSENTS` | `1` allows alert consents. Off until a lawyer confirms the consent wording and the 12-month period |
 | `FAYDASCORE_PUBLIC_URL` | Where this service is reached (https). Named as the issuer in every signed record |
 | `FAYDASCORE_ISSUER_KEY` | An Ed25519 private key (PEM file) that signs records. Without it a key is derived from the secret |
 | `FAYDASCORE_ESIGNET_URL`, `_CLIENT_ID`, `_PRIVATE_KEY`, `_REDIRECT_URI`, `_ID_CLAIM` | Sign in with Fayda. Details in `faydascore/esignet.py` |

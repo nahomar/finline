@@ -9,7 +9,17 @@ at one lender is shown to the next lender as a score with reasons. Records stay 
 The application answers challenge 03. The same code also carries the measures for challenge 02
 (institutions connect in days) and challenge 01 (failed checks resolved), which is the selling point.
 
-## State today (version 0.12)
+## State today (version 0.13)
+
+Added in 0.13 (28 November 2026), on the owner's decisions (174 tests, SQLite and PostgreSQL):
+- Alert consents for lenders that already lend to a person: separate, up to 12 months, yes/no alerts at most once a
+  day, visible to the person, never usable for a check. Switched off (`FAYDASCORE_ALERT_CONSENTS`) until a lawyer
+  confirms the wording. No Ethiopian rule found that fixes a consent's length; the 30 days were a design choice.
+- The FaydaScore connector (`connector_server.py`): a lender with only a daily file runs it in its own building. In
+  real use the service now refuses to hold a lender's file, so "no copy of anyone's loan history" is fully true.
+- `docs/kama-application/`: draft KAMA answers. The exact prompts are only inside the signed-in form.
+
+## State today (version 0.12, kept for history)
 
 Added in 0.12 (28 November 2026), so a pilot can start inside the National Bank's sandbox rules (169 tests,
 SQLite and PostgreSQL):
