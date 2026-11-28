@@ -9,7 +9,18 @@ at one lender is shown to the next lender as a score with reasons. Records stay 
 The application answers challenge 03. The same code also carries the measures for challenge 02
 (institutions connect in days) and challenge 01 (failed checks resolved), which is the selling point.
 
-## State today (version 0.11)
+## State today (version 0.12)
+
+Added in 0.12 (28 November 2026), so a pilot can start inside the National Bank's sandbox rules (169 tests,
+SQLite and PostgreSQL):
+- A score for short records: when the points table needs more history, the fitted scorecard (one payment is
+  enough) answers, marked `thin_file`. This serves the challenge's first pilot measure.
+- One consent allows at most three checks.
+- Answer-by dates for disputes, human reviews and complaints: 30 days, or 10 working days that skip weekends
+  and Ethiopian public holidays (`deadlines.py`, `FAYDASCORE_ANSWER_RULE`).
+- Complaints from the person's own page, about FaydaScore or about a lender, each with a case number.
+- Pilot limits: checks per lender per 30 days, and people per lender.
+
 
 Added in 0.11 (28 November 2026), what banks, microfinance institutions, digital lenders and wallets need
 (each has tests; 164 in all, passing on SQLite and on PostgreSQL):
@@ -27,10 +38,8 @@ Added in 0.11 (28 November 2026), what banks, microfinance institutions, digital
 - Phone-menu screens checked to fit a basic phone in each language; refusal notices say how many text messages they take.
 - `docs/sandbox/`: a draft application to the National Bank's sandbox. No call for applications is open yet.
 
-Gaps the sandbox draft found (see docs/sandbox/04-test-plan.md): the directive wants complaints resolved within
-10 working days (Art. 16.2), but disputes and human reviews have 30 days here; no monthly cap on checks and no
-cap on how many people take part; no general complaint type in the case tracker; and written consent to take
-part in a test may need a signed form.
+Gaps the sandbox draft found, now closed in 0.12: the 10-working-day complaint clock, the caps on checks and
+people, and a general complaint type. Still open: written consent to take part in a test may need a signed form.
 
 
 Fixed in 0.10 (28 November 2026), after a review of the product's weak points (each has a test):

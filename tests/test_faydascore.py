@@ -902,6 +902,7 @@ def test_disputed_entry_is_left_out_until_answered(svc):
 
 def test_directory_means_only_lenders_holding_a_record_are_asked(svc):
     s, identity = svc
+    s.MAX_CHECKS_PER_CONSENT = 10        # this test re-checks under one consent; the limit is tested on its own
     calls = []
 
     class Counting(InMemoryLender):
@@ -2537,3 +2538,75 @@ def test_every_phone_menu_screen_fits_a_basic_phone_in_each_language():
             shown = screen[4:]                                                              # after CON / END
             assert len(shown) <= screen_limit(shown), (lang, len(shown), shown)
         assert "..." in screens[1]                                                          # the long purpose was cut to fit
+
+
+# ================================================================ added with version 0.12: pilot-ready limits and complaints
+from faydascore import deadlines
+from faydascore.score import PointsTable, load_model
+
+
+def test_a_short_record_is_scored_by_the_one_payment_model_and_marked():
+    identity = MockFayda()
+    s = FaydaScoreService(ConsentStore(), identity, "secret", challenger=load_model("v2"))
+    one = Loan("T1", "lender-a", 1500.0, TODAY - timedelta(days=60),
+               (Instalment(TODAY - timedelta(days=30), 1500.0, TODAY - timedelta(days=31)),))   # one telebirr-style loan
+    s.register_lender(InMemoryLender("lender-a", "A", {FIN: [one]}))
+    s.register_lender(InMemoryLender("lender-b", "B"))
+    assert not PointsTable().score([one], TODAY).usable                     # too short for the main score
+    out = s.check(FIN, "lender-b", give_consent(s, identity).id, as_of=TODAY)
+    assert out.thin_file and out.result.usable and out.result.model == s.thin_file_model.name
+    s.thin_file_model = None
+    assert not s.check(FIN, "lender-b", give_consent(s, identity).id, as_of=TODAY).result.usable
+
+
+def test_one_consent_allows_a_few_checks_not_a_month_of_watching(svc):
+    s, identity = svc
+    c = give_consent(s, identity)
+    for _ in range(s.MAX_CHECKS_PER_CONSENT):
+        s.check(FIN, "lender-b", c.id, as_of=TODAY)
+    with pytest.raises(FaydaScoreError) as e:
+        s.check(FIN, "lender-b", c.id, as_of=TODAY)
+    assert e.value.code == "consent_used_up"
+    assert s.check(FIN, "lender-b", give_consent(s, identity).id, as_of=TODAY).result.usable   # a new consent works
+
+
+def test_a_pilot_can_cap_its_people_and_its_checks(svc):
+    s, identity = svc
+    s.MAX_PEOPLE_PER_LENDER, s.MAX_CHECKS_PER_LENDER_30_DAYS = 1, 2
+    give_consent(s, identity)
+    with pytest.raises(FaydaScoreError) as e:
+        s.request_consent("100000000002", "lender-b", "Loan application", 7)
+    assert e.value.code == "pilot_full"
+    for _ in range(2):                                                       # the same person can come back
+        s.check(FIN, "lender-b", give_consent(s, identity).id, as_of=TODAY)
+    with pytest.raises(FaydaScoreError) as e:
+        s.check(FIN, "lender-b", give_consent(s, identity).id, as_of=TODAY)
+    assert e.value.code == "too_many"
+
+
+def test_working_day_deadlines_skip_weekends_and_ethiopian_holidays():
+    opened = datetime(2027, 1, 4, 6, 0, tzinfo=timezone.utc)                # a Monday morning in Addis Ababa
+    assert deadlines.answer_by(opened, "30 days") == date(2027, 2, 3)
+    assert deadlines.answer_by(opened, "10 working days") == date(2027, 1, 20)   # Genna (7th) and Timket (19th) skipped
+    deadlines.configure("10 working days", "2027-01-20")                    # a moving holiday, announced for the year
+    try:
+        assert deadlines.answer_by(opened) == date(2027, 1, 21)
+        assert date(2027, 9, 12) in deadlines.fixed_holidays(2027)          # Enkutatash moves before a leap year
+    finally:
+        deadlines.configure("30 days", "")
+    with pytest.raises(ValueError):
+        deadlines.configure("a fortnight")
+
+
+def test_a_person_complains_and_gets_a_case_number_and_an_answer_date():
+    c = TestClient(create_app(demo=True, secret="s", answer_rule="10 working days"))
+    me = signed_in(c, FIN)
+    about_lender = c.post("/v1/me/complaints", headers=me, json={"note": "The officer was rude", "lender_id": "lender-b"}).json()
+    assert "10 working days" in about_lender["next_step"] and about_lender["answer_by"]
+    queue = c.get("/v1/cases/queue/lender", headers=B).json()
+    assert [q["id"] for q in queue] == [about_lender["case_id"]] and queue[0]["overdue"] is False
+    assert c.get("/v1/cases/queue/lender", headers=A).json() == []           # another lender cannot see it
+    about_us = c.post("/v1/me/complaints", headers=me, json={"note": "The menu was confusing"}).json()
+    assert about_us["case_id"] in [q["id"] for q in c.get("/v1/cases/queue/faydascore_support", headers=OPS).json()]
+    assert c.post("/v1/me/complaints", headers=me, json={"note": "xyz", "lender_id": "nobody"}).status_code == 400
+    deadlines.configure("30 days", "")

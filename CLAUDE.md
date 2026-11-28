@@ -21,7 +21,7 @@ Read `docs/HANDOFF.md` first. It lists what is built, what is left, and the orde
 
     faydascore/  the service (see README for a file-by-file list)
     web/          four demo screens: / , /lender , /me , /connect
-    tests/        one file, 164 tests (conftest.py can run them all on PostgreSQL)
+    tests/        one file, 169 tests (conftest.py can run them all on PostgreSQL)
     docs/         MODEL_CARD, ROADMAP, ETHIOPIA, AT_SCALE, ABROAD, HANDOFF, large_study.json, sandbox/ (NBE application drafts)
 
 ## Run

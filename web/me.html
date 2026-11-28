@@ -114,6 +114,11 @@
       <button id="walletCopy" class="plain" data-label="wallet_copy">Get a signed copy to share</button></div>
     <div id="walletOut"></div>
     <ul class="hist" id="records"></ul>
+    <h2 style="margin-top:16px" data-label="complain_title">Make a complaint</h2>
+    <div class="row" style="align-items:end"><div style="flex:1;min-width:180px"><label for="complainAbout" data-label="complain_about">About</label><select id="complainAbout"></select></div></div>
+    <textarea id="complainText" rows="3" maxlength="1000" style="width:100%;margin-top:8px" aria-label="Complaint"></textarea>
+    <button id="complainSend" class="plain" data-label="complain_send">Send the complaint</button>
+    <div id="complainOut"></div>
   </section>
 </main>
 <script>
@@ -179,6 +184,8 @@ async function show() {
   $("lock").textContent = unlocksAt ? W.keep_locked : locked ? W.unlock : W.lock;
   $("alert").textContent = alertOn ? W.alert_off : W.alert;
   await showRecords();
+  $("complainAbout").innerHTML = `<option value="">${esc(W.complain_service)}</option>` +
+    [...new Map(consents.map(c => [c.lender_id, c.lender])).entries()].map(([id, n]) => `<option value="${esc(id)}">${esc(n)}</option>`).join("");
   $("msg").innerHTML = (unlocksAt ? `<div class="msg ok">${esc(fmt(W.unlock_wait, { when: p.unlocks_at_shown }))}</div>`
                        : locked ? `<div class="msg ok">${esc(W.locked)}</div>` : "") +
     (alertOn ? `<div class="msg ok">${esc(fmt(W.alert_on, { until: p.fraud_alert_until_shown }))}</div>` : "");
@@ -254,6 +261,15 @@ document.addEventListener("click", async (ev) => {
   await call("POST", `/v1/me/credentials/${encodeURIComponent(b.dataset.stop)}/stop`, {}, { ...J, Authorization: "Bearer " + token });
   showRecords();
 });
+
+$("complainSend").onclick = async () => {
+  try {
+    const r = await call("POST", "/v1/me/complaints", { note: $("complainText").value.trim(), lender_id: $("complainAbout").value || null,
+                                                       language: $("lang").value }, { ...J, Authorization: "Bearer " + token });
+    $("complainOut").innerHTML = `<div class="msg ok">${esc(fmt(W.complain_sent, { case: r.case_id, next: r.next_step, by: r.answer_by }))}</div>`;
+    $("complainText").value = "";
+  } catch (e) { $("complainOut").innerHTML = `<div class="msg err">${esc(e.message)}</div>`; }
+};
 
 // ---- Sign in with Fayda (eSignet): Fayda sends the person back with a one-use ticket after # -----
 $("fayda").onclick = () => { location.href = "/v1/me/fayda/start?language=" + $("lang").value; };

@@ -46,7 +46,7 @@ With no `FAYDASCORE_SECRET` set it starts in demo mode. Open http://127.0.0.1:80
 made-up applicants. Interactive API pages are at http://127.0.0.1:8000/docs.
 
 ```bash
-python -m pytest -q          # 164 automated tests
+python -m pytest -q          # 169 automated tests
 python -m faydascore.backtest  # scoring check on made-up borrowers
 python -m faydascore.train --help   # fit a scorecard on a lender's real past loans
 python -m faydascore.bench     # speed: people scored per second
@@ -132,7 +132,11 @@ people who defaulted 2.9 times as often as average.
   effect 24 hours later; locking again cancels it. For 7 days after a lock lifts, every check warns the lender.
 - A person can set a fraud alert instead: lenders can still ask, but every check tells them to confirm it is really the person.
 - A person can see every lender allowed to see their record, and withdraw each consent.
-- A refused person can ask for a person at the lender to review the decision. It becomes a case the lender must answer in 30 days.
+- A refused person can ask for a person at the lender to review the decision. It becomes a case the lender must answer in 30 days
+  (10 working days during a sandbox test: `FAYDASCORE_ANSWER_RULE`).
+- A person can complain about FaydaScore or a lender from their own page, and gets a case number and an answer-by date.
+- One consent allows at most three checks. Watching a person needs a new consent each time.
+- When a record is too short for the main score, a model that scores from one payment answers, and the answer says so.
 - Requests to one person, and sign-in codes for one person, are limited per hour. Lender keys are held only as hashes.
 - A lender sees and changes only its own cases and pilot records.
 - A lender answers only for itself: every loan it sends is labelled with its own id.
@@ -184,6 +188,7 @@ faydascore/esignet.py     Sign in with Fayda, through Fayda's eSignet
 faydascore/cashflow.py    the cash-flow view from a wallet or bank statement
 faydascore/calibration.py default rates per score, fitted on a lender's own past loans
 faydascore/limits.py      the suggested loan limit
+faydascore/deadlines.py   answer-by dates: 30 days, or 10 working days around Ethiopian public holidays
 faydascore/sessions.py    sign-in sessions kept in the database, without the Fayda number
 faydascore/jobs.py        upkeep to run on a timer: retries, purges, full audit check
 web/index.html          demo: one check from start to finish
@@ -247,6 +252,10 @@ Every setting is listed in `faydascore/config.py`. The main ones:
 | `FAYDASCORE_VAULT_ADDR`, `_TOKEN`, `_KEY`, `_KEY_VERSION` | Make fingerprints with a key held in Vault's Transit engine. It becomes the newest key version, and old data moves to it lazily |
 | `FAYDASCORE_SECRET_V2`, `_V3`, ... | A newer key version. Old data is still found, and moves to the newest version when the person is next seen. Remove an old version only when `python -m faydascore.jobs` reports `"records": 0` under `rows_on_old_keys` |
 | `FAYDASCORE_DB` | A SQLite file path, or a `postgresql://` address. Real use will not start without it |
+| `FAYDASCORE_ANSWER_RULE` | `30 days` (default) or `10 working days` (a sandbox test), for disputes, reviews and complaints |
+| `FAYDASCORE_HOLIDAYS` | This year's moving public holidays (Eids, Mawlid, Good Friday, Easter Monday), as 2027-03-30,... |
+| `FAYDASCORE_MAX_CHECKS_30_DAYS`, `FAYDASCORE_MAX_PEOPLE_PER_LENDER` | A pilot's limits. Off unless set |
+| `FAYDASCORE_THIN_FILE` | `0` turns off the one-payment model for short records. On by default |
 | `FAYDASCORE_PUBLIC_URL` | Where this service is reached (https). Named as the issuer in every signed record |
 | `FAYDASCORE_ISSUER_KEY` | An Ed25519 private key (PEM file) that signs records. Without it a key is derived from the secret |
 | `FAYDASCORE_ESIGNET_URL`, `_CLIENT_ID`, `_PRIVATE_KEY`, `_REDIRECT_URI`, `_ID_CLAIM` | Sign in with Fayda. Details in `faydascore/esignet.py` |

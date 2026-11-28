@@ -25,7 +25,7 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from pydantic import AwareDatetime, BaseModel, Field
 
 from . import credentials as vc
-from . import jose, limits
+from . import deadlines, jose, limits
 from .calibration import Calibrations
 from .cases import CaseTracker
 from .config import ROLES, Settings
@@ -106,6 +106,12 @@ class VerifyRequest(BaseModel):
     fin: str | None = Field(default=None, max_length=12)   # the applicant's Fayda number, to confirm the record is theirs
     nonce: str | None = Field(default=None, max_length=200)
     audience: str | None = Field(default=None, max_length=200)
+
+
+class ComplaintRequest(BaseModel):
+    note: str = Field(min_length=3, max_length=1000)
+    lender_id: str | None = Field(default=None, max_length=100)   # empty: a complaint about FaydaScore itself
+    language: str = Field(default="am", max_length=5)
 
 
 class TicketRequest(BaseModel):
@@ -252,6 +258,9 @@ def _check_json(c: CheckResult, model) -> dict:
         "lenders_answered": c.lenders_answered,
         "lenders_not_reached": list(c.lenders_failed),
         "lenders_not_asked_no_list": list(c.not_asked),
+        "thin_file": c.thin_file,
+        "thin_file_note": ("The record is too short for the main score, so a model that scores from one payment answered. "
+                           "Treat it with more care.") if c.thin_file else None,
         "data_as_of": c.oldest_data_as_of.isoformat() if c.oldest_data_as_of else "live",
         "band_evidence": band_evidence(model, r.band),
         "advice_only": "This score advises. The lender's own staff and rules make the decision.",
@@ -268,7 +277,9 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
                ussd_key: str | None = None, identity: IdentityProvider | None = None,
                explore_share: float = 0.0, explore_lenders: tuple[str, ...] = (),
                challenger2=None, esignet: ESignet | None = None, issuer_pem: str | None = None,
-               public_url: str | None = None) -> FastAPI:
+               public_url: str | None = None, answer_rule: str | None = None, holidays: str | None = None,
+               max_checks_30_days: int | None = None, max_people_per_lender: int | None = None,
+               thin_file: bool = True) -> FastAPI:
     """lender_keys maps each caller's secret key to "lender-id" or "lender-id:role". Keys are held
     only as hashes. lenders are the connectors that answer requests (see config.load_lenders).
     ussd_key is the key the telecom operator's menu gateway must send."""
@@ -282,6 +293,10 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
     peek = getattr(identity, "peek_code", None)   # only the stand-in can show a code on screen
     service = FaydaScoreService(store, identity, keyring, model=load_model(model),
                               challenger=load_model(challenger) if challenger else None, challenger2=challenger2)
+    if not thin_file:
+        service.thin_file_model = None
+    service.MAX_CHECKS_PER_LENDER_30_DAYS, service.MAX_PEOPLE_PER_LENDER = max_checks_30_days, max_people_per_lender
+    deadlines.configure(answer_rule or "30 days", holidays or "")
     pilot = PilotLog(store.db, salt=keyring.secret, explore_share=explore_share, explore_lenders=explore_lenders)
     sessions = Sessions(store.db, keyring, SESSION_MINUTES)
     tickets = Sessions(store.db, keyring, 2, table="login_tickets")           # the hop back from Fayda's sign-in page
@@ -327,7 +342,7 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
         if not issuer_pem:
             log.warning("Signed records use a key derived from the secret. Set FAYDASCORE_ISSUER_KEY to an Ed25519 key.")
 
-    app = FastAPI(title="FaydaScore", version="0.11.0")
+    app = FastAPI(title="FaydaScore", version="0.12.0")
     app.state.service, app.state.pilot, app.state.identity, app.state.demo = service, pilot, identity, demo
     app.state.cases, app.state.onboarding, app.state.sessions = cases, onboarding, sessions
     app.state.records, app.state.calibrations, app.state.sign_ins = records, calibrations, sign_ins
@@ -348,7 +363,7 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
     def fail(exc: FaydaScoreError) -> HTTPException:
         status = {"no_consent": 403, "consent_inactive": 403, "not_a_member": 403, "locked": 403,
                   "not_allowed": 403, "bad_code": 401, "too_many": 429, "already_decided": 409,
-                  "identity_failed": 503, "not_locked": 409}.get(exc.code, 400)
+                  "identity_failed": 503, "not_locked": 409, "consent_used_up": 403, "pilot_full": 403}.get(exc.code, 400)
         return HTTPException(status, {"code": exc.code, "message": exc.message})
 
     def _who(x_lender_key: str) -> tuple[str, str]:
@@ -464,14 +479,14 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
     @app.post("/v1/checks")
     def run_check(body: CheckRequest, lender_id: str = Depends(lender), x_staff_id: str = Header(default="")) -> dict:
         try:
-            out = _check_json(service.check(body.fin, lender_id, body.consent_id,
-                                            sim_changed_days=body.sim_changed_days,
-                                            amount_requested=body.amount_requested, staff=x_staff_id or None),
-                              service.model)
+            c = service.check(body.fin, lender_id, body.consent_id, sim_changed_days=body.sim_changed_days,
+                              amount_requested=body.amount_requested, staff=x_staff_id or None)
         except FaydaScoreError as exc:
             raise fail(exc)
+        used_model = service.thin_file_model if c.thin_file else service.model
+        out = _check_json(c, used_model)
         months = body.term_months
-        out["default_rate"] = calibrations.default_rate(lender_id, service.model, out["score"], out["band"])
+        out["default_rate"] = calibrations.default_rate(lender_id, used_model, out["score"], out["band"])
         out["suggested_limit"] = limits.suggest(out["usable"], out["band"], out["largest_loan_repaid"],
                                                 affordable_instalment=body.affordable_monthly_instalment, months=months)
         out["learning_approval"] = None
@@ -900,6 +915,19 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
     def case_queue(route: str, who: tuple[str, str] = Depends(caller)) -> list[dict]:
         return cases.queue(route, opened_by=case_scope(who))
 
+    @app.post("/v1/me/complaints")
+    def me_complaint(body: ComplaintRequest, fin: str = Depends(person)) -> dict:
+        """A complaint, about FaydaScore or about a lender, tracked under one case number and answered in writing
+        by a set date (the sandbox directive's Art. 16)."""
+        if body.lender_id is not None and body.lender_id not in service.lenders:
+            raise HTTPException(400, {"code": "unknown_lender", "message": "That lender is not connected."})
+        language = body.language if body.language in ("am", "om", "ti", "so", "en") else "am"
+        key = service._key(fin)
+        kind = "lender_complaint" if body.lender_id else "complaint"
+        case = cases.open(key, kind, "app", language, body.note.strip(), opened_by=body.lender_id)
+        store.log("complaint_opened", fin_key=key, lender_id=body.lender_id, detail={"case_id": case["id"], "kind": kind})
+        return {"case_id": case["id"], "next_step": case["next_step"], "answer_by": case["answer_by"]}
+
     @app.get("/v1/me/cases")
     def my_cases(fin: str = Depends(person)) -> list[dict]:
         return cases.for_person(service._key(fin))
@@ -1205,7 +1233,9 @@ def app_from_env() -> FastAPI:
     return create_app(demo=s.demo, db_path=s.db_path, secret=s.secret, lender_keys=s.lender_keys,
                       model=s.model, challenger=s.challenger, lenders=s.lenders, ussd_key=s.ussd_key,
                       identity=s.identity, explore_share=s.explore_share, explore_lenders=s.explore_lenders,
-                      challenger2=s.challenger2, esignet=s.esignet, issuer_pem=s.issuer_pem, public_url=s.public_url)
+                      challenger2=s.challenger2, esignet=s.esignet, issuer_pem=s.issuer_pem, public_url=s.public_url,
+                      answer_rule=s.answer_rule, holidays=s.holidays, max_checks_30_days=s.max_checks_30_days,
+                      max_people_per_lender=s.max_people_per_lender, thin_file=s.thin_file)
 
 
 app = app_from_env()

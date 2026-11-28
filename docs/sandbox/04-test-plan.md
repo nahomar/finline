@@ -36,23 +36,23 @@ The first borrower is enrolled only when all of these hold. The Admission Letter
 | P7 | Independent security test, with serious findings fixed | [Technology partner name], [Security tester] | Not done |
 | P8 | A way for borrowers to approve on their own phone: the basic-phone menu through [Telecom operator or gateway], or the borrower's own signed-in page, or both | [Technology partner name] | Menu built; not connected to an operator. Fewer than one in four people has a smartphone (`docs/ETHIOPIA.md`) |
 | P9 | Information sheet, consent form and messages in [languages], checked by native speakers | [Founder name] | English drafted here. Amharic in the product is a draft. Other languages not written |
-| P10 | Product changes needed by this plan (list below) built and tested | [Technology partner name] | Not started |
+| P10 | Product changes needed by this plan (list below) built and tested | [Technology partner name] | Built in version 0.12; settings to be applied on the test server |
 | P11 | Branch staff trained on the test, consent and complaints | [Lead applicant name] | Not started |
 | P12 | Compensation arrangement in place (section 10.1.6) | Both | Not agreed |
 | P13 | Joint agreement signed (Art. 9.2) | Both | Not drafted |
 
-Product changes needed by this plan (P10). These are gaps between this plan and the code today:
+Product changes needed by this plan (P10). All four were built in version 0.12 (28 November 2026), each with a
+test. On the test server they are switched on with settings:
 
-1. **Complaint clock.** The code gives lenders 30 days to answer a dispute or a human review. The directive
-   requires every complaint to be resolved within 10 working days (Art. 16.2). Set the clock to 10 working
-   days for the test.
-2. **A general complaint kind.** The case tracker has kinds for consent problems, record disputes, wrong
-   flags, human review and Fayda check failures. Add a kind for any other complaint, such as staff conduct.
-3. **Monthly cap on checks.** The code limits checks per lender per hour (2,000) and consent requests per
-   person per hour (5). It has no monthly cap. Add one at 300, or have the project manager watch the count
-   daily and stop at the cap.
-4. **Enrolment cap.** The pilot tool assigns groups but does not stop at a number. Add a cap of 1,000, or
-   stop enrolment by hand.
+1. **Complaint clock.** `FAYDASCORE_ANSWER_RULE="10 working days"` sets every dispute, human review and
+   complaint to be answered within 10 working days (Art. 16.2). Working days skip weekends and Ethiopia's
+   public holidays; holidays that move each year are listed in `FAYDASCORE_HOLIDAYS`.
+2. **A general complaint kind.** A borrower can complain about FaydaScore or about a lender from their own
+   page. Each complaint gets a case number and an answer-by date, and goes to the right queue.
+3. **Cap on checks.** `FAYDASCORE_MAX_CHECKS_30_DAYS=300` stops checks once a lender reaches 300 in 30 days.
+   Separately, one consent allows at most three checks.
+4. **Enrolment cap.** `FAYDASCORE_MAX_PEOPLE_PER_LENDER=1000` stops new consent requests once 1,000 people
+   have taken part with the lender. People already taking part can continue.
 5. **Group loans and guarantors** (built in version 0.11, tested with stand-ins only). Needed only if [Lead applicant name]
    lends to groups. If they are not finished and back-tested before the start, the test covers individual
    loans only.

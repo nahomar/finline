@@ -45,6 +45,7 @@ class CheckResult:
     signals: tuple[Signal, ...] = ()
     left_out: dict | None = None
     not_asked: tuple[str, ...] = ()     # connected lenders never asked, because they have sent no customer list
+    thin_file: bool = False             # scored by the thin-file model: the record was too short for the main one
 
 
 FORBEARANCE_SCHEMA = """
@@ -64,6 +65,9 @@ class FaydaScoreService:
     MAX_REQUESTS_PER_PERSON_PER_HOUR = 5   # stops a lender or a fraudster flooding someone's phone
     MAX_SIGN_INS_PER_PERSON_PER_HOUR = 5   # the same, for codes a person asks for to see their own record
     MAX_CHECKS_PER_LENDER_PER_HOUR = 2000
+    MAX_CHECKS_PER_CONSENT = 3             # one application needs a check, perhaps a second after the person adds a loan; not a month of watching
+    MAX_CHECKS_PER_LENDER_30_DAYS: int | None = None   # a pilot's limit (sandbox test plan); off unless set
+    MAX_PEOPLE_PER_LENDER: int | None = None           # a pilot's limit on how many people take part; off unless set
     MAX_VIEWS_PER_PERSON_PER_HOUR = 60     # a person's own view asks every lender, so it is limited too
     FETCH_SECONDS = 8.0                    # lenders are asked at the same time; slower ones count as not reached
 
@@ -81,6 +85,11 @@ class FaydaScoreService:
         self.lenders: dict[str, LenderConnector] = {}
         self.model: ScoreModel = model or PointsTable()      # the model lenders see ("champion")
         self.challenger = challenger                          # scored silently and logged, never shown
+        # Thin files: the points table needs three instalments due, but most telebirr loans are repaid in one
+        # payment. Where the main model cannot score, a model that can score from one payment answers instead
+        # (the fitted scorecard), clearly marked. The FaydaVerse brief's first measure counts exactly these people.
+        self.thin_file_model = (challenger if challenger is not None and getattr(challenger, "min_due_instalments", 99)
+                                < getattr(self.model, "min_due_instalments", 0) else None)
         self.challenger2 = challenger2                        # a second silent one (the 28-fact model), off by default
         self.network = Network(store.db, self.keyring)
         store.db.executescript(FORBEARANCE_SCHEMA)
@@ -187,6 +196,13 @@ class FaydaScoreService:
         if self.store.is_frozen(key):
             self.store.log("consent_blocked_locked", fin_key=key, lender_id=lender_id)
             raise FaydaScoreError("locked", "This person has locked their record. They must unlock it first.")
+        if self.MAX_PEOPLE_PER_LENDER is not None:
+            known = self.store.db.execute("SELECT 1 FROM consents WHERE lender_id = ? AND fin_key IN ({}) LIMIT 1".format(
+                ", ".join("?" * len(self.keyring.all_keys(fin)))), (lender_id, *self.keyring.all_keys(fin))).fetchone()
+            people = self.store.db.execute("SELECT COUNT(DISTINCT fin_key) AS n FROM consents WHERE lender_id = ?",
+                                           (lender_id,)).fetchone()["n"]
+            if known is None and people >= self.MAX_PEOPLE_PER_LENDER:
+                raise FaydaScoreError("pilot_full", f"This lender's pilot is full: {self.MAX_PEOPLE_PER_LENDER} people.")
         self._within_limit("code_sent_for_consent", fin, self.MAX_REQUESTS_PER_PERSON_PER_HOUR,
                            "Too many requests for this person in the last hour. Try later.", lender_id=lender_id)
         self.network.observe(key, device_id=device_id, phone=phone)
@@ -253,9 +269,17 @@ class FaydaScoreService:
               staff: str | None = None) -> CheckResult:
         key, consent = self._usable_consent(fin, lender_id, consent_id, staff)
 
-        with self.store.db.transaction():   # reserve the check first, so checks sent together cannot pass the cap
+        with self.store.db.transaction():   # reserve the check first, so checks sent together cannot pass the caps
             if self.store.count_recent("check_started", lender_id=lender_id) >= self.MAX_CHECKS_PER_LENDER_PER_HOUR:
                 raise FaydaScoreError("too_many", "This lender has reached its hourly limit of checks.")
+            if (self.MAX_CHECKS_PER_LENDER_30_DAYS is not None and self.store.count_recent(
+                    "check_started", lender_id=lender_id, minutes=30 * 24 * 60) >= self.MAX_CHECKS_PER_LENDER_30_DAYS):
+                raise FaydaScoreError("too_many", "This lender has reached its pilot limit of checks for 30 days.")
+            used = self.store.db.execute("SELECT COUNT(*) AS n FROM audit WHERE event = 'check_started' AND consent_id = ?",
+                                         (consent.id,)).fetchone()["n"]
+            if used >= self.MAX_CHECKS_PER_CONSENT:
+                raise FaydaScoreError("consent_used_up", f"One consent allows {self.MAX_CHECKS_PER_CONSENT} checks. "
+                                      "Ask the person again.")
             self.store.log("check_started", lender_id=lender_id, consent_id=consent.id)
         return self._run_check(fin, key, consent, lender_id, as_of, sim_changed_days, amount_requested, staff)
 
@@ -281,7 +305,7 @@ class FaydaScoreService:
         disputed = {(r["lender_id"], r["loan_id"]) for r in self.store.db.execute(
             "SELECT lender_id, loan_id FROM disputes WHERE fin_key = ? AND status = 'open'", (key,))}
         loans, left_out = policy.apply(loans, day, self.forbearance, disputed)
-        result = self.model.score(loans, day)
+        result, thin = self._score(loans, day)
         detail = {"usable": result.usable, "band": result.band, "score": result.score, "model": result.model,
                   "reasons": [{"code": x.code, "points": x.points} for x in result.reasons],
                   "purpose": consent.purpose, "lenders_answered": asked - len(failed), "answered_by": answered_by,
@@ -308,7 +332,15 @@ class FaydaScoreService:
         signals = tuple(alert + request_signals(self.store, self.keyring.all_keys(fin)) + record_signals(loans, day)
                         + self.network.signals(key, sim_changed_days=sim_changed_days)
                         + amount_signal(result.facts.get("largest_loan_repaid", 0.0), amount_requested))
-        return CheckResult(result, asked, asked - len(failed), tuple(failed), oldest, signals, left_out, tuple(not_asked))
+        return CheckResult(result, asked, asked - len(failed), tuple(failed), oldest, signals, left_out, tuple(not_asked), thin)
+
+    def _score(self, loans: list[Loan], day: date):
+        result = self.model.score(loans, day)
+        if not result.usable and self.thin_file_model is not None:
+            other = self.thin_file_model.score(loans, day)
+            if other.usable:
+                return other, True
+        return result, False
 
     MAX_CASHFLOW_PER_LENDER_PER_HOUR = 2000
 
@@ -389,7 +421,7 @@ class FaydaScoreService:
         disputed = {(r["lender_id"], r["loan_id"]) for r in self.store.db.execute(
             "SELECT lender_id, loan_id FROM disputes WHERE fin_key = ? AND status = 'open'", (key,))}
         counted, _ = policy.apply(loans, day, self.forbearance, disputed)
-        return self.model.score(counted, day), loans, self.store.history_for(self.keyring.all_keys(fin))
+        return self._score(counted, day)[0], loans, self.store.history_for(self.keyring.all_keys(fin))
 
     def retry_missed(self) -> list[dict]:
         """Try again every lender that did not answer an earlier check. Run this on a timer.

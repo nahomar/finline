@@ -116,6 +116,11 @@ class Settings:
     esignet: object | None = None        # "Sign in with Fayda"; None until FAYDASCORE_ESIGNET_* are set
     issuer_pem: str | None = None        # Ed25519 key that signs records for wallets
     public_url: str | None = None        # where this service is reached, named in every signed record
+    answer_rule: str | None = None       # "30 days" or "10 working days" (sandbox), for disputes, reviews, complaints
+    holidays: str | None = None          # this year's moving public holidays, comma-separated dates
+    max_checks_30_days: int | None = None     # pilot limits from the sandbox test plan; off unless set
+    max_people_per_lender: int | None = None
+    thin_file: bool = True               # score short records with the one-payment model, marked as such
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] = os.environ) -> "Settings":
@@ -169,7 +174,21 @@ class Settings:
             esignet=_esignet_from_env(env),
             issuer_pem=_read(env.get("FAYDASCORE_ISSUER_KEY")),
             public_url=_public_url(env.get("FAYDASCORE_PUBLIC_URL"), demo),
+            answer_rule=env.get("FAYDASCORE_ANSWER_RULE") or None,
+            holidays=env.get("FAYDASCORE_HOLIDAYS") or None,
+            max_checks_30_days=_whole(env, "FAYDASCORE_MAX_CHECKS_30_DAYS"),
+            max_people_per_lender=_whole(env, "FAYDASCORE_MAX_PEOPLE_PER_LENDER"),
+            thin_file=env.get("FAYDASCORE_THIN_FILE", "1") != "0",
         )
+
+
+def _whole(env: Mapping[str, str], name: str) -> int | None:
+    value = env.get(name)
+    if not value:
+        return None
+    if not value.isascii() or not value.isdigit() or int(value) < 1:
+        raise RuntimeError(f"{name} must be a whole number, 1 or more.")
+    return int(value)
 
 
 def _read(path: str | None) -> str | None:

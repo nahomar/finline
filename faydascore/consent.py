@@ -15,6 +15,7 @@ import secrets
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
+from . import deadlines
 from .db import Database, connect
 
 SCHEMA = """
@@ -297,7 +298,7 @@ class ConsentStore:
         out = []
         for r in rows:
             d = dict(r)
-            d["answer_due"] = (datetime.fromisoformat(r["ts"]) + timedelta(days=DISPUTE_ANSWER_DAYS)).date().isoformat()
+            d["answer_due"] = deadlines.answer_by(r["ts"]).isoformat()     # 30 days, or 10 working days in a sandbox test
             d["overdue"] = r["status"] == "open" and now().date().isoformat() > d["answer_due"]
             out.append(d)
         return out

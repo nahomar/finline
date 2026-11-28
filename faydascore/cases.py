@@ -12,7 +12,9 @@ measures in the challenge 01 brief come straight out of `metrics()`.
 from __future__ import annotations
 
 import secrets
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+
+from . import deadlines
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS cases (
@@ -50,12 +52,17 @@ ROUTES = {
     "fin_not_found": ("fin_lookup", "We will look up your Fayda number from your registration details."),
     "code_not_received": ("phone_update", "The phone number on your record may be out of date. It can be updated at a service point."),
     "consent_problem": ("faydascore_support", "We will check why your approval did not go through."),
-    "record_dispute": ("lender", "The lender that holds the record must answer within 30 days."),
+    "record_dispute": ("lender", "The lender that holds the record must answer {within}."),
     "wrongly_flagged": ("fraud_review", "A person will review the warning on your record."),
     # The EU's consumer credit rules (in force since 20 November 2026) and GDPR give a refused applicant the
     # right to have a person look at a decision again. Here it goes to the lender that decided.
-    "human_review": ("lender", "A person at the lender must look at the decision again and answer within 30 days."),
+    "human_review": ("lender", "A person at the lender must look at the decision again and answer {within}."),
+    # A complaint about the service itself, or about how a lender treated the person. The sandbox directive
+    # (FS/01/2026, Art. 16) wants every complaint tracked by number and answered in writing.
+    "complaint": ("faydascore_support", "We will answer {within}, in writing, under this case number."),
+    "lender_complaint": ("lender", "The lender must answer {within}, in writing, under this case number."),
 }
+ANSWERED = ("record_dispute", "human_review", "complaint", "lender_complaint")   # these carry an answer-by date
 OUTCOMES = ("corrected", "rechecked_ok", "no_fault_found", "abandoned")
 GOOD_OUTCOMES = ("corrected", "rechecked_ok")
 
@@ -111,7 +118,11 @@ class CaseTracker:
             raise KeyError(case_id)
         d = dict(r)
         d.pop("fin_key")
-        d["next_step"] = ROUTES[d["kind"]][1]
+        d["next_step"] = ROUTES[d["kind"]][1].format(within=deadlines.within())
+        if d["kind"] in ANSWERED:
+            due = deadlines.answer_by(d["opened_at"])
+            d["answer_by"] = due.isoformat()
+            d["overdue"] = d["status"] != "closed" and (_now() + timedelta(hours=3)).date() > due
         d["history"] = [dict(e) for e in self.db.execute(
             "SELECT ts, channel, note FROM case_events WHERE case_id = ? ORDER BY ts", (case_id,))]
         d["channels_used"] = sorted({e["channel"] for e in d["history"]})
