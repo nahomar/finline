@@ -155,6 +155,20 @@ What we learned:
   on its own, but adds nothing once the boosted model already has the same facts.
 - A jump in loan size carried no extra risk, so the product does not flag it.
 
+## Default rates and calibration
+
+Every check now carries a default rate with a 95% range (`calibration.py`). Until a lender
+calibrates, it is the whole band's rate from the Nigerian test, labelled so. A lender can send its
+own past loans as pairs of (score it saw, defaulted or not), at least 200 of them, with no names or
+numbers (`POST /v1/lender/calibration`). The scores are cut into ten equal groups and the rates
+smoothed so a higher score never shows a higher default rate. That lender's checks then use its own
+rates. This is the first place Ethiopian evidence can enter the score's meaning.
+
+A suggested limit comes with every check too (`limits.py`): the starter amount with no record, then
+1, 1.5 or 2 times the largest loan repaid in full for the weak, fair and strong bands, cut to what
+the person's income can carry when the lender sends a cash-flow view. A rule a credit officer can
+explain, not a fitted model. The lender sets its own numbers.
+
 ## Speed
 
 - Building the facts for 263,491 people from 27.3 million records took 60 seconds on one small machine.

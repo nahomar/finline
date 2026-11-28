@@ -17,7 +17,7 @@ from datetime import date
 from pathlib import Path
 from urllib.parse import urlparse
 
-from .models import STATUSES, Instalment, Loan
+from .models import ROLES, STATUSES, Instalment, Loan
 
 
 class LenderConnector(ABC):
@@ -50,7 +50,9 @@ class CsvLender(LenderConnector):
 
     Columns: fin, loan_id, principal, opened, due, amount, paid
     Optional columns: balance (amount still owed today), limit (credit limit),
-                      status (normal, restructured, settled, written_off, in_collection)
+                      status (normal, restructured, settled, written_off, in_collection),
+                      role (borrower, or guarantor for a loan the person guarantees),
+                      group_id (the lender's id for the borrowing group, for group loans)
     Dates are YYYY-MM-DD. `paid` is empty when the instalment has not been paid.
     """
 
@@ -77,9 +79,13 @@ class CsvLender(LenderConnector):
                                                      "balance": float(row["balance"]) if (row.get("balance") or "").strip() else None,
                                                      "limit": float(row["limit"]) if (row.get("limit") or "").strip() else None,
                                                      "status": (row.get("status") or "").strip() or "normal",
+                                                     "role": (row.get("role") or "").strip() or "borrower",
+                                                     "group_id": (row.get("group_id") or "").strip() or None,
                                                      "instalments": []})
                     if entry["status"] not in STATUSES:
                         raise ValueError(f"unknown status {entry['status']!r}")
+                    if entry["role"] not in ROLES:
+                        raise ValueError(f"unknown role {entry['role']!r}")
                     paid = row["paid"].strip()
                     entry["instalments"].append(Instalment(
                         due=date.fromisoformat(row["due"].strip()),
@@ -91,7 +97,8 @@ class CsvLender(LenderConnector):
         for (fin, loan_id), e in grouped.items():
             self._loans[fin].append(Loan(loan_id, self.lender_id, e["principal"], e["opened"],
                                          tuple(sorted(e["instalments"], key=lambda i: i.due)),
-                                         balance=e["balance"], limit=e["limit"], status=e["status"]))
+                                         balance=e["balance"], limit=e["limit"], status=e["status"],
+                                         role=e["role"], group_id=e["group_id"]))
 
     def fetch(self, fin: str) -> list[Loan]:
         return list(self._loans.get(fin, []))

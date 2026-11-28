@@ -47,7 +47,7 @@ def _share(late: int, due: int) -> float:
 
 def extra_facts(loans: list[Loan], as_of: date) -> dict:
     """The 21 extra facts of the large study, from FaydaScore's record format."""
-    loans = [l for l in loans if l.opened <= as_of]
+    loans = [l for l in loans if l.own and l.opened <= as_of]   # loans the person guarantees are not theirs
     due = [(l, i) for l in loans for i in l.instalments if i.is_due(as_of)]
     late = lambda i: not i.on_time(as_of)
     in_window = lambda i, lo, hi: (as_of - timedelta(days=hi)) < i.due <= (as_of - timedelta(days=lo))

@@ -9,7 +9,29 @@ at one lender is shown to the next lender as a score with reasons. Records stay 
 The application answers challenge 03. The same code also carries the measures for challenge 02
 (institutions connect in days) and challenge 01 (failed checks resolved), which is the selling point.
 
-## State today (version 0.10)
+## State today (version 0.11)
+
+Added in 0.11 (28 November 2026), what banks, microfinance institutions, digital lenders and wallets need
+(each has tests; 164 in all, passing on SQLite and on PostgreSQL):
+- A signed copy of the record for the person's wallet (`credentials.py`): SD-JWT VC, the person picks which
+  facts to show, delivered to a wallet by OpenID4VCI (QR code and PIN), checked offline with the key at
+  `/.well-known/jwt-vc-issuer` or online at `POST /v1/credentials/verify`. Not yet tried with FaydaPass or Inji.
+- Sign in with Fayda through eSignet (`esignet.py`). Tested against a fake eSignet only. Confirm in Fayda's
+  test area which claim carries the Fayda number, the ACR values, and whether user-info is encrypted.
+- Group loans and guarantors in the record format, the daily file and the file check.
+- A cash-flow view from a statement the applicant gives the lender (`POST /v1/cashflow`); separate from the score.
+- A default rate with a range on every check, calibrated on the lender's own loans when it sends them, and a
+  suggested limit.
+- PostgreSQL (`FAYDASCORE_DB=postgresql://...`), a second GitHub test run against PostgreSQL, and a speed test
+  of the whole check (`python -m faydascore.bench --service`).
+- Phone-menu screens checked to fit a basic phone in each language; refusal notices say how many text messages they take.
+- `docs/sandbox/`: a draft application to the National Bank's sandbox. No call for applications is open yet.
+
+Gaps the sandbox draft found (see docs/sandbox/04-test-plan.md): the directive wants complaints resolved within
+10 working days (Art. 16.2), but disputes and human reviews have 30 days here; no monthly cap on checks and no
+cap on how many people take part; no general complaint type in the case tracker; and written consent to take
+part in a test may need a signed form.
+
 
 Fixed in 0.10 (28 November 2026), after a review of the product's weak points (each has a test):
 - In real use a lender's system can no longer send the person's code (`/v1/consents/{id}/confirm` is demo
@@ -44,7 +66,7 @@ it checked; partner sign-ups are capped per hour; model statistics need a manage
 Taken from abroad in 0.9 (docs/ABROAD.md): fraud alert, standard dispute reasons, a human review of a refusal,
 a consent dashboard with withdraw, "who holds my records", and a fairness check (`faydascore/fairness.py`).
 
-Working and tested (151 tests): consent with a Fayda check (stand-in), approval by code or basic-phone menu,
+Working and tested (164 tests): consent with a Fayda check (stand-in), approval by code or basic-phone menu,
 lender connectors (memory, file, HTTP), record directory, two score models with silent comparison, reasons,
 risk signals (stacking, new loans, device and phone links, new SIM, asking far above history), lock, self-view,
 tips, disputes with a 30-day clock, forgetting after five years, forbearance periods, audit trail, retry of

@@ -22,15 +22,17 @@ order from the start. Dates are from general knowledge and are approximate.
 
 ## Versions
 
-**0.10, today**
+**0.11, today**
 Everything in 0.2 (consent through a Fayda check, phone menu, connectors, two models, reasons,
 lock, self-view, disputes, audit trail, pilot measures), plus: a safety review's fixes, a
 keyed audit trail, key versions and a vault-held key, the real Fayda client written to Fayda's
 published steps, loan statuses, results by score band, refusal notices, human review, fraud
 alerts, a consent dashboard, Amharic for the person's view, a fairness check, and lenders that
 connect themselves by file or live link. 0.10 closed three weak points: only the person can send their
-code, unlocking waits a day, and live lenders are asked only about their own customers. See
-docs/HANDOFF.md and docs/ABROAD.md.
+code, unlocking waits a day, and live lenders are asked only about their own customers. 0.11 added
+what banks, microfinance institutions, digital lenders and wallets need: a signed record for the
+Fayda wallet, Sign in with Fayda, group loans and guarantors, a cash-flow view, default rates and a
+suggested limit, and PostgreSQL. See docs/HANDOFF.md and docs/ABROAD.md.
 
 **0.3, immersion weeks**
 Real Fayda connection. Two real lenders connected. Score checked on their past loans.

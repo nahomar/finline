@@ -46,10 +46,12 @@ With no `FAYDASCORE_SECRET` set it starts in demo mode. Open http://127.0.0.1:80
 made-up applicants. Interactive API pages are at http://127.0.0.1:8000/docs.
 
 ```bash
-python -m pytest -q          # 151 automated tests
+python -m pytest -q          # 164 automated tests
 python -m faydascore.backtest  # scoring check on made-up borrowers
 python -m faydascore.train --help   # fit a scorecard on a lender's real past loans
 python -m faydascore.bench     # speed: people scored per second
+python -m faydascore.bench --service [--db postgresql://...]   # speed of a whole check, with the database
+FAYDASCORE_TEST_PG=embedded python -m pytest -q   # every test again on PostgreSQL (pip install pgserver)
 python -m faydascore.study <folder> out.json   # the large real-data study
 ```
 
@@ -99,7 +101,12 @@ people who defaulted 2.9 times as often as average.
 | Dates | Shown to people in the Ethiopian calendar |
 | Lender that was down | Remembered and retried by `python -m faydascore.jobs`, run on a timer |
 | Sign-ins | Kept in the database, so a restart does not sign people out. The Fayda number is not stored with them |
-| Database | One SQLite file, safe for one server with several threads. Not yet a managed database with backups |
+| Database | SQLite (one file) or PostgreSQL (`FAYDASCORE_DB=postgresql://...`). Every test passes on both, on GitHub too. Speed on a MacBook, made-up people, a whole check (consent, approval, check, audit entries): SQLite about 1,700 a second, PostgreSQL about 380 a second from one server process. A managed PostgreSQL with backups is still to be set up |
+| Signed record for wallets | Built, to published standards (SD-JWT VC, OpenID4VCI). The person adds a signed copy of their record to a wallet by QR code and PIN, and shows only the facts they choose. Any lender can check it offline with FaydaScore's public key. Not yet tried with FaydaPass or Inji |
+| Sign in with Fayda | Built to Fayda's eSignet (OpenID Connect, PKCE, signed client assertion), tested against a fake eSignet only. Which claim carries the Fayda number must be confirmed in Fayda's test area |
+| Group loans and guarantors | Built. A loan can carry a group id, and a person can be a guarantor. A guaranteed loan never moves the guarantor's score; the lender is told if it is overdue |
+| Cash-flow view | Built. A wallet or bank statement the applicant gives the lender becomes a separate view: steady or uneven income, money left over, an affordable instalment. Tested on made-up statements; no wallet sends statements directly yet |
+| Default rate and suggested limit | Built. Every check carries a default rate with a range, from the lender's own past loans once it calibrates (`POST /v1/lender/calibration`), else from the model's Nigerian test. A suggested limit grows with repayment and is cut to what income can carry. Both are advice |
 
 ## Rules the code enforces
 
@@ -114,6 +121,13 @@ people who defaulted 2.9 times as often as average.
   a set age (never less than 30 days) can be removed on purpose; the removal is itself logged and the rest of the trail still checks.
 - A person can see their own score, see who has looked, and dispute an entry.
 - The score uses repayment facts only: no gender, ethnicity, religion, contacts or location.
+- A loan the person guarantees is someone else's: it never changes their score. The lender is told if it is overdue.
+- The cash-flow view is separate from the score and never changes it. It reads only dates, amounts, balances and a
+  few neutral kinds; descriptions and names are dropped on arrival, and the statement is not kept.
+- A signed record holds no Fayda number. The person chooses which facts to show, can stop it working, and sees every
+  lender that checks it. It expires after 30 days.
+- A default rate and a suggested limit are advice, like the score. They never refuse anyone.
+- Every phone-menu screen fits a basic phone in each language: about 80 characters once any Ge'ez letter is on it.
 - A person can lock their record so that no lender can even ask. Unlocking needs a Fayda code and takes
   effect 24 hours later; locking again cancels it. For 7 days after a lock lifts, every check warns the lender.
 - A person can set a fraud alert instead: lenders can still ask, but every check tells them to confirm it is really the person.
@@ -163,13 +177,20 @@ faydascore/synth.py       made-up borrowers for demos and tests
 faydascore/backtest.py    does the score separate repayers from non-repayers?
 faydascore/api.py         the HTTP interface
 faydascore/config.py      settings for real use, and the lenders file
-faydascore/db.py          one small storage interface (SQLite today), safe for many threads
+faydascore/db.py          one small storage interface, SQLite or PostgreSQL, safe for many threads
+faydascore/jose.py        signed tokens and public keys (the JOSE standards), for wallets and Fayda sign-in
+faydascore/credentials.py a signed copy of the record for the person's wallet (SD-JWT VC, OpenID4VCI)
+faydascore/esignet.py     Sign in with Fayda, through Fayda's eSignet
+faydascore/cashflow.py    the cash-flow view from a wallet or bank statement
+faydascore/calibration.py default rates per score, fitted on a lender's own past loans
+faydascore/limits.py      the suggested loan limit
 faydascore/sessions.py    sign-in sessions kept in the database, without the Fayda number
 faydascore/jobs.py        upkeep to run on a timer: retries, purges, full audit check
 web/index.html          demo: one check from start to finish
 web/lender.html         lender screen: pilot measures, models, disputes, onboarding, and a panel to work cases
 web/me.html             a person's own record, in English or draft Amharic
-tests/                  automated tests
+tests/                  automated tests (conftest.py runs them on PostgreSQL too)
+docs/sandbox/           draft application to the National Bank's regulatory sandbox (FS/01/2026)
 docs/MODEL_CARD.md      how the models were checked, and their limits
 docs/ROADMAP.md         what comes next, and the lessons from the United States
 docs/ETHIOPIA.md        Ethiopia's pain points, and the product checked against the brief
@@ -225,7 +246,10 @@ Every setting is listed in `faydascore/config.py`. The main ones:
 | `FAYDASCORE_IDENTITY` | `fayda` for the real Fayda check, with the `FAYDASCORE_FAYDA_*` settings in `faydascore/fayda.py`. Default `mock` |
 | `FAYDASCORE_VAULT_ADDR`, `_TOKEN`, `_KEY`, `_KEY_VERSION` | Make fingerprints with a key held in Vault's Transit engine. It becomes the newest key version, and old data moves to it lazily |
 | `FAYDASCORE_SECRET_V2`, `_V3`, ... | A newer key version. Old data is still found, and moves to the newest version when the person is next seen. Remove an old version only when `python -m faydascore.jobs` reports `"records": 0` under `rows_on_old_keys` |
-| `FAYDASCORE_DB` | The database file. Real use will not start without it |
+| `FAYDASCORE_DB` | A SQLite file path, or a `postgresql://` address. Real use will not start without it |
+| `FAYDASCORE_PUBLIC_URL` | Where this service is reached (https). Named as the issuer in every signed record |
+| `FAYDASCORE_ISSUER_KEY` | An Ed25519 private key (PEM file) that signs records. Without it a key is derived from the secret |
+| `FAYDASCORE_ESIGNET_URL`, `_CLIENT_ID`, `_PRIVATE_KEY`, `_REDIRECT_URI`, `_ID_CLAIM` | Sign in with Fayda. Details in `faydascore/esignet.py` |
 | `FAYDASCORE_DEMO` | `0` for real use. If not set, demo mode is on only when there is no secret |
 | `FAYDASCORE_LENDER_KEYS` | Who may call: `key1:lender-a,key2:lender-a:officer,key3:service:operator` |
 | `FAYDASCORE_LENDERS` | A JSON file of the lenders that answer, live (`http`) or by daily file (`file`) |

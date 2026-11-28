@@ -23,7 +23,7 @@ from datetime import date, datetime, timedelta, timezone
 from urllib.parse import urlparse
 
 from .identity import valid_fin
-from .models import STATUSES
+from .models import ROLES, STATUSES
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS partners (
@@ -107,6 +107,9 @@ def check_file(text: str) -> dict:
         status = (row.get("status") or "").strip()
         if status and status not in STATUSES:
             problems.append(f"Line {n}: status must be one of {', '.join(STATUSES)}.")
+        role = (row.get("role") or "").strip()
+        if role and role not in ROLES:
+            problems.append(f"Line {n}: role must be one of {', '.join(ROLES)}.")
         if "opened" in dates and "due" in dates and dates["due"] < dates["opened"]:
             problems.append(f"Line {n}: the due date is before the loan was opened.")
         if "opened" in dates and "paid" in dates and dates["paid"] < dates["opened"]:
@@ -352,7 +355,8 @@ class Onboarding:
     def status(self, pid: str) -> dict:
         p = self._partner(pid)
         stages = [dict(r) for r in self.db.execute(
-            "SELECT stage, entered_at, completed_at FROM partner_stages WHERE partner_id = ? ORDER BY entered_at, rowid", (pid,))]
+            "SELECT stage, entered_at, completed_at FROM partner_stages WHERE partner_id = ? ORDER BY entered_at", (pid,))]
+        stages.sort(key=lambda r: (r["entered_at"], STAGES.index(r["stage"])))   # stages entered in the same instant stay in order
         todo = {"documents": f"Send: {', '.join(REQUIRED_DOCUMENTS)}.",
                 "conformance": "Upload a sample file, or give the address of your live connection. "
                                "Either is checked at once, and you go live when it passes.",

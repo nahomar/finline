@@ -24,6 +24,14 @@ SERIOUS = ("written_off", "in_collection", "settled")
 # A judgement, not yet checked on data: review it in the pilot.
 STATUS_DELAY_DAYS = {"normal": 0, "restructured": 31, "settled": 91, "written_off": 91, "in_collection": 91}
 
+# The person's part in the loan. Microfinance institutions lend to groups whose members guarantee
+# each other, and banks often ask for a guarantor.
+#   borrower   the person's own loan (alone, or as a member of a group: see group_id)
+#   guarantor  someone else's loan that the person has promised to repay if that borrower does not.
+#              It is not the person's own repayment, so it never counts in their score; the lender
+#              is told about it instead (see monitor.record_signals).
+ROLES = ("borrower", "guarantor")
+
 
 @dataclass(frozen=True)
 class Instalment:
@@ -53,10 +61,19 @@ class Loan:
     balance: float | None = None   # amount still owed today, if the lender reports it
     limit: float | None = None     # credit limit, for overdrafts and revolving credit
     status: str = "normal"         # see STATUSES
+    role: str = "borrower"         # see ROLES
+    group_id: str | None = None    # the lender's id for the borrowing group, for group loans
 
     def __post_init__(self) -> None:
         if self.status not in STATUSES:
             raise ValueError(f"Unknown loan status {self.status!r}. Use one of: {', '.join(STATUSES)}")
+        if self.role not in ROLES:
+            raise ValueError(f"Unknown role {self.role!r}. Use one of: {', '.join(ROLES)}")
+
+    @property
+    def own(self) -> bool:
+        """The person's own loan, as opposed to one they guarantee."""
+        return self.role == "borrower"
 
     def is_closed(self, as_of: date) -> bool:
         """Nothing more is owed. A written-off loan or one in collections is still owed."""
@@ -98,6 +115,8 @@ class Loan:
             "balance": self.balance,
             "limit": self.limit,
             "status": self.status,
+            "role": self.role,
+            "group_id": self.group_id,
             "instalments": [
                 {"due": i.due.isoformat(), "amount": i.amount, "paid": i.paid.isoformat() if i.paid else None}
                 for i in self.instalments
@@ -114,6 +133,8 @@ class Loan:
             balance=float(d["balance"]) if d.get("balance") is not None else None,
             limit=float(d["limit"]) if d.get("limit") is not None else None,
             status=str(d.get("status") or "normal"),
+            role=str(d.get("role") or "borrower"),
+            group_id=str(d["group_id"]) if d.get("group_id") not in (None, "") else None,
             instalments=tuple(
                 Instalment(
                     due=date.fromisoformat(i["due"]),

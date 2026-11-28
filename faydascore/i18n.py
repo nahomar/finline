@@ -6,7 +6,48 @@ back to English, and `missing()` lists what each still needs.
 """
 from __future__ import annotations
 
+import math
 from datetime import date
+
+# ---- how much fits on a basic phone ----------------------------------------------------------
+# Phones send Latin text in the GSM 7-bit alphabet. Ge'ez script (Amharic, Tigrinya) is not in it,
+# so the whole message switches to UCS-2, two bytes a character, and less fits:
+#   phone-menu screen (USSD, 160 bytes): 182 Latin characters, about 80 in Ge'ez
+#   text message (SMS): 160 Latin characters, 70 in Ge'ez; longer ones are sent in parts of 153 or 67
+# One Ge'ez letter, even in a lender's name, switches the whole screen. Confirm the operator's exact
+# limits with Ethio Telecom and Safaricom before going live.
+_GSM7 = set("@£$¥èéùìòÇ\nØø\rÅåΔ_ΦΓΛΩΠΨΣΘΞÆæßÉ !\"#¤%&'()*+,-./0123456789:;<=>?¡"
+            "ABCDEFGHIJKLMNOPQRSTUVWXYZÄÖÑÜ§¿abcdefghijklmnopqrstuvwxyzäöñüà")
+SCREEN_LATIN, SCREEN_OTHER = 182, 80
+
+
+def is_gsm7(text: str) -> bool:
+    return all(c in _GSM7 for c in text)
+
+
+def screen_limit(text: str) -> int:
+    return SCREEN_LATIN if is_gsm7(text) else SCREEN_OTHER
+
+
+def sms_parts(text: str) -> int:
+    """How many text messages this takes (each part costs the sender)."""
+    if is_gsm7(text):
+        return 1 if len(text) <= 160 else math.ceil(len(text) / 153)
+    return 1 if len(text) <= 70 else math.ceil(len(text) / 67)
+
+
+def fit_screen(key: str, lang: str, shorten: tuple[str, ...] = ("purpose", "lender"), **values) -> str:
+    """The text for one menu screen, with the named values cut short (ending in "...", which every
+    phone alphabet has) until it fits."""
+    text = t(key, lang, **values)
+    for name in shorten:
+        full = str(values.get(name, ""))
+        keep = len(full)
+        while len(text) > screen_limit(text) and keep > 4:
+            keep -= 1
+            values[name] = full[:keep].rstrip() + "..."
+            text = t(key, lang, **values)
+    return text
 
 LANGUAGES = {"en": "English", "am": "አማርኛ", "om": "Afaan Oromoo", "ti": "ትግርኛ", "so": "Soomaali"}
 
@@ -18,10 +59,10 @@ TEXT: dict[str, dict[str, str]] = {
     "menu.title": dict(PRODUCT),
     "menu.no_request": {
         "en": "No lender is asking to see your record.\n8. Fraud alert\n9. Lock my record\n0. Unlock my record",
-        "am": "መዝገብዎን ለማየት የጠየቀ አበዳሪ የለም።\n8. የማጭበርበር ማስጠንቀቂያ\n9. መዝገቤን ቆልፍ\n0. መዝገቤን ክፈት"},
+        "am": "ምንም አበዳሪ አልጠየቀም።\n8. የማጭበርበር ማንቂያ\n9. መዝገቤን ቆልፍ\n0. መዝገቤን ክፈት"},
     "menu.ask": {
         "en": "{lender} asks to see your repayment record for: {purpose}.\n1. Agree\n2. Refuse\n9. Lock my record",
-        "am": "{lender} የብድር ክፍያ ታሪክዎን ለማየት ይጠይቃል። ምክንያት፦ {purpose}።\n1. እስማማለሁ\n2. አልስማማም\n9. መዝገቤን ቆልፍ"},
+        "am": "{lender} መዝገብዎን ለማየት ይጠይቃል። ምክንያት፦ {purpose}\n1. እስማማለሁ\n2. አልስማማም\n9. ቆልፍ"},
     "menu.enter_code": {"en": "Enter the 6-digit code sent to you by Fayda", "am": "ከፋይዳ የተላከልዎትን ባለ 6 አሃዝ ኮድ ያስገቡ"},
     "menu.agreed": {"en": "Agreed. {lender} can see your record until {date}.",
                     "am": "ተስማምተዋል። {lender} እስከ {date} ድረስ መዝገብዎን ማየት ይችላል።"},
@@ -172,6 +213,30 @@ TEXT: dict[str, dict[str, str]] = {
     "me.unlock": {"en": "Unlock my record", "am": "መዝገቤን ክፈት"},
     "me.unlock_wait": {"en": "Your record will unlock on {when}. Until then no lender can ask. Lock it again to cancel.",
                        "am": "መዝገብዎ {when} ይከፈታል። እስከዚያ ማንም አበዳሪ መጠየቅ አይችልም። ለመሰረዝ እንደገና ይቆልፉት።"},
+    "me.verified_record": {"en": "checked your signed record", "am": "የተፈረመ መዝገብዎን አረጋግጧል"},
+    "me.cashflow_viewed": {"en": "looked at the statement you gave them", "am": "የሰጡትን የሂሳብ መግለጫ አይቷል"},
+    "me.wallet_title": {"en": "A signed copy of my record", "am": "የተፈረመ የመዝገቤ ቅጂ"},
+    "me.wallet_add": {"en": "Add to my Fayda wallet", "am": "ወደ ፋይዳ ዋሌቴ ጨምር"},
+    "me.wallet_pin": {"en": "Scan this with your wallet. It will ask for this PIN: {pin}",
+                      "am": "ይህን በዋሌትዎ ይቃኙ። ይህን ፒን ይጠይቃል፦ {pin}"},
+    "me.wallet_copy": {"en": "Get a signed copy to share", "am": "ለማጋራት የተፈረመ ቅጂ ውሰድ"},
+    "me.wallet_choose": {"en": "Choose what to share. The lender can check that FaydaScore signed it.",
+                         "am": "ምን እንደሚያጋሩ ይምረጡ። አበዳሪው ፋይዳ ስኮር እንደፈረመው ማረጋገጥ ይችላል።"},
+    "me.wallet_note": {"en": "It works for 30 days. You can stop it sooner.", "am": "ለ30 ቀናት ያገለግላል። ከዚያ በፊት ማቆም ይችላሉ።"},
+    "me.wallet_stop": {"en": "Stop it working", "am": "እንዳይሰራ አቁም"},
+    "me.wallet_stopped": {"en": "stopped", "am": "ቆሟል"},
+    "me.copy": {"en": "Copy", "am": "ቅዳ"},
+    "me.signin_fayda": {"en": "Sign in with Fayda", "am": "በፋይዳ ይግቡ"},
+    "me.fayda_failed": {"en": "Sign in with Fayda did not finish. Please try again.",
+                        "am": "በፋይዳ መግባት አልተጠናቀቀም። እባክዎ እንደገና ይሞክሩ።"},
+    "me.fact_score": {"en": "Score", "am": "ውጤት"},
+    "me.fact_band": {"en": "Band", "am": "ደረጃ"},
+    "me.fact_reasons": {"en": "Reasons", "am": "ምክንያቶች"},
+    "me.fact_loans_repaid": {"en": "Loans repaid", "am": "የተከፈሉ ብድሮች"},
+    "me.fact_on_time_percent": {"en": "Payments on time", "am": "በጊዜ የተከፈሉ ክፍያዎች"},
+    "me.fact_loans_open_now": {"en": "Loans open now", "am": "አሁን ክፍት ብድሮች"},
+    "me.guarantor": {"en": "You guarantee this loan", "am": "ለዚህ ብድር ዋስ ነዎት"},
+    "me.group": {"en": "Group loan", "am": "የቡድን ብድር"},
     "me.keep_locked": {"en": "Keep it locked", "am": "እንደተቆለፈ ይቆይ"},
     "me.asks": {"en": "{lender} asks to see your record for: {purpose}.",
                 "am": "{lender} መዝገብዎን ለማየት ይጠይቃል። ምክንያት፦ {purpose}።"},

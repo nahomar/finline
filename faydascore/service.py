@@ -70,7 +70,7 @@ class FaydaScoreService:
     # Tables whose rows are moved to the newest key version when the person is next seen.
     # The audit trail is not among them: it is never rewritten, and is searched under every version.
     PERSON_TABLES = ("consents", "disputes", "freezes", "fraud_alerts", "directory", "links", "fraud_reports", "cases",
-                     "applications")
+                     "applications", "credentials")
 
     def __init__(self, store: ConsentStore, identity: IdentityProvider, secret: "str | dict[int, str] | KeyRing",
                  model: ScoreModel | None = None, challenger: ScoreModel | None = None,
@@ -196,18 +196,21 @@ class FaydaScoreService:
         except ValueError as exc:
             raise FaydaScoreError("bad_consent", str(exc)) from exc
 
-    def confirm_consent(self, consent_id: str, fin: str, code: str) -> Consent:
+    def confirm_consent(self, consent_id: str, fin: str, code: str | None, *, fayda_sign_in: bool = False) -> Consent:
+        """The person agrees, with the Fayda code sent for this request. fayda_sign_in=True instead
+        means the person signed in on Fayda's own page moments ago (the API checks how recently),
+        which is itself a Fayda check, so no second code is asked for."""
         keys = self._keys(fin)
         consent = self.store.get(consent_id)
         if consent is None or consent.fin_key not in keys:
             raise FaydaScoreError("no_consent", "No such consent request for this person.")
         if consent.status != "pending":
             raise FaydaScoreError("consent_state", f"This consent is already {consent.status}.")
-        if not self._ask_fayda(self.identity.verify_otp, fin, consent.txn_id, code):
+        if not fayda_sign_in and not (code and self._ask_fayda(self.identity.verify_otp, fin, consent.txn_id, code)):
             self.store.log("consent_check_failed", fin_key=consent.fin_key, lender_id=consent.lender_id,
                            consent_id=consent.id)
             raise FaydaScoreError("bad_code", "The code did not match.")
-        self.store.activate(consent)
+        self.store.activate(consent, how="fayda_sign_in" if fayda_sign_in else "code")
         return self.store.get(consent_id)  # type: ignore[return-value]
 
     def withdraw_consent(self, consent_id: str, fin: str) -> None:
@@ -248,6 +251,16 @@ class FaydaScoreService:
     def check(self, fin: str, lender_id: str, consent_id: str, as_of: date | None = None, *,
               sim_changed_days: int | None = None, amount_requested: float | None = None,
               staff: str | None = None) -> CheckResult:
+        key, consent = self._usable_consent(fin, lender_id, consent_id, staff)
+
+        with self.store.db.transaction():   # reserve the check first, so checks sent together cannot pass the cap
+            if self.store.count_recent("check_started", lender_id=lender_id) >= self.MAX_CHECKS_PER_LENDER_PER_HOUR:
+                raise FaydaScoreError("too_many", "This lender has reached its hourly limit of checks.")
+            self.store.log("check_started", lender_id=lender_id, consent_id=consent.id)
+        return self._run_check(fin, key, consent, lender_id, as_of, sim_changed_days, amount_requested, staff)
+
+    def _usable_consent(self, fin: str, lender_id: str, consent_id: str, staff: str | None = None) -> tuple[str, Consent]:
+        """The person's active consent for this lender, or a refusal that is written to the audit trail."""
         self._require_member(lender_id)
         key = self._key(fin)
         consent = self.store.get(consent_id)
@@ -259,12 +272,9 @@ class FaydaScoreService:
             self.store.log("check_refused", fin_key=key, lender_id=lender_id, consent_id=consent.id,
                            detail={"why": f"consent is {consent.status} or expired"})
             raise FaydaScoreError("consent_inactive", "The consent is not active. Ask the person again.")
+        return key, consent
 
-        with self.store.db.transaction():   # reserve the check first, so checks sent together cannot pass the cap
-            if self.store.count_recent("check_started", lender_id=lender_id) >= self.MAX_CHECKS_PER_LENDER_PER_HOUR:
-                raise FaydaScoreError("too_many", "This lender has reached its hourly limit of checks.")
-            self.store.log("check_started", lender_id=lender_id, consent_id=consent.id)
-
+    def _run_check(self, fin, key, consent, lender_id, as_of, sim_changed_days, amount_requested, staff) -> CheckResult:
         loans, asked, failed, oldest, not_asked = self._collect(fin, skip=lender_id)
         day = as_of or date.today()
         answered_by = sorted({l.lender_id for l in loans})
@@ -299,6 +309,28 @@ class FaydaScoreService:
                         + self.network.signals(key, sim_changed_days=sim_changed_days)
                         + amount_signal(result.facts.get("largest_loan_repaid", 0.0), amount_requested))
         return CheckResult(result, asked, asked - len(failed), tuple(failed), oldest, signals, left_out, tuple(not_asked))
+
+    MAX_CASHFLOW_PER_LENDER_PER_HOUR = 2000
+
+    def cashflow_view(self, fin: str, lender_id: str, consent_id: str, rows: list[dict], as_of: date | None = None) -> dict:
+        """A statement the person gave the lender, summarised under the same consent as the check.
+        Separate from the score, and never stored: only the number of transactions and the label
+        go into the audit trail."""
+        from . import cashflow
+        key, consent = self._usable_consent(fin, lender_id, consent_id)
+        try:
+            txns = cashflow.parse(rows)
+        except ValueError as exc:
+            raise FaydaScoreError("bad_statement", str(exc)) from exc
+        with self.store.db.transaction():
+            if self.store.count_recent("cashflow_viewed", lender_id=lender_id) >= self.MAX_CASHFLOW_PER_LENDER_PER_HOUR:
+                raise FaydaScoreError("too_many", "This lender has reached its hourly limit of cash-flow views.")
+            f = cashflow.facts(txns, as_of or date.today())
+            v = cashflow.view(f)
+            self.store.log("cashflow_viewed", fin_key=key, lender_id=lender_id, consent_id=consent.id,
+                           detail={"transactions": f["transactions"], "label": v["label"]})
+        return {"facts": f, "view": v,
+                "note": "A separate view. It never changes the repayment score. The statement was not kept."}
 
     def record_decision(self, consent_id: str, lender_id: str, approved: bool) -> dict:
         """The lender says what it decided after a check. A refusal comes back with the score

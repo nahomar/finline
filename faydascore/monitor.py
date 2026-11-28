@@ -89,8 +89,16 @@ def request_signals(store, fin_key: str | list[str], at: datetime | None = None)
 
 def record_signals(loans: list[Loan], as_of: date) -> list[Signal]:
     """Signals from the repayment record itself."""
-    loans = sorted((l for l in loans if l.opened <= as_of), key=lambda l: l.opened)
+    guaranteed = [l for l in loans if not l.own and l.opened <= as_of]
+    loans = sorted((l for l in loans if l.own and l.opened <= as_of), key=lambda l: l.opened)
     out = []
+    behind = [l for l in guaranteed if l.is_open(as_of) and l.currently_overdue_days(as_of) > 30]
+    if behind:
+        # Someone else's loan, so it never changes the person's score. The lender should still know:
+        # the person may be asked to repay it.
+        out.append(Signal("GUARANTEE_OVERDUE", "warning",
+                          f"The person guarantees {len(behind)} loan{'s' if len(behind) > 1 else ''} more than 30 days "
+                          "overdue. They may be asked to repay it."))
     new_90 = [l for l in loans if (as_of - l.opened).days <= 90]
     if len(new_90) >= 3:
         out.append(Signal("MANY_NEW_LOANS", "warning", f"{len(new_90)} loans opened in the last 90 days."))

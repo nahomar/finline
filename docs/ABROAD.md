@@ -53,9 +53,10 @@ moments things go wrong: a stolen identity, a refusal, a forgotten consent, a bi
 
 ## Not taken yet
 
-- **A signed copy of the record the person can carry.** The EU's digital identity wallet will hold
-  signed attestations a person shows anywhere. A signed record summary could let a lender that
-  has not joined yet trust a record. It needs a lawyer's view on consent, so it waits.
+- **A signed copy of the record the person can carry. Taken in 0.11.** The EU's digital identity wallet
+  holds signed attestations a person shows anywhere. FaydaScore now issues the record the same way
+  (SD-JWT VC, delivered by OpenID4VCI) for Fayda's MOSIP-based wallets. The person shows only the facts
+  they choose. A lawyer should still confirm the consent wording.
 - **An independent body to hear appeals.** The US has the CFPB and Singapore has MAS supervising
   bureaus. In Ethiopia this is the National Bank's call.
 - **Affordability.** Singapore caps unsecured debt by income, and EU lenders must check income and

@@ -113,6 +113,9 @@ class Settings:
     explore_share: float = 0.0
     explore_lenders: tuple = ()
     challenger2: object | None = None
+    esignet: object | None = None        # "Sign in with Fayda"; None until FAYDASCORE_ESIGNET_* are set
+    issuer_pem: str | None = None        # Ed25519 key that signs records for wallets
+    public_url: str | None = None        # where this service is reached, named in every signed record
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] = os.environ) -> "Settings":
@@ -163,7 +166,29 @@ class Settings:
             explore_share=float(env.get("FAYDASCORE_EXPLORE_SHARE") or 0),
             explore_lenders=tuple(x.strip() for x in env.get("FAYDASCORE_EXPLORE_LENDERS", "").split(",") if x.strip()),
             challenger2=_challenger2_from_env(env),
+            esignet=_esignet_from_env(env),
+            issuer_pem=_read(env.get("FAYDASCORE_ISSUER_KEY")),
+            public_url=_public_url(env.get("FAYDASCORE_PUBLIC_URL"), demo),
         )
+
+
+def _read(path: str | None) -> str | None:
+    if not path:
+        return None
+    with open(path, encoding="utf-8") as f:
+        return f.read()
+
+
+def _public_url(url: str | None, demo: bool) -> str | None:
+    if url and not demo and not url.startswith("https://"):
+        raise RuntimeError("FAYDASCORE_PUBLIC_URL must start with https:// outside demo mode.")
+    return url.rstrip("/") if url else None
+
+
+def _esignet_from_env(env: Mapping[str, str]):
+    from .esignet import ESignet, ESignetSettings
+    settings = ESignetSettings.from_env(dict(env))
+    return ESignet(settings) if settings else None
 
 
 def _challenger2_from_env(env: Mapping[str, str]):

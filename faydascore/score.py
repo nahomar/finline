@@ -78,7 +78,10 @@ NO_HISTORY = ("Not enough repayment history to score. Offer the starter path: "
 
 
 def facts(loans: list[Loan], as_of: date) -> dict:
-    loans = sorted((l for l in loans if l.opened <= as_of), key=lambda l: l.opened)
+    # Only the person's own loans describe how they repay. Loans they guarantee are counted
+    # separately and never move the score.
+    guaranteed = [l for l in loans if not l.own and l.opened <= as_of]
+    loans = sorted((l for l in loans if l.own and l.opened <= as_of), key=lambda l: l.opened)
     due = [i for l in loans for i in l.instalments if i.is_due(as_of)]
     repaid = [l for l in loans if l.repaid_in_full(as_of)]
     open_loans = [l for l in loans if l.is_open(as_of)]
@@ -98,6 +101,10 @@ def facts(loans: list[Loan], as_of: date) -> dict:
         "worst_current_overdue_days": max((l.currently_overdue_days(as_of) for l in open_loans), default=0),
         "lenders": sorted({l.lender_id for l in loans}),
         "worst_status": max((l.status for l in loans), key=STATUS_ORDER.index, default="normal"),
+        "group_loans": sum(1 for l in loans if l.group_id),
+        "group_loans_repaid": sum(1 for l in repaid if l.group_id),
+        "guarantees_open": sum(1 for l in guaranteed if l.is_open(as_of)),
+        "guarantees_overdue_30": sum(1 for l in guaranteed if l.is_open(as_of) and l.currently_overdue_days(as_of) > 30),
         # reported only when lenders send them; the large study showed these matter most
         "debt_now": sum(l.balance for l in open_loans if l.balance is not None) if any(l.balance is not None for l in open_loans) else None,
         "debt_to_limit": (sum(l.balance or 0 for l in open_loans if l.limit) / sum(l.limit for l in open_loans if l.limit))

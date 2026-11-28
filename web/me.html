@@ -94,6 +94,7 @@
       <div style="flex:2;min-width:220px"><label for="who" data-label="who">Person (Fayda number)</label><select id="who"></select></div>
       <div style="flex:1;min-width:140px"><label for="lang" data-label="lang">Language</label><select id="lang"><option value="en">English</option><option value="am">አማርኛ (draft)</option></select></div>
       <button id="open" style="margin-top:0" data-label="open">Open with a Fayda check</button>
+      <button id="fayda" class="plain" style="margin-top:0" data-label="signin_fayda" hidden>Sign in with Fayda</button>
     </div>
     <div id="msg"></div>
     <p class="fine" id="draft"></p>
@@ -107,6 +108,12 @@
     <h2 style="margin-top:16px" data-label="consents">Who may see my record</h2><ul class="hist" id="consents"></ul>
     <h2 style="margin-top:16px" data-label="holders">Lenders that hold my loans</h2><ul class="hist" id="holders"></ul>
     <div class="row"><button id="lock" class="plain"></button><button id="alert" class="plain"></button></div>
+    <h2 style="margin-top:16px" data-label="wallet_title">A signed copy of my record</h2>
+    <p class="fine" data-label="wallet_note">It works for 30 days. You can stop it sooner.</p>
+    <div class="row"><button id="walletAdd" class="plain" data-label="wallet_add">Add to my Fayda wallet</button>
+      <button id="walletCopy" class="plain" data-label="wallet_copy">Get a signed copy to share</button></div>
+    <div id="walletOut"></div>
+    <ul class="hist" id="records"></ul>
   </section>
 </main>
 <script>
@@ -143,11 +150,14 @@ async function show() {
     ? `<tr><th>${esc(W.col_lender)}</th><th>${esc(W.col_loan)}</th><th>${esc(W.col_amount)}</th><th>${esc(W.col_opened)}</th><th>${esc(W.col_payments)}</th><th>${esc(W.col_status)}</th></tr>` +
       p.loans.map(l => {
         const paid = l.instalments.filter(i => i.paid).length;
-        return `<tr><td>${esc(l.lender_id)}</td><td>${esc(l.loan_id)}</td><td>${Number(l.principal).toLocaleString()}</td><td>${esc(l.opened)}</td><td>${esc(fmt(W.paid_of, { paid, total: l.instalments.length }))}</td><td>${esc(W["status." + l.status] || l.status)}</td></tr>`;
+        return `<tr><td>${esc(l.lender_id)}</td><td>${esc(l.loan_id)}</td><td>${Number(l.principal).toLocaleString()}</td><td>${esc(l.opened)}</td><td>${esc(fmt(W.paid_of, { paid, total: l.instalments.length }))}</td><td>${esc(W["status." + l.status] || l.status)}${l.role === "guarantor" ? " · " + esc(W.guarantor) : ""}${l.group_id ? " · " + esc(W.group) : ""}</td></tr>`;
       }).join("")
     : "<tr><td>–</td></tr>";
   $("looked").innerHTML = p.who_has_looked.length
-    ? p.who_has_looked.map(h => `<li>${esc(h.shown)} · ${esc(h.lender_id)} · ${h.event === "check" ? esc(fmt(W.looked_for, { purpose: h.detail.purpose || "" })) : esc(W.was_refused)}</li>`).join("")
+    ? p.who_has_looked.map(h => `<li>${esc(h.shown)} · ${esc(h.lender_id)} · ${esc(
+        h.event === "check" ? fmt(W.looked_for, { purpose: h.detail.purpose || "" })
+        : h.event === "record_verified" ? W.verified_record
+        : h.event === "cashflow_viewed" ? W.cashflow_viewed : W.was_refused)}</li>`).join("")
     : `<li>${esc(W.none)}</li>`;
   $("decisions").innerHTML = p.decisions.map(d => `<li>${esc(d.shown)} · ${esc(d.lender_id)} · ${esc(
       d.approved ? W.approved : d.lowered_by.length ? fmt(W.refused, { reasons: d.lowered_by.join("; ") }) : W.refused_clean)}${
@@ -168,6 +178,7 @@ async function show() {
   alertOn = !!p.fraud_alert_until;
   $("lock").textContent = unlocksAt ? W.keep_locked : locked ? W.unlock : W.lock;
   $("alert").textContent = alertOn ? W.alert_off : W.alert;
+  await showRecords();
   $("msg").innerHTML = (unlocksAt ? `<div class="msg ok">${esc(fmt(W.unlock_wait, { when: p.unlocks_at_shown }))}</div>`
                        : locked ? `<div class="msg ok">${esc(W.locked)}</div>` : "") +
     (alertOn ? `<div class="msg ok">${esc(fmt(W.alert_on, { until: p.fraud_alert_until_shown }))}</div>` : "");
@@ -189,7 +200,8 @@ document.addEventListener("click", async (ev) => {
   const auth = { ...J, Authorization: "Bearer " + token };
   try {
     if (a) {
-      const code = $("code-" + a.dataset.agree).value.trim();
+      // Just after "Sign in with Fayda" no code is needed: that sign-in was itself a Fayda check.
+      const code = $("code-" + a.dataset.agree).value.trim() || null;
       await call("POST", `/v1/me/consents/${encodeURIComponent(a.dataset.agree)}/confirm`, { code }, auth);
       return show();
     }
@@ -204,6 +216,60 @@ document.addEventListener("click", async (ev) => {
 });
 // Locking is immediate; unlocking waits 24 hours, and "Keep it locked" cancels a waiting unlock.
 $("lock").onclick = async () => { await call("POST", "/v1/me/lock", { locked: !locked || !!unlocksAt }, { ...J, Authorization: "Bearer " + token }); show(); };
+// ---- a signed copy of the record (credentials.py) ------------------------------------------
+const FACTS = ["score", "band", "reasons", "loans_repaid", "on_time_percent", "loans_open_now"];
+const factName = d => { try { return JSON.parse(atob(d.replace(/-/g, "+").replace(/_/g, "/")))[1]; } catch { return ""; } };
+let record = null;
+async function showRecords() {
+  const list = await call("GET", "/v1/me/credentials", null, { Authorization: "Bearer " + token });
+  $("records").innerHTML = list.map(r => `<li>${esc(r.issued_at.slice(0, 10))} · ${esc(r.jti.slice(0, 8))}${r.stopped ? " · " + esc(W.wallet_stopped) : ""}${
+    r.working ? ` <button class="plain" data-stop="${esc(r.jti)}" ${small}>${esc(W.wallet_stop)}</button>` : ""}</li>`).join("");
+}
+function sharedText() {
+  const [jwt, ...rest] = record.split("~");
+  const keep = new Set([...document.querySelectorAll("input[data-fact]:checked")].map(i => i.dataset.fact));
+  return jwt + "~" + rest.filter(d => d && keep.has(factName(d))).map(d => d + "~").join("");
+}
+$("walletCopy").onclick = async () => {
+  const r = await call("POST", "/v1/me/credential", { language: $("lang").value }, { ...J, Authorization: "Bearer " + token });
+  record = r.credential;
+  $("walletOut").innerHTML = `<p class="fine">${esc(W.wallet_choose)}</p><div class="row">${FACTS.map(f =>
+    `<label style="display:flex;gap:6px;align-items:center"><input type="checkbox" data-fact="${f}" ${f === "band" ? "checked" : ""}> ${esc(W["fact_" + f] || f)}</label>`).join("")}</div>
+    <textarea id="shared" readonly rows="4" style="width:100%;margin-top:8px;font-family:monospace;font-size:.75rem"></textarea>
+    <button id="copyShared" class="plain" ${small}>${esc(W.copy)}</button>`;
+  const update = () => { $("shared").value = sharedText(); };
+  document.querySelectorAll("input[data-fact]").forEach(i => i.onchange = update);
+  update();
+  $("copyShared").onclick = () => navigator.clipboard?.writeText($("shared").value).catch(() => $("shared").select());
+  showRecords();
+};
+$("walletAdd").onclick = async () => {
+  const o = await call("POST", "/v1/me/credential-offer", {}, { ...J, Authorization: "Bearer " + token });
+  $("walletOut").innerHTML = `${o.qr_svg || ""}<p class="fine">${esc(fmt(W.wallet_pin, { pin: o.pin }))}</p>
+    <p class="fine" style="word-break:break-all">${esc(o.offer_uri)}</p>`;
+};
+document.addEventListener("click", async (ev) => {
+  const b = ev.target.closest("button[data-stop]");
+  if (!b) return;
+  await call("POST", `/v1/me/credentials/${encodeURIComponent(b.dataset.stop)}/stop`, {}, { ...J, Authorization: "Bearer " + token });
+  showRecords();
+});
+
+// ---- Sign in with Fayda (eSignet): Fayda sends the person back with a one-use ticket after # -----
+$("fayda").onclick = () => { location.href = "/v1/me/fayda/start?language=" + $("lang").value; };
+call("GET", "/health").then(h => { $("fayda").hidden = !h.fayda_sign_in; });
+(async () => {
+  const hash = new URLSearchParams(location.hash.slice(1));
+  if (hash.has("ticket") || hash.has("fayda")) history.replaceState(null, "", location.pathname);
+  if (hash.get("fayda") === "failed") { await applyLabels(); $("msg").innerHTML = `<div class="msg err">${esc(W.fayda_failed)}</div>`; }
+  if (hash.has("ticket")) {
+    try {
+      token = (await call("POST", "/v1/me/session/ticket", { ticket: hash.get("ticket") })).token;
+      await applyLabels(); await show();
+    } catch (e) { $("msg").innerHTML = `<div class="msg err">${esc(e.message)}</div>`; }
+  }
+})();
+
 applyLabels();
 call("GET", "/demo/people").then(people => { $("who").innerHTML = people.map(p => `<option value="${esc(p.fin)}">${esc(p.fin)} · ${esc(p.label)}</option>`).join(""); });
 </script>

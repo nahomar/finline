@@ -2212,3 +2212,328 @@ def test_a_lender_sends_its_customer_list_and_only_listed_people_are_asked(tmp_p
     again.post(f"/v1/consents/{r['consent_id']}/confirm", json={"fin": FIN, "code": r["demo_code"]})
     again.post("/v1/checks", headers=B, json={"fin": FIN, "consent_id": r["consent_id"]})
     assert seen == [FIN, FIN]                              # the list survives a restart
+
+
+# ================================================================ added with version 0.11: what lenders and wallets need
+import hashlib
+import secrets as _secrets
+from urllib.parse import parse_qs, urlparse
+
+import httpx
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import ec, rsa
+
+from faydascore import cashflow, jose, limits
+from faydascore import credentials as vc
+from faydascore.calibration import fit, wilson
+from faydascore.esignet import ESignet, ESignetSettings
+from faydascore.monitor import record_signals as _record_signals
+from faydascore.score import facts as _facts
+
+
+def guaranteed_overdue(loan_id="G1"):
+    opened = TODAY - timedelta(days=150)
+    inst = (Instalment(opened + timedelta(days=30), 2500.0, opened + timedelta(days=30)),
+            Instalment(opened + timedelta(days=60), 2500.0, None))          # about 90 days overdue on TODAY
+    return Loan(loan_id, "mfi-c", 5000.0, opened, inst, role="guarantor")
+
+
+def test_a_loan_the_person_guarantees_never_moves_their_score_but_the_lender_is_told():
+    own = [loan(f"L{i}", 100 + 90 * i) for i in range(4)]
+    base, with_g = score(own, TODAY), score(own + [guaranteed_overdue()], TODAY)
+    assert with_g.score == base.score and with_g.reasons == base.reasons
+    f = _facts(own + [guaranteed_overdue()], TODAY)
+    assert f["loans_total"] == 4 and f["guarantees_open"] == 1 and f["guarantees_overdue_30"] == 1
+    assert "GUARANTEE_OVERDUE" in [s.code for s in _record_signals(own + [guaranteed_overdue()], TODAY)]
+    assert not score([guaranteed_overdue()], TODAY).usable              # someone else's loan is not one's own history
+
+
+def test_group_loans_count_as_the_members_own_and_travel_in_files_and_live_answers(tmp_path):
+    group = Loan("GR1", "mfi-c", 3000.0, TODAY - timedelta(days=200), loan("x", 200).instalments, group_id="G-17")
+    f = _facts([group], TODAY)
+    assert f["group_loans"] == 1 and f["group_loans_repaid"] == 1 and f["loans_repaid"] == 1
+    assert Loan.from_dict(group.to_dict()) == group and Loan.from_dict(guaranteed_overdue().to_dict()).role == "guarantor"
+    with pytest.raises(ValueError):
+        Loan("X", "a", 1.0, TODAY, (), role="cosigner")
+    text = ("fin,loan_id,principal,opened,due,amount,paid,role,group_id\n"
+            "100000000001,M1,3000,2026-03-01,2026-04-01,1500,2026-04-01,,G-17\n"
+            "100000000001,M1,3000,2026-03-01,2026-05-01,1500,2026-05-01,,G-17\n"
+            "100000000001,M2,4000,2026-02-01,2026-03-01,4000,,guarantor,\n")
+    path = tmp_path / "mfi.csv"
+    path.write_text(text)
+    got = {l.loan_id: l for l in CsvLender("mfi-c", "MFI C", path).fetch("100000000001")}
+    assert got["M1"].group_id == "G-17" and got["M1"].own and got["M2"].role == "guarantor"
+    assert check_file(text)["passed"]
+    bad = text.replace(",guarantor,", ",cosigner,")
+    assert not check_file(bad)["passed"]
+    path.write_text(bad)
+    with pytest.raises(ValueError):
+        CsvLender("mfi-c", "MFI C", path)
+
+
+def wallet_statement(months=6, salary=9000.0, steady=True):
+    rows, bal = [], 500.0
+    start = TODAY - timedelta(days=30 * months)
+    for m in range(months):
+        d = start + timedelta(days=30 * m + 1)
+        pay = salary if steady or m % 2 == 0 else salary * 0.2
+        bal += pay
+        rows.append({"date": d.isoformat(), "amount": pay, "balance": bal, "kind": "salary", "description": "Employer PLC"})
+        for k in range(4):
+            bal -= 1200.0
+            rows.append({"date": (d + timedelta(days=5 + 6 * k)).isoformat(), "amount": -1200.0, "balance": bal, "kind": "merchant"})
+        bal -= 800.0
+        rows.append({"date": (d + timedelta(days=20)).isoformat(), "amount": -800.0, "balance": bal, "kind": "loan_repayment"})
+    return rows
+
+
+def test_a_cash_flow_view_reads_only_amounts_and_dates():
+    f = cashflow.facts(cashflow.parse(wallet_statement()), TODAY)
+    assert f["typical_monthly_income"] == 9000.0 and f["income_steady_months"] == f["months_used"] >= 3
+    assert f["monthly_loan_repayments_now"] == 800.0
+    assert f["affordable_monthly_instalment"] == round(0.3 * 9000 - 800, 2)
+    assert cashflow.view(f)["label"] == "steady"
+    assert cashflow.view(cashflow.facts(cashflow.parse(wallet_statement(steady=False)), TODAY))["label"] == "uneven"
+    assert cashflow.view(cashflow.facts(cashflow.parse(wallet_statement(months=1)), TODAY))["label"] == "too little data"
+    assert "Employer" not in repr(cashflow.parse(wallet_statement()))           # descriptions are dropped on arrival
+    with pytest.raises(ValueError):
+        cashflow.parse([{"date": "yesterday", "amount": 1}])
+
+
+def test_a_lender_gets_a_cash_flow_view_under_the_same_consent_and_the_statement_is_not_kept(client):
+    cid, before = consented_check(client, FIN)
+    rows = wallet_statement(salary=9137.5)
+    r = client.post("/v1/cashflow", headers=B, json={"fin": FIN, "consent_id": cid, "transactions": rows})
+    assert r.status_code == 200 and r.json()["view"]["label"] == "steady" and "never changes" in r.json()["note"]
+    assert client.post("/v1/cashflow", headers=A, json={"fin": FIN, "consent_id": cid, "transactions": rows}).status_code == 403
+    dump = "\n".join(client.app.state.service.store.db.iterdump())
+    assert "9137.5" not in dump and "Employer" not in dump                # nothing from the statement was stored
+    _, after = consented_check(client, FIN)
+    assert after["score"] == before["score"]                               # and the score did not move
+    looked = client.get("/v1/me/record", headers=signed_in(client, FIN)).json()["who_has_looked"]
+    assert any(h["event"] == "cashflow_viewed" for h in looked)            # the person sees it
+
+
+def test_default_rates_have_a_range_and_never_rise_with_the_score():
+    low, high = wilson(25, 100)
+    assert low < 0.25 < high and high - low > 0.1
+    rows = [(s, s < 40 if s % 3 else s < 60) for s in range(100) for _ in range(5)]
+    rates = [g["default_rate"] for g in fit(rows)]
+    assert rates == sorted(rates, reverse=True)
+    with pytest.raises(ValueError):
+        fit(rows[:50])
+
+
+def test_a_lender_calibrates_default_rates_on_its_own_loans_and_gets_a_suggested_limit(client):
+    _, before = consented_check(client, FIN)
+    assert before["default_rate"]["checked_in_ethiopia"] is False and "band" in before["default_rate"]["measured_on"]
+    assert before["suggested_limit"]["amount"] > 0 and "never refuses" in before["suggested_limit"]["note"]
+    outcomes = [[s, int(s < 50)] for s in range(100) for _ in range(3)]
+    assert client.post("/v1/lender/calibration", headers=B, json={"outcomes": outcomes[:10]}).status_code == 400
+    assert client.post("/v1/lender/calibration", headers=B, json={"outcomes": outcomes}).json()["people"] == 300
+    _, after = consented_check(client, FIN)
+    assert after["default_rate"]["checked_in_ethiopia"] is True and after["default_rate"]["default_rate"] == 0.0
+    assert after["score"] == before["score"]
+
+
+def test_the_suggested_limit_grows_with_repayment_and_is_cut_to_what_income_can_carry():
+    assert limits.suggest(False, None, 0)["amount"] == limits.STARTER_AMOUNT
+    assert limits.suggest(True, "strong", 5000)["amount"] == 10000
+    assert limits.suggest(True, "weak", 5000)["amount"] == 5000
+    cut = limits.suggest(True, "strong", 5000, affordable_instalment=700, months=6)
+    assert cut["amount"] == 4200 and len(cut["basis"]) == 2
+
+
+def _decoded(credential):
+    token, *ds = credential.split("~")
+    parts = [jose.b64url_decode(p) for p in token.split(".")[:2]] + [jose.b64url_decode(d) for d in ds if d]
+    return b" ".join(parts).decode(errors="replace")
+
+
+def test_a_signed_record_shows_only_what_the_person_chooses_and_cannot_be_altered(client):
+    me = signed_in(client, FIN)
+    issued = client.post("/v1/me/credential", headers=me, json={"language": "en"}).json()
+    full = issued["credential"]
+    assert FIN not in _decoded(full)                                       # no Fayda number inside
+    key = client.get("/.well-known/jwt-vc-issuer").json()["jwks"]["keys"][0]
+    only_band = vc.present(full, {"band"})
+    offline = vc.verify(only_band, key, fin=FIN)                           # a lender can check it without asking
+    assert offline["valid"] and offline["facts"] == {"band": "strong"} and offline["holder_matches_fin"]
+    assert not vc.verify(only_band, key, fin="100000000002")["valid"]      # it is not someone else's record
+    forged = full.split("~")[0] + "~" + vc._disclosure("score", 99) + "~"
+    assert not vc.verify(forged, key)["valid"]                             # an added fact is caught
+    assert vc.verify(only_band, key, now=time.time() + 31 * 86400)["problems"] == ["The record has expired."]
+    r = client.post("/v1/credentials/verify", headers=B, json={"presentation": only_band, "fin": FIN}).json()
+    assert r["valid"]
+    looked = client.get("/v1/me/record", headers=me).json()["who_has_looked"]
+    assert any(h["event"] == "record_verified" for h in looked)            # the person sees who checked it
+    assert client.post(f"/v1/me/credentials/{issued['jti']}/stop", headers=me).json()["stopped"]
+    again = client.post("/v1/credentials/verify", headers=B, json={"presentation": only_band}).json()
+    assert not again["valid"] and any("stopped" in p for p in again["problems"])
+    assert client.get("/v1/me/credentials", headers=me).json()[0]["stopped"]
+
+
+def test_a_wallet_receives_the_record_through_openid4vci_and_must_sign_when_showing_it(client):
+    me = signed_in(client, FIN)
+    offer = client.post("/v1/me/credential-offer", headers=me).json()
+    assert offer["qr_svg"].startswith("<svg") and len(offer["pin"]) == 6
+    o = json.loads(parse_qs(urlparse(offer["offer_uri"]).query)["credential_offer"][0])
+    meta = client.get("/.well-known/openid-credential-issuer").json()
+    assert o["credential_issuer"] == meta["credential_issuer"] and "FaydaScoreRecord" in meta["credential_configurations_supported"]
+    code = o["grants"]["urn:ietf:params:oauth:grant-type:pre-authorized_code"]["pre-authorized_code"]
+    grant = {"grant_type": "urn:ietf:params:oauth:grant-type:pre-authorized_code", "pre-authorized_code": code}
+    wrong = "000000" if offer["pin"] != "000000" else "111111"
+    assert client.post("/token", data={**grant, "tx_code": wrong}).status_code == 400
+    tok = client.post("/token", data={**grant, "tx_code": offer["pin"]}).json()
+    assert client.post("/token", data={**grant, "tx_code": offer["pin"]}).status_code == 400   # one use only
+    wallet = ec.generate_private_key(ec.SECP256R1())
+
+    def proof(nonce):
+        return jose.sign({"aud": meta["credential_issuer"], "iat": int(time.time()), "nonce": nonce}, wallet,
+                         {"typ": "openid4vci-proof+jwt", "jwk": jose.public_jwk(wallet)})
+
+    auth = {"Authorization": f"Bearer {tok['access_token']}"}
+    assert client.post("/credential", headers=auth, json={"proof": {"proof_type": "jwt", "jwt": proof("old")}}).status_code == 400
+    got = client.post("/credential", headers=auth, json={"credential_configuration_id": "FaydaScoreRecord",
+                                                          "proofs": {"jwt": [proof(tok["c_nonce"])]}})
+    assert got.status_code == 200
+    cred = got.json()["credentials"][0]["credential"]
+    key = client.get("/.well-known/jwt-vc-issuer").json()["jwks"]["keys"][0]
+    assert not vc.verify(vc.present(cred, {"band"}), key)["valid"]        # a wallet record must be signed when shown
+    shown = vc.present(cred, {"band", "score"}, holder_key=wallet, audience="lender-b", nonce="n-123")
+    ok = vc.verify(shown, key, fin=FIN, audience="lender-b", nonce="n-123")
+    assert ok["valid"] and ok["key_binding"] == "verified" and set(ok["facts"]) == {"band", "score"}
+    thief = ec.generate_private_key(ec.SECP256R1())
+    assert not vc.verify(vc.present(cred, {"band"}, holder_key=thief, audience="lender-b"), key)["valid"]
+    assert not vc.verify(shown, key, audience="lender-a", nonce="n-123")["valid"]   # made for another lender
+    assert client.post("/credential", headers=auth, json={"proofs": {"jwt": [proof(tok["c_nonce"])]}}).status_code == 401
+    nonce = client.post("/nonce").json()["c_nonce"]                         # the newer nonce endpoint works too
+    assert vc.check_proof(proof(nonce), meta["credential_issuer"], client.app.state.records.use_nonce) == jose.public_jwk(wallet)
+
+
+def test_three_wrong_wallet_pins_end_the_offer(client):
+    me = signed_in(client, FIN)
+    offer = client.post("/v1/me/credential-offer", headers=me).json()
+    code = parse_qs(urlparse(offer["offer_uri"]).query)["credential_offer"][0]
+    code = json.loads(code)["grants"]["urn:ietf:params:oauth:grant-type:pre-authorized_code"]["pre-authorized_code"]
+    grant = {"grant_type": "urn:ietf:params:oauth:grant-type:pre-authorized_code", "pre-authorized_code": code}
+    wrong = "000000" if offer["pin"] != "000000" else "111111"
+    for _ in range(3):
+        assert client.post("/token", data={**grant, "tx_code": wrong}).status_code == 400
+    assert client.post("/token", data={**grant, "tx_code": offer["pin"]}).status_code == 400
+
+
+class FakeESignet:
+    """Fayda's eSignet, as far as this service sees it: discovery, keys, token and user-info."""
+
+    base = "https://esignet.fayda.example"
+
+    def __init__(self, fin=FIN):
+        self.key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        self.rp_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)   # FaydaScore's registered key
+        self.fin, self.codes, self.mode = fin, {}, "ok"
+
+    def settings(self):
+        pem = self.rp_key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+                                        serialization.NoEncryption()).decode()
+        return ESignetSettings(self.base, "faydascore-client", pem, "http://testserver/v1/me/fayda/callback")
+
+    def authorize(self, location):
+        """What Fayda's page does once the person has proved who they are."""
+        q = parse_qs(urlparse(location).query)
+        code = _secrets.token_urlsafe(8)
+        self.codes[code] = (q["nonce"][0], q["code_challenge"][0])
+        return code, q["state"][0]
+
+    def handler(self, request):
+        url, b = str(request.url), self.base
+        if url.endswith("/.well-known/openid-configuration"):
+            return httpx.Response(200, json={"issuer": b, "authorization_endpoint": b + "/authorize",
+                                             "token_endpoint": b + "/v1/esignet/oauth/v2/token",
+                                             "userinfo_endpoint": b + "/v1/esignet/oidc/userinfo",
+                                             "jwks_uri": b + "/v1/esignet/oauth/.well-known/jwks.json"})
+        if url.endswith("jwks.json"):
+            return httpx.Response(200, json={"keys": [{**jose.public_jwk(self.key), "kid": "fayda-1", "use": "sig"}]})
+        if url.endswith("/token"):
+            form = {k: v[0] for k, v in parse_qs(request.content.decode()).items()}
+            try:
+                jose.verify(form["client_assertion"], self.rp_key.public_key(), algs=("RS256",))
+                nonce, challenge = self.codes.pop(form["code"])
+            except (jose.JoseError, KeyError):
+                return httpx.Response(401, json={"error": "invalid_client"})
+            if jose.b64url(hashlib.sha256(form["code_verifier"].encode()).digest()) != challenge:
+                return httpx.Response(400, json={"error": "invalid_grant"})
+            now = int(time.time())
+            signer = rsa.generate_private_key(public_exponent=65537, key_size=2048) if self.mode == "forged" else self.key
+            idt = jose.sign({"iss": b, "aud": "faydascore-client", "sub": "psut-123", "iat": now, "exp": now + 300,
+                             "nonce": "other" if self.mode == "wrong_nonce" else nonce}, signer, {"kid": "fayda-1"})
+            return httpx.Response(200, json={"id_token": idt, "access_token": "at-1", "token_type": "Bearer"})
+        if url.endswith("/userinfo"):
+            if request.headers.get("authorization") != "Bearer at-1":
+                return httpx.Response(401)
+            if self.mode == "encrypted":
+                return httpx.Response(200, text="a.b.c.d.e", headers={"content-type": "application/jwt"})
+            claims = {"sub": "psut-123", "name": "Made Up Person"}
+            if self.mode != "no_fin":
+                claims["individual_id"] = self.fin
+            return httpx.Response(200, text=jose.sign(claims, self.key, {"kid": "fayda-1"}), headers={"content-type": "application/jwt"})
+        return httpx.Response(404)
+
+
+def test_sign_in_with_fayda_then_agree_to_a_request_without_a_second_code():
+    fake = FakeESignet()
+    c = TestClient(create_app(demo=True, secret="s", esignet=ESignet(fake.settings(), transport=httpx.MockTransport(fake.handler))))
+    assert c.get("/health").json()["fayda_sign_in"]
+    start = c.get("/v1/me/fayda/start", follow_redirects=False)
+    loc = start.headers["location"]
+    q = parse_qs(urlparse(loc).query)
+    assert start.status_code == 302 and loc.startswith(fake.base + "/authorize?")
+    assert q["code_challenge_method"] == ["S256"] and "individual_id" in q["claims"][0]
+    code, state = fake.authorize(loc)
+    back = c.get(f"/v1/me/fayda/callback?code={code}&state={state}", follow_redirects=False)
+    assert back.headers["location"].startswith("/me#ticket=")
+    ticket = back.headers["location"].split("ticket=", 1)[1]
+    tok = c.post("/v1/me/session/ticket", json={"ticket": ticket}).json()
+    assert tok["method"] == "fayda_sign_in"
+    assert c.post("/v1/me/session/ticket", json={"ticket": ticket}).status_code == 401     # one use
+    me = {"Authorization": f"Bearer {tok['token']}"}
+    assert c.get("/v1/me/record", headers=me).json()["score"] is not None
+    r = c.post("/v1/consents", headers=B, json={"fin": FIN, "purpose": "Loan application"}).json()
+    assert c.post(f"/v1/me/consents/{r['consent_id']}/confirm", headers=me, json={}).json()["status"] == "active"
+    assert c.get(f"/v1/me/fayda/callback?code={code}&state={state}", follow_redirects=False).headers["location"] == "/me#fayda=failed"
+    plain = signed_in(c, FIN)                                                  # signed in with a code, not Fayda's page
+    r2 = c.post("/v1/consents", headers=B, json={"fin": FIN, "purpose": "Second loan"}).json()
+    assert c.post(f"/v1/me/consents/{r2['consent_id']}/confirm", headers=plain, json={}).status_code == 401
+
+
+def test_sign_in_with_fayda_refuses_anything_it_cannot_check():
+    fake = FakeESignet()
+    c = TestClient(create_app(demo=True, secret="s", esignet=ESignet(fake.settings(), transport=httpx.MockTransport(fake.handler))))
+    for mode in ("forged", "wrong_nonce", "no_fin", "encrypted"):
+        fake.mode = mode
+        code, state = fake.authorize(c.get("/v1/me/fayda/start", follow_redirects=False).headers["location"])
+        assert c.get(f"/v1/me/fayda/callback?code={code}&state={state}", follow_redirects=False).headers["location"] == "/me#fayda=failed", mode
+    assert TestClient(create_app(demo=True, secret="s")).get("/v1/me/fayda/start", follow_redirects=False).status_code == 404
+    with pytest.raises(ValueError):
+        ESignet(ESignetSettings("http://esignet.example", "c", fake.settings().private_key_pem, "x"))   # https only
+
+
+def test_every_phone_menu_screen_fits_a_basic_phone_in_each_language():
+    from faydascore.i18n import fit_screen, screen_limit, sms_parts
+    assert screen_limit("Bank B asks") == 182 and screen_limit("ባንክ") == 80          # one Ge'ez letter halves the room
+    assert sms_parts("a" * 160) == 1 and sms_parts("a" * 161) == 2 and sms_parts("ሀ" * 70) == 1 and sms_parts("ሀ" * 71) == 2
+    long_lender = InMemoryLender("lender-cbe", "Commercial Bank of Ethiopia, Addis Ababa main branch")
+    app = create_app(demo=True, secret="s", lenders=[long_lender], lender_keys={"cbe": "lender-cbe"})
+    c = TestClient(app)
+    for lang in ("en", "am"):
+        menu = lambda text, fin=FIN: c.post("/ussd", json={**MENU, "fin": fin, "text": text, "language": lang}).json()["reply"]
+        other = "100000000002" if lang == "en" else "100000000003"
+        screens = [menu("", other)]                                                         # nobody is asking
+        c.post("/v1/consents", headers={"X-Lender-Key": "cbe"},
+               json={"fin": other, "purpose": "Working capital loan for a small shop selling household goods " * 2})
+        screens += [menu("", other), menu("1", other), menu("1*000000", other), menu("8", other), menu("9", other),
+                    menu("0", other)]
+        for screen in screens:
+            shown = screen[4:]                                                              # after CON / END
+            assert len(shown) <= screen_limit(shown), (lang, len(shown), shown)
+        assert "..." in screens[1]                                                          # the long purpose was cut to fit

@@ -92,6 +92,10 @@
   <section class="card"><h2>Pilot measures</h2><p class="sub">FaydaScore group against control group. <b>Any numbers shown here are made up for demonstration. They are not pilot results.</b></p><div class="scroll"><table id="pilot"></table></div>
     <button id="seed" class="plain">Add 40 made-up applications</button></section>
   <section class="card"><h2>Models</h2><p class="sub">The model lenders see, and the challenger scoring the same people silently.</p><div class="grid" id="models"></div><div class="scroll"><table id="cmp"></table></div></section>
+  <section class="card"><h2>Check a signed record</h2><p class="sub">An applicant can show the signed copy of their record from their phone. FaydaScore's signature, its expiry and the applicant's Fayda number are checked. Without asking FaydaScore, the signature can also be checked with the public key at <code>/.well-known/jwt-vc-issuer</code>.</p>
+    <label for="vcText">Record the applicant showed</label><textarea id="vcText" rows="3" style="width:100%;font-family:monospace;font-size:.75rem"></textarea>
+    <div class="row" style="align-items:end"><div style="flex:1;min-width:200px"><label for="vcFin">Applicant's Fayda number</label><input id="vcFin" inputmode="numeric" maxlength="12"></div>
+    <button id="vcCheck">Check it</button></div><div id="vcOut"></div></section>
   <section class="card"><h2>Disputes to answer</h2><p class="sub">Each must be answered within 30 days.</p><div class="scroll"><table id="disputes"></table></div></section>
   <section class="card"><h2>Connecting new lenders</h2><p class="sub">Today's baseline for connecting to Fayda is 14 days.</p><div class="grid" id="onb"></div></section>
   <section class="card"><h2>Problem cases</h2><p class="sub">One case number across phone menu, app, counter and call centre.</p><div class="grid" id="cases"></div></section>
@@ -216,6 +220,13 @@ $("c-queue").onclick = async (ev) => {
 
 load();
 loadCases();
+$("vcCheck").onclick = async () => {
+  const r = await post("/v1/credentials/verify", { presentation: $("vcText").value.trim(), fin: $("vcFin").value.trim() || null });
+  const facts = Object.entries(r.facts || {}).map(([k, v]) => `<tr><td>${esc(k)}</td><td>${esc(typeof v === "object" ? JSON.stringify(v) : v)}</td></tr>`).join("");
+  $("vcOut").innerHTML = r.valid
+    ? `<div class="msg ok">Genuine, issued ${esc((r.issued_at || "").slice(0, 10))}, works until ${esc((r.expires_at || "").slice(0, 10))}. The applicant chose to show:</div><div class="scroll"><table>${facts}</table></div>`
+    : `<div class="msg err">Not accepted: ${esc((r.problems || [r.detail?.message || "unreadable"]).join(" "))}</div>`;
+};
 </script>
 </body>
 </html>

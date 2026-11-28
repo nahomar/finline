@@ -254,9 +254,12 @@ class ConsentStore:
         self.db.execute("UPDATE consents SET status = ? WHERE id = ?", (status, consent_id))
         self.db.commit()
 
-    def activate(self, consent: Consent) -> None:
+    def activate(self, consent: Consent, how: str = "code") -> None:
+        """how: "code" (the Fayda code sent for this request) or "fayda_sign_in" (the person had just
+        signed in on Fayda's own page)."""
         self._set_status(consent.id, "active")
-        self.log("consent_given", fin_key=consent.fin_key, lender_id=consent.lender_id, consent_id=consent.id)
+        self.log("consent_given", fin_key=consent.fin_key, lender_id=consent.lender_id, consent_id=consent.id,
+                 detail={"how": how})
 
     def revoke(self, consent: Consent) -> None:
         self._set_status(consent.id, "revoked")
