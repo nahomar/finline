@@ -1,17 +1,18 @@
-# Tamagn
+# FaydaScore
 
 A person's repayment record, carried to the next lender with their consent, verified with Fayda.
 
-Tamagn (ታማኝ) is Amharic for "trustworthy". Until 28 November 2026 it was called Repayment Passport.
+Until 28 November 2026 it was called Repayment Passport. Fayda is the National ID Program's brand:
+ask the programme for permission before using this name in public.
 Inside the code the package is still `passport/` and settings still start with `PASSPORT_`.
 
 ## What a US lender would call it
 
 In the United States this is a credit report from a consumer reporting agency (a credit bureau). The closest
 kind is a specialty bureau for small digital loans, such as Experian's Clarity Services or Equifax's DataX.
-Tamagn differs in one way: it keeps no database of loans, and asks the lenders each time, with the person's consent.
+FaydaScore differs in one way: it keeps no database of loans, and asks the lenders each time, with the person's consent.
 
-| US term | In Tamagn |
+| US term | In FaydaScore |
 | --- | --- |
 | Credit report, credit file | The person's record, put together for one check |
 | Tradeline (one account on the report) | One loan, with its instalments and status |
@@ -93,7 +94,7 @@ people who defaulted 2.9 times as often as average.
 | Refusal notice | Built. The lender records its decision and gets the notice text, in English and draft Amharic, to send by text message. The service does not hold phone numbers, so it cannot send it itself |
 | Lender connecting itself | Built. A lender passes conformance with a sample file, or by giving its live HTTPS address: the service asks it about the five test people and checks every answer. Addresses inside a private network are refused |
 | Second silent challenger | Built, off by default. A 28-fact gradient-boosted model (`passport/boosted.py`) runs beside the others and is compared, never shown. Needs scikit-learn and a model file you trained, checked by its SHA-256 |
-| Learning approvals | Built, off by default. A lender that agrees in writing can let up to 10% of weak-band applicants in the Tamagn group be marked "approve anyway for learning". The score is never changed |
+| Learning approvals | Built, off by default. A lender that agrees in writing can let up to 10% of weak-band applicants in the FaydaScore group be marked "approve anyway for learning". The score is never changed |
 | Basic-phone menu | Working against the gateway request shape. It answers only a gateway that sends the key in `PASSPORT_USSD_KEY`. Not yet connected to a telecom operator |
 | Languages | English complete. Amharic is a draft that a native speaker must correct. Afaan Oromoo, Tigrinya and Somali are not written; `GET /v1/languages` shows what is missing. Score reasons, and every label on the person's page, are in draft Amharic. The lender screens stay in English |
 | Dates | Shown to people in the Ethiopian calendar |

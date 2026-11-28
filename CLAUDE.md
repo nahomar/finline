@@ -1,4 +1,4 @@
-# Tamagn: instructions for Claude Code
+# FaydaScore: instructions for Claude Code
 
 Read `docs/HANDOFF.md` first. It lists what is built, what is left, and the order to do it in.
 
@@ -14,7 +14,7 @@ Read `docs/HANDOFF.md` first. It lists what is built, what is left, and the orde
 - Words shown to people go in `passport/i18n.py`. Do not invent translations for Afaan Oromoo, Tigrinya or Somali;
   leave them falling back to English until a native speaker supplies them. Amharic is a draft awaiting correction.
 - Write plain, short sentences in docs and in text shown to people.
-- The code is on GitHub at github.com/nahomar/tamagn (private). Push only when the owner asks in that
+- The code is on GitHub at github.com/nahomar/faydascore (private). Push only when the owner asks in that
   conversation. Do not create accounts or enter credentials.
 
 ## Layout

@@ -89,7 +89,7 @@
   <p>What a lender's team sees: the pilot's four measures, warnings to review, disputes to answer, and how new lenders and problem cases are moving.</p>
 </header>
 <main class="one">
-  <section class="card"><h2>Pilot measures</h2><p class="sub">Tamagn group against control group. <b>Any numbers shown here are made up for demonstration. They are not pilot results.</b></p><div class="scroll"><table id="pilot"></table></div>
+  <section class="card"><h2>Pilot measures</h2><p class="sub">FaydaScore group against control group. <b>Any numbers shown here are made up for demonstration. They are not pilot results.</b></p><div class="scroll"><table id="pilot"></table></div>
     <button id="seed" class="plain">Add 40 made-up applications</button></section>
   <section class="card"><h2>Models</h2><p class="sub">The model lenders see, and the challenger scoring the same people silently.</p><div class="grid" id="models"></div><div class="scroll"><table id="cmp"></table></div></section>
   <section class="card"><h2>Disputes to answer</h2><p class="sub">Each must be answered within 30 days.</p><div class="scroll"><table id="disputes"></table></div></section>
@@ -126,7 +126,7 @@ async function load() {
   const m = await get("/v1/pilot/metrics");
   const rows = [["Applicants", "applicants"], ["No bureau record, given a usable score", "no_record_with_usable_score"], ["Approval rate", "approval_rate", pct],
                 ["First instalment paid on time", "first_instalment_on_time_rate", pct], ["Hours to decision (median)", "median_hours_to_decision"], ["Consents completed", "consent_completion_rate", pct]];
-  $("pilot").innerHTML = "<tr><th>Measure</th><th>Tamagn group</th><th>Control group</th></tr>" +
+  $("pilot").innerHTML = "<tr><th>Measure</th><th>FaydaScore group</th><th>Control group</th></tr>" +
     rows.map(([label, k, f]) => `<tr><td>${label}</td><td>${esc(f ? f(m.passport[k]) : m.passport[k] ?? "–")}</td><td>${esc(f ? f(m.control[k]) : m.control[k] ?? "–")}</td></tr>`).join("");
   const h = await get("/health"), c = await get("/v1/models/comparison"), d = await get("/v1/models/drift");
   $("models").innerHTML = tile("Shown to lenders", h.model) + tile("Challenger", h.challenger) + tile("Checks, last 90 days", c.checks) + tile("Score drift", d.status);

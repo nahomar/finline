@@ -270,7 +270,7 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
         if gateway is None:
             log.warning("The phone menu is off. Set PASSPORT_USSD_KEY to switch it on.")
 
-    app = FastAPI(title="Tamagn", version="0.10.0")
+    app = FastAPI(title="FaydaScore", version="0.10.0")
     app.state.service, app.state.pilot, app.state.identity, app.state.demo = service, pilot, identity, demo
     app.state.cases, app.state.onboarding, app.state.sessions = cases, onboarding, sessions
 

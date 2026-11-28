@@ -46,7 +46,7 @@ Repayment by score group:
 - It shows the fitted model can score people the points table cannot (1,614 more people).
 - It does **not** show how either model performs in Ethiopia. Borrowers, loan sizes and lenders
   differ. The same test must be run on a partner lender's past loans, with names removed.
-- All history here comes from one lender. Tamagn's real job, carrying a record between
+- All history here comes from one lender. FaydaScore's real job, carrying a record between
   lenders, can only be tested in the pilot.
 - An AUC around 0.7 is useful but modest. It supports a lender's decision; it does not replace it.
 
@@ -110,7 +110,7 @@ The dataset itself is not included in this project. Only the fitted weights are.
 Data: the public Home Credit dataset (2018). For 307,511 loan applicants it holds 1.7 million
 earlier loans at **other lenders**, as reported to a credit bureau, with 27.3 million monthly
 repayment records. 263,491 applicants had such history. 7.7% of them defaulted on the new loan.
-This is the closest public match to Tamagn's job: judging a person from records held elsewhere.
+This is the closest public match to FaydaScore's job: judging a person from records held elsewhere.
 
 | Model | AUC, on people it had not seen |
 | --- | --- |
@@ -133,7 +133,7 @@ What we learned:
   added a lot (to 0.664). So the common record format should carry outstanding balance and
   credit limit, which it does not yet.
 - **Repayment history alone is a modest signal here** (AUC 0.66). Published results on this
-  dataset reach about 0.80, but only by adding income, employment and outside scores. Tamagn
+  dataset reach about 0.80, but only by adding income, employment and outside scores. FaydaScore
   is one strong input to a lender's decision, not the whole decision.
 - The results differ from the Nigerian test (0.71) because the two files differ: that one was
   short digital loans at one lender, this one is all kinds of credit across many lenders.
@@ -150,7 +150,7 @@ What we learned:
 | Newest loan three times the usual size | 6.4% | 7.6% | no difference |
 
 - Opening many loans at once is the clearest warning. Only a service that sees across lenders
-  can detect it, which is Tamagn's main advantage.
+  can detect it, which is FaydaScore's main advantage.
 - The anomaly detector (an isolation forest that never sees who defaulted) finds risky people
   on its own, but adds nothing once the boosted model already has the same facts.
 - A jump in loan size carried no extra risk, so the product does not flag it.

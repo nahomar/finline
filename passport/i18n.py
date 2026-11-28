@@ -12,7 +12,7 @@ LANGUAGES = {"en": "English", "am": "አማርኛ", "om": "Afaan Oromoo", "ti": 
 
 # The product's name, in one place. To rename the product, change it here, then the two lines
 # in web/index.html (<title> and <h1>) and the docs. Text shown to people says "repayment record".
-PRODUCT = {"en": "Tamagn", "am": "ታማኝ"}   # Amharic for "trustworthy"
+PRODUCT = {"en": "FaydaScore", "am": "ፋይዳ ስኮር"}
 
 TEXT: dict[str, dict[str, str]] = {
     "menu.title": dict(PRODUCT),

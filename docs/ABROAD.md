@@ -6,13 +6,13 @@ says so. `docs/ROADMAP.md` has the longer story of how US credit reporting grew.
 ## The short answer
 
 All three carry a person's repayment record between lenders, and all three learned the same
-lessons: the person must see the record, fix it, stop it, and be told why a lender said no. Tamagn
+lessons: the person must see the record, fix it, stop it, and be told why a lender said no. FaydaScore
 already had most of these. What each place added, and we lacked, was protection for the
 moments things go wrong: a stolen identity, a refusal, a forgotten consent, a biased model.
 
 ## United States: credit bureaus, the Fair Credit Reporting Act, and permissioned data
 
-| What they do | In Tamagn |
+| What they do | In FaydaScore |
 | --- | --- |
 | Three national bureaus hold files on most adults, fed monthly by lenders in one format (Metro 2) | Records stay with lenders and are asked for each time. One record format, with statuses since 0.9 |
 | Consumer rights under the Fair Credit Reporting Act: a free copy of the file, disputes answered in 30 days, a freeze | Built: free self-view, 30-day disputes, lock |
@@ -24,7 +24,7 @@ moments things go wrong: a stolen identity, a refusal, a forgotten consent, a bi
 
 ## European Union: GDPR, the new consumer credit rules, and the AI Act
 
-| What they do | In Tamagn |
+| What they do | In FaydaScore |
 | --- | --- |
 | The second Consumer Credit Directive applies from 20 November 2026. When a decision is automated, the person may ask for a human to step in, have the assessment explained, and contest it ([European Commission](https://commission.europa.eu/topics/consumers/consumer-rights-and-complaints/consumer-financial-products-and-services/consumer-protection-financial-services_en), [EUR-Lex](https://eur-lex.europa.eu/eli/dir/2023/2225)) | **Taken in 0.9.** A refused person can ask for a person at the lender to review the decision. It becomes a case in that lender's queue, to answer in 30 days. The refusal notice says so |
 | GDPR limits decisions made by machines alone, and the EU's top court has treated a bureau's score as such a decision when lenders lean on it (CJEU, SCHUFA case, December 2023, from memory) | Built: the score only advises, and every score carries its reasons |
@@ -33,7 +33,7 @@ moments things go wrong: a stolen identity, a refusal, a forgotten consent, a bi
 
 ## Singapore: SGFinDex, licensed credit bureaus and the Veritas fairness method
 
-| What they do | In Tamagn |
+| What they do | In FaydaScore |
 | --- | --- |
 | SGFinDex: people use their national digital ID (Singpass) to consent to banks, insurers and government sharing their data. The exchange stores none of it; it only passes it on. Consent can be withdrawn at any time ([MAS](https://www.mas.gov.sg/development/fintech/sgfindex), [MAS FAQ](https://www.mas.gov.sg/-/media/mas-media-library/development/fintech/sgfindex/sgfindex---frequently-asked-questions-v9-_-20251218.pdf)) | The same design: Fayda for identity, records stay where they are. **Taken in 0.9:** a consent dashboard listing every lender allowed to look, with a withdraw for each, and a list of lenders that hold the person's loans |
 | SGFinDex consent lasts a year and renews with use ([OCBC](https://www.ocbc.com/personal-banking/digital-banking/financialoneview-faqs)) | Ours lasts at most 30 days. Stricter; a longer consent would be needed for portfolio alerts (roadmap) |
@@ -59,6 +59,6 @@ moments things go wrong: a stolen identity, a refusal, a forgotten consent, a bi
 - **An independent body to hear appeals.** The US has the CFPB and Singapore has MAS supervising
   bureaus. In Ethiopia this is the National Bank's call.
 - **Affordability.** Singapore caps unsecured debt by income, and EU lenders must check income and
-  spending. Tamagn has no income data. A lender still does its own affordability check.
+  spending. FaydaScore has no income data. A lender still does its own affordability check.
 - **Longer consent for monitoring.** Both SGFinDex and the US rules allow about a year. Portfolio
   alerts would need it, with the person's clear agreement.

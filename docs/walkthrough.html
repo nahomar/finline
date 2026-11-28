@@ -1,4 +1,4 @@
-<title>Inside Tamagn</title>
+<title>Inside FaydaScore</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -152,8 +152,8 @@ html { scroll-behavior: smooth; }
 
 <header class="hero">
   <p class="eyebrow">KAMA · FaydaVerse challenge 03 · prototype version 0.10</p>
-  <h1>Inside Tamagn</h1>
-  <p class="lede prose">Tamagn (ታማኝ) is Amharic for “trustworthy”. It carries a person’s repayment record to the next lender, with their consent through Fayda. This page walks through what the prototype does today, in the order the code runs it, and which problem each step answers.</p>
+  <h1>Inside FaydaScore</h1>
+  <p class="lede prose">FaydaScore carries a person’s repayment record to the next lender, with their consent through Fayda. This page walks through what the prototype does today, in the order the code runs it, and which problem each step answers.</p>
   <ul class="chips" aria-label="Status">
     <li class="ok">151 automated tests passing</li>
     <li>All lender data is made up</li>
@@ -196,7 +196,7 @@ html { scroll-behavior: smooth; }
         <text class="lbl" x="500" y="54" text-anchor="middle">2 · Fayda texts a 6-digit code to the person’s phone</text>
 
         <rect class="svc" x="320" y="150" width="360" height="270" rx="12"/>
-        <text class="t" x="500" y="174" text-anchor="middle">Tamagn service</text>
+        <text class="t" x="500" y="174" text-anchor="middle">FaydaScore service</text>
         <rect class="zone" x="334" y="186" width="332" height="102" rx="8"/>
         <rect class="box" x="344" y="196" width="150" height="58" rx="6"/>
         <text class="t2" x="419" y="221" text-anchor="middle">Consents</text>
@@ -277,7 +277,7 @@ html { scroll-behavior: smooth; }
             <marker id="d2b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="mk-acc" d="M0,0L10,5L0,10z"/></marker>
           </defs>
           <rect class="box" x="25" y="14" width="170" height="44" rx="8"/><text class="t" x="110" y="41" text-anchor="middle">Asking lender</text>
-          <rect class="box-acc" x="265" y="14" width="170" height="44" rx="8"/><text class="t" x="350" y="41" text-anchor="middle">Tamagn service</text>
+          <rect class="box-acc" x="265" y="14" width="170" height="44" rx="8"/><text class="t" x="350" y="41" text-anchor="middle">FaydaScore service</text>
           <rect class="box" x="505" y="14" width="170" height="44" rx="8"/><text class="t" x="590" y="41" text-anchor="middle">Fayda</text>
           <rect class="box" x="725" y="14" width="170" height="44" rx="8"/><text class="t" x="810" y="41" text-anchor="middle">Person’s phone</text>
           <line class="life" x1="110" y1="58" x2="110" y2="490"/>
@@ -532,7 +532,7 @@ html { scroll-behavior: smooth; }
       <li><strong>A refused person is told why.</strong> The lender gets the notice text, in English and draft Amharic, naming the facts that lowered the score. The lender sends it by text message, because the service holds no phone numbers. The person also sees it in their own record.</li>
       <li><strong>The person can ask for a human review.</strong> The request becomes a case in that lender’s queue, to answer within 30 days. This comes from the EU’s new consumer credit rules.</li>
       <li><strong>The loan details are dropped.</strong> What stays is one audit entry: score, band, reason codes, which lenders answered, and the price. It holds no loans.</li>
-      <li><strong>The pilot learns.</strong> Applicants are split at random into a Tamagn group and a control group, and four measures are kept: people with no record who get a usable score, approval rate against control, on-time first instalments, and time to decision. A lender that agrees in writing can approve up to 10% of weak-band applicants anyway, picked by a keyed hash so staff cannot choose who. This shows whether the score was too strict.</li>
+      <li><strong>The pilot learns.</strong> Applicants are split at random into a FaydaScore group and a control group, and four measures are kept: people with no record who get a usable score, approval rate against control, on-time first instalments, and time to decision. A lender that agrees in writing can approve up to 10% of weak-band applicants anyway, picked by a keyed hash so staff cannot choose who. This shows whether the score was too strict.</li>
     </ul>
   </div>
 </section>
@@ -734,7 +734,7 @@ html { scroll-behavior: smooth; }
 </section>
 
 <footer>
-  Written from the code in <span class="mono">github.com/nahomar/tamagn</span> on 28 November 2026 (version 0.10). Demo data is made up. Nothing here is a pilot result. Example hashes and fingerprints are illustrative.
+  Written from the code in <span class="mono">github.com/nahomar/faydascore</span> on 28 November 2026 (version 0.10). Demo data is made up. Nothing here is a pilot result. Example hashes and fingerprints are illustrative.
 </footer>
 
 </div>

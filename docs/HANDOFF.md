@@ -1,4 +1,4 @@
-# Handoff: finish Tamagn
+# Handoff: finish FaydaScore
 
 ## What this is
 
@@ -123,7 +123,7 @@ Do one item at a time. Add tests with each. Keep every existing test passing.
    facts from `passport/adapters/homecredit.py` that can be derived from `Loan`, and let a boosted model run as a
    second silent challenger if scikit-learn is installed. Shipping it switched on is NOT wanted.
 10. **DONE (0.9):** "learning approvals" in `pilot.py`, off by default, per lender, at most 10%, shown on weak-band
-   checks for Tamagn-group applicants, with their own measures in `GET /v1/pilot/metrics`.
+   checks for FaydaScore-group applicants, with their own measures in `GET /v1/pilot/metrics`.
    **Exploration in the pilot.** Add an option to `pilot.py` that marks a small random share of applicants
     the score would refuse as "approve anyway for learning", off by default, with a clear note that lenders must agree.
 11. **A 12-page deck** for the optional upload (PDF or HTML): problem, flow, real-data results, Ethiopia pain

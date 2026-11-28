@@ -30,7 +30,7 @@ worst. On 263,491 real applicants our scorecard reached 3 times and the larger m
 | Most phones are basic phones | Smartphones under 25% | Approval by menu code, no internet needed | Built; not yet connected to an operator |
 | Many people do not read English, and some do not read | Four working languages named in the brief | Short numbered menus; wording kept simple | English, and draft Amharic for the menu, messages, reasons and the person's page. Afaan Oromoo, Tigrinya, Somali and a voice line are not built |
 | Fingerprints fail for some people | FaydaVerse challenge 01 exists because checks fail: 30,000+ cases a day | Consent works by code as well as fingerprint | Built for code; fingerprint is Fayda's part |
-| Not everyone is registered. 52.4 million people have Fayda | Capital, Oct 2026 | Nothing: a person without Fayda cannot use Tamagn | A real limit, mostly rural |
+| Not everyone is registered. 52.4 million people have Fayda | Capital, Oct 2026 | Nothing: a person without Fayda cannot use FaydaScore | A real limit, mostly rural |
 | Lender systems are old and differ | Economics Association paper, 2025 | One file format. A daily file works where a live link is not possible | Built |
 | Power and internet go down | Common | One lender being unreachable does not block the answer from others; the result says who did not answer | Built, with a retry: `python -m passport.jobs` asks again the lenders that were down |
 | People borrow from several apps at once and no lender can see it | Central bank strategy; Economics Association paper | Shows loans open elsewhere; flags three or more new loans in 90 days. On real data those people defaulted 2.9 times as often | Built |
