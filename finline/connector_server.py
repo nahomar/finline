@@ -1,18 +1,18 @@
-"""The FaydaScore connector: a small program a lender runs in its own office.
+"""The FINline connector: a small program a lender runs in its own office.
 
 For lenders whose systems can only produce a daily file (many microfinance institutions). The file
-never leaves the lender's building. This program reads it there and answers FaydaScore's questions
-one person at a time, over HTTPS, exactly as a lender with a live link does. FaydaScore keeps no copy.
+never leaves the lender's building. This program reads it there and answers FINline's questions
+one person at a time, over HTTPS, exactly as a lender with a live link does. FINline keeps no copy.
 
-    FAYDASCORE_CONNECTOR_KEY=<the key FaydaScore will send> \\
-    python -m faydascore.connector_server --file loans.csv --lender-id mfi-c \\
+    FINLINE_CONNECTOR_KEY=<the key FINline will send> \\
+    python -m finline.connector_server --file loans.csv --lender-id mfi-c \\
         --port 8443 --ssl-keyfile key.pem --ssl-certfile cert.pem \\
-        [--publish https://faydascore.example.et --publish-key-env FAYDASCORE_MANAGER_KEY]
+        [--publish https://finline.example.et --publish-key-env FINLINE_MANAGER_KEY]
 
 The file has the daily-file columns (see README, "A lender's daily file"). The program re-reads it
 when it changes. With --publish it also sends the lender's customer list (Fayda numbers, which
-FaydaScore turns into fingerprints on arrival) after each read, and takes off people who left the
-file, so FaydaScore asks this lender only about its own customers.
+FINline turns into fingerprints on arrival) after each read, and takes off people who left the
+file, so FINline asks this lender only about its own customers.
 
 It logs counts only, never a Fayda number or a loan.
 """
@@ -31,7 +31,7 @@ from pydantic import BaseModel, Field
 from .connectors import CsvLender
 from .identity import valid_fin
 
-log = logging.getLogger("faydascore.connector")
+log = logging.getLogger("finline.connector")
 PUBLISH_BATCH = 50_000
 
 
@@ -74,7 +74,7 @@ class FileSource:
 def create_connector_app(source: FileSource, api_key: str) -> FastAPI:
     if len(api_key) < 24:
         raise ValueError("Use a connector key of at least 24 characters.")
-    app = FastAPI(title="FaydaScore connector", docs_url=None, redoc_url=None, openapi_url=None)
+    app = FastAPI(title="FINline connector", docs_url=None, redoc_url=None, openapi_url=None)
 
     def authorised(authorization: str) -> None:
         if not hmac.compare_digest(authorization.removeprefix("Bearer ").strip(), api_key):
@@ -98,9 +98,9 @@ def create_connector_app(source: FileSource, api_key: str) -> FastAPI:
     return app
 
 
-def publish(source: FileSource, faydascore_url: str, manager_key: str, before: set[str] | None = None,
+def publish(source: FileSource, finline_url: str, manager_key: str, before: set[str] | None = None,
             transport=None) -> set[str]:
-    """Send the customer list to FaydaScore: who is new, and who has left. Returns the list now published."""
+    """Send the customer list to FINline: who is new, and who has left. Returns the list now published."""
     import httpx
     now = set(source.people())
     before = before or set()
@@ -110,26 +110,26 @@ def publish(source: FileSource, faydascore_url: str, manager_key: str, before: s
             body = {"fins": added[i:i + PUBLISH_BATCH], "remove": removed[i:i + PUBLISH_BATCH]}
             if not body["fins"] and not body["remove"]:
                 break
-            r = c.post(f"{faydascore_url.rstrip('/')}/v1/lender/directory", json=body, headers={"X-Lender-Key": manager_key})
+            r = c.post(f"{finline_url.rstrip('/')}/v1/lender/directory", json=body, headers={"X-Lender-Key": manager_key})
             r.raise_for_status()
     log.info("Customer list sent: %d added, %d removed.", len(added), len(removed))
     return now
 
 
 def main(argv: list[str] | None = None) -> None:
-    p = argparse.ArgumentParser(description="Answer FaydaScore from a daily file that stays in your building.")
+    p = argparse.ArgumentParser(description="Answer FINline from a daily file that stays in your building.")
     p.add_argument("--file", required=True)
     p.add_argument("--lender-id", required=True)
     p.add_argument("--port", type=int, default=8443)
     p.add_argument("--host", default="0.0.0.0")
     p.add_argument("--ssl-keyfile")
     p.add_argument("--ssl-certfile")
-    p.add_argument("--key-env", default="FAYDASCORE_CONNECTOR_KEY")
+    p.add_argument("--key-env", default="FINLINE_CONNECTOR_KEY")
     p.add_argument("--publish")
-    p.add_argument("--publish-key-env", default="FAYDASCORE_MANAGER_KEY")
+    p.add_argument("--publish-key-env", default="FINLINE_MANAGER_KEY")
     a = p.parse_args(argv)
     if not (a.ssl_keyfile and a.ssl_certfile):
-        raise SystemExit("Give --ssl-keyfile and --ssl-certfile: FaydaScore talks to lenders over HTTPS only.")
+        raise SystemExit("Give --ssl-keyfile and --ssl-certfile: FINline talks to lenders over HTTPS only.")
     source = FileSource(a.file, a.lender_id)
     app = create_connector_app(source, os.environ.get(a.key_env, ""))
     if a.publish:
@@ -142,7 +142,7 @@ def main(argv: list[str] | None = None) -> None:
                     source.refresh()
                     if set(source.people()) != published:
                         published = publish(source, a.publish, os.environ.get(a.publish_key_env, ""), published)
-                except Exception as exc:          # keep answering even when FaydaScore cannot be reached
+                except Exception as exc:          # keep answering even when FINline cannot be reached
                     log.error("Could not send the customer list: %s", type(exc).__name__)
                 threading.Event().wait(600)
         threading.Thread(target=keep_publishing, daemon=True).start()

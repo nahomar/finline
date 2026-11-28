@@ -1,13 +1,13 @@
 """Upkeep to run on a timer, for example once an hour:
 
-    python -m faydascore.jobs
+    python -m finline.jobs
 
-It uses the same settings as the service (see `faydascore/config.py`) and does these things only:
+It uses the same settings as the service (see `finline/config.py`) and does these things only:
 
   1. asks again the lenders that were down during a check (`retry_missed`)
   2. forgets phone and device links not seen for a year
   3. removes sign-in sessions that have ended
-  4. removes audit entries older than FAYDASCORE_AUDIT_KEEP_DAYS, if that is set
+  4. removes audit entries older than FINLINE_AUDIT_KEEP_DAYS, if that is set
   5. checks the whole audit chain
   6. reports how many rows still use an older key version (remove an old version only at 0)
   7. prints the newest audit entry's hash: keep each one outside this server (another system, or
@@ -24,13 +24,13 @@ import sys
 from .config import Settings
 from .consent import ConsentStore
 from .identity import MockFayda
-from .service import FaydaScoreService
+from .service import FinlineService
 from .sessions import Sessions
 
 LINK_KEEP_DAYS = 365
 
 
-def run(service: FaydaScoreService, sessions: Sessions, *, audit_keep_days: int | None = None) -> dict:
+def run(service: FinlineService, sessions: Sessions, *, audit_keep_days: int | None = None) -> dict:
     out = {"lenders_back": service.retry_missed(),
            "links_forgotten": service.network.purge(LINK_KEEP_DAYS),
            "sessions_removed": sessions.purge(),
@@ -44,12 +44,12 @@ def run(service: FaydaScoreService, sessions: Sessions, *, audit_keep_days: int 
 def main(argv: list[str] | None = None) -> int:
     settings = Settings.from_env()
     if settings.demo:
-        print("Jobs run against a real database. Set FAYDASCORE_SECRET, FAYDASCORE_DB and FAYDASCORE_DEMO=0.", file=sys.stderr)
+        print("Jobs run against a real database. Set FINLINE_SECRET, FINLINE_DB and FINLINE_DEMO=0.", file=sys.stderr)
         return 2
     from .identity import KeyRing
     store = ConsentStore(settings.db_path, chain_key=KeyRing(settings.secret).audit_key())
     # The jobs never ask anyone for a code, so the identity check is not needed here.
-    service = FaydaScoreService(store, MockFayda(), settings.secret)
+    service = FinlineService(store, MockFayda(), settings.secret)
     for connector in settings.lenders:
         service.register_lender(connector)
     result = run(service, Sessions(store.db, settings.secret), audit_keep_days=settings.audit_keep_days)

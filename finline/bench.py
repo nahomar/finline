@@ -1,9 +1,9 @@
 """Speed tests, on made-up people, so they measure speed only.
 
-    python -m faydascore.bench [people]
+    python -m finline.bench [people]
         How many people one processor core can score per second (the score alone).
 
-    python -m faydascore.bench --service [--db PATH_OR_POSTGRESQL_URL] [--checks 2000] [--workers 8]
+    python -m finline.bench --service [--db PATH_OR_POSTGRESQL_URL] [--checks 2000] [--workers 8]
         The whole path a lender's check takes: consent request, the person's approval, the check
         (lenders asked, rules, score, warnings, audit entries), with several checks at once. This is
         what a lender would see, and it includes the database. Default database: a SQLite file.
@@ -40,13 +40,13 @@ def service_run(db: str | None = None, checks: int = 2000, workers: int = 8) -> 
     from .connectors import InMemoryLender
     from .consent import ConsentStore
     from .identity import KeyRing, MockFayda
-    from .service import FaydaScoreService
+    from .service import FinlineService
     as_of = date(2026, 11, 1)
-    db = db or tempfile.mktemp(suffix=".db", prefix="faydascore-bench-")
+    db = db or tempfile.mktemp(suffix=".db", prefix="finline-bench-")
     keyring = KeyRing("bench-secret")
     store = ConsentStore(db, chain_key=keyring.audit_key())
     identity = MockFayda()
-    service = FaydaScoreService(store, identity, keyring)
+    service = FinlineService(store, identity, keyring)
     service.MAX_CHECKS_PER_LENDER_PER_HOUR = 10 ** 9
     people = make_people(checks, as_of, seed=5)
     fins = [f"3{i:011d}" for i in range(checks)]

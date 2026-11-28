@@ -17,7 +17,7 @@ Two sources, best first:
 
 Every range is a 95% Wilson interval: with few people, the range is wide, and it says so.
 
-    python -m faydascore.calibration outcomes.csv --lender lender-b [--db faydascore.db]
+    python -m finline.calibration outcomes.csv --lender lender-b [--db finline.db]
 
 outcomes.csv has two columns: score (0-100) and defaulted (1 or 0).
 """
@@ -154,9 +154,9 @@ def read(path: str) -> list[tuple[float, bool]]:
 if __name__ == "__main__":
     args = sys.argv[1:]
     if not args or "--lender" not in args:
-        print("python -m faydascore.calibration outcomes.csv --lender <id> [--model points-table-v1] [--db faydascore.db]")
+        print("python -m finline.calibration outcomes.csv --lender <id> [--model points-table-v1] [--db finline.db]")
         sys.exit(2)
     model = args[args.index("--model") + 1] if "--model" in args else "points-table-v1"
-    db = args[args.index("--db") + 1] if "--db" in args else "faydascore.db"
+    db = args[args.index("--db") + 1] if "--db" in args else "finline.db"
     out = Calibrations(db).save(args[args.index("--lender") + 1], model, read(args[0]))
     print(json.dumps(out, indent=1))

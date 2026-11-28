@@ -3,7 +3,7 @@
 Run on made-up data it only proves that the pipeline works. Pointed at a lender's real past
 loans (names removed), the same code answers the question the pilot depends on.
 
-    python -m faydascore.backtest
+    python -m finline.backtest
 """
 from __future__ import annotations
 

@@ -71,10 +71,10 @@ the National Bank's prior written approval (Art. 25.6, Art. 25.7). Suppliers tha
 ## 3. Description of the proposed innovation
 
 **3.1 Name / Title of the Proposed Innovation:**
-FaydaScore: a borrower's repayment record, carried to the next lender with their consent, verified with Fayda.
+FINline: a borrower's repayment record, carried to the next lender with their consent, verified with Fayda.
 
-The name uses the National ID Program's "Fayda" brand. The programme has not yet given permission to use it.
-Until 28 November 2026 the product was called Repayment Passport.
+The name does not use the "Fayda" brand: FIN is the Fayda Identification Number, and a tradeline is one loan on a
+credit report. The product was earlier called Repayment Passport, then FaydaScore.
 
 **3.2 Type of Innovation:**
 
@@ -93,7 +93,7 @@ How it works:
 1. A borrower applies for a loan at a lender. The lender asks to see the borrower's repayment record.
 2. The borrower approves on their own phone: a Fayda one-time code, entered on a basic-phone menu or on their
    own signed-in page. The message names the lender and the purpose. A lender's system cannot send the code.
-3. FaydaScore asks the lenders that hold the borrower's loans. It asks only lenders whose customer list names
+3. FINline asks the lenders that hold the borrower's loans. It asks only lenders whose customer list names
    the borrower.
 4. It returns a score from 0 to 100, up to three reasons, and the loans open elsewhere.
 5. The lender's own staff decide. The score only advises. It never refuses anyone.
@@ -138,7 +138,7 @@ These are hypotheses. Nothing has been measured on Ethiopian borrowers yet.
 - ☐ Artificial Intelligence. Not ticked. The score shown to lenders is a hand-written points table. A
   statistical scorecard (logistic regression fitted on past loans) runs silently beside it for comparison.
   A gradient-boosted machine-learning model exists in the code but is off and is not part of this test.
-  FaydaScore uses no generative AI.
+  FINline uses no generative AI.
 - ☒ API Integration. Lenders connect by a secure live link (HTTPS) or a daily file. Fayda is reached through
   its published partner interface.
 - ☐ Cloud Computing. [Tick if the chosen hosting in Ethiopia is a cloud service]
@@ -151,7 +151,7 @@ These are hypotheses. Nothing has been measured on Ethiopian borrowers yet.
 
 **4.1 Regulatory relevance and supervisory scope (Art. 5.1.1):**
 
-The directive does not mention credit information, credit scoring or national ID. FaydaScore falls, or is
+The directive does not mention credit information, credit scoring or national ID. FINline falls, or is
 likely to fall, within the National Bank's supervisory scope for these reasons:
 
 - It serves credit, which the directive lists as a digital financial service (Art. 2.4).
@@ -180,7 +180,7 @@ from the National Bank (`docs/AT_SCALE.md`).
   (`docs/MODEL_CARD.md`). Not yet measured in Ethiopia.
 
 How it will be measured: the four pilot measures in `04-test-plan.md`, section 10.1.2, each for the
-FaydaScore group and a randomly assigned control group.
+FINline group and a randomly assigned control group.
 
 **4.3 Novelty of proposed idea (Art. 5.1.3):**
 
@@ -219,7 +219,7 @@ and staff]; [Budget for the test period].
 
 **4.5 Need for sandbox (Art. 5.2.1):**
 
-- **Regulatory uncertainty.** FaydaScore is not a listed kind of financial institution (Art. 2.5). It is
+- **Regulatory uncertainty.** FINline is not a listed kind of financial institution (Art. 2.5). It is
   unclear whether a consent-based exchange of repayment records between lenders needs a licence or approval,
   and which one.
 - **Customer confidentiality.** A lender sharing a customer's repayment record with another lender, on the
@@ -283,8 +283,8 @@ Proposed, to be agreed with the lead applicant and the National Bank (full detai
 | Borrowers | At most 1,000 consenting adults in total (both groups); at most 200 in the first two months |
 | Checks | At most 300 a month |
 | Loans | Made only by [Lead applicant name], under its own products: [Loan products]; largest loan [Birr amount] |
-| Aggregate exposure of loans decided in the FaydaScore group | [Birr amount set by the lead applicant] |
-| FaydaScore's own exposure | None. It makes no loans and holds no money |
+| Aggregate exposure of loans decided in the FINline group | [Birr amount set by the lead applicant] |
+| FINline's own exposure | None. It makes no loans and holds no money |
 | Duration | Nine months, within the 12-month limit (Art. 12.1) |
 
 What will be tested: consent, the Fayda check, the record and score, the borrower's own page, disputes,
@@ -298,7 +298,7 @@ Adults who apply for [Loan products] at [Branch names] of [Lead applicant name],
 They are approached by the loan officer when they apply. Each is given a plain-language information sheet and
 signs a written consent (Art. 15.1). Taking part is voluntary. A person who says no is served under the
 lender's normal process, with no effect on their application. Those who agree are placed by chance in the
-FaydaScore group or the control group.
+FINline group or the control group.
 
 **5.4 Risk Identification and Mitigation Strategies:**
 
@@ -310,7 +310,7 @@ FaydaScore group or the control group.
 | Consumer protection: unfair refusal | Reasons for every score, refusal notice, human review, disputes, repayment facts only |
 | Consumer protection: pressure to take part | Voluntary; a "no" has no effect on the application |
 | Cybersecurity and data protection | No Fayda numbers or loan histories stored; key in a vault; hosting in Ethiopia; tamper-evident audit trail; independent security test before the test starts |
-| AML/CFT | FaydaScore moves no money. KYC and AML stay with the lead lender's existing process. Suspicions reported within 24 hours (Art. 18.5) |
+| AML/CFT | FINline moves no money. KYC and AML stay with the lead lender's existing process. Suspicions reported within 24 hours (Art. 18.5) |
 
 Full register: `04-test-plan.md`, section 10.1.5.
 
@@ -328,7 +328,7 @@ licence or authorisation the National Bank decides (Art. 23). Full plan: `04-tes
 
 | [Lead applicant name] (lead applicant) | [Technology partner name] (joint applicant) |
 | --- | --- |
-| Accountable participant before the National Bank | Builds, hosts and runs FaydaScore in Ethiopia |
+| Accountable participant before the National Bank | Builds, hosts and runs FINline in Ethiopia |
 | Makes every lending decision under its own credit policy | Security, the audit trail and the vault-held key |
 | KYC, AML/CFT and fraud reporting | Connecting the lender's records; the score and its reasons |
 | Recruits borrowers, explains the test, collects written consent | Case tracking, the pilot measures and data for reports |

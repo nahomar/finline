@@ -42,7 +42,7 @@ second on average. The hard problems are the ones below.
 | What goes wrong | Why | Answer | Status |
 | --- | --- | --- | --- |
 | The log of who applied where becomes a map of everyone's money troubles | It records every request | No loan details are logged. Phone and device links are deleted after a year | Partly built. The request log itself still grows without limit and needs a retention rule |
-| If the secret key leaks, the stored fingerprints can be turned back into Fayda numbers | A Fayda number is only 12 digits, so every one can be tried | Keep the key in a hardware vault and be able to change it | Built: key versions, and the key can sit in HashiCorp Vault or OpenBao (`FAYDASCORE_VAULT_ADDR`). Switching it on before real data is a launch step |
+| If the secret key leaks, the stored fingerprints can be turned back into Fayda numbers | A Fayda number is only 12 digits, so every one can be tried | Keep the key in a hardware vault and be able to change it | Built: key versions, and the key can sit in HashiCorp Vault or OpenBao (`FINLINE_VAULT_ADDR`). Switching it on before real data is a launch step |
 | A state body asks for the data | The service is valuable to others | It holds no loan records to hand over. What it does hold needs a clear legal rule | Legal, not built |
 
 ## 5. Problems of identity
@@ -57,11 +57,11 @@ second on average. The hard problems are the ones below.
 
 | What goes wrong | Why | Answer | Status |
 | --- | --- | --- | --- |
-| If one borrower in a hundred disputes a record, that is hundreds of thousands of disputes a year | Scale | 30-day clock, queue per lender, overdue list | Built; needs an independent body to appeal to |
+| If one borrower in a hundred disputes a record, that is hundreds of thousands of disputes a year | Scale | 5-working-day clock (the National Bank's rule), queue per lender, overdue list | Built; needs an independent body to appeal to |
 | A small loan cannot carry the fee | 500 birr loans are common | Price by loan size, from 1 birr | Built; prices are placeholders |
-| The single-file database cannot hold it | Billions of log lines | Move to a proper database, split by month | PostgreSQL built (`FAYDASCORE_DB=postgresql://...`): every test passes on it, on GitHub too. Splitting the audit trail by month is not built; old entries can be removed on a schedule |
-| How many checks a server can do | A national service at peak | Measured (`python -m faydascore.bench --service`): a whole check, from consent to audit entry, about 1,700 a second on SQLite and 380 a second on PostgreSQL from one server process, on a MacBook with made-up people and lenders in memory. Lenders' network answers and the Fayda check will be slower than this | Measured, 28 November 2026 |
-| Sign-in sessions and the retry timer live in one process | Fine for a demo, not for a country | Sessions in the database, and a timer job (`python -m faydascore.jobs`) | Built for one server. The stand-in Fayda check still keeps its codes in one process |
+| The single-file database cannot hold it | Billions of log lines | Move to a proper database, split by month | PostgreSQL built (`FINLINE_DB=postgresql://...`): every test passes on it, on GitHub too. Splitting the audit trail by month is not built; old entries can be removed on a schedule |
+| How many checks a server can do | A national service at peak | Measured (`python -m finline.bench --service`): a whole check, from consent to audit entry, about 1,700 a second on SQLite and 380 a second on PostgreSQL from one server process, on a MacBook with made-up people and lenders in memory. Lenders' network answers and the Fayda check will be slower than this | Measured, 28 November 2026 |
+| Sign-in sessions and the retry timer live in one process | Fine for a demo, not for a country | Sessions in the database, and a timer job (`python -m finline.jobs`) | Built for one server. The stand-in Fayda check still keeps its codes in one process |
 | Many requests write the audit trail at the same moment | Two entries could chain onto the same one | Every write takes one lock, and the database's write lock | Built and tested with eight threads and two connections |
 
 ## The honest summary

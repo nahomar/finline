@@ -53,7 +53,7 @@ LANGUAGES = {"en": "English", "am": "አማርኛ", "om": "Afaan Oromoo", "ti": 
 
 # The product's name, in one place. To rename the product, change it here, then the two lines
 # in web/index.html (<title> and <h1>) and the docs. Text shown to people says "repayment record".
-PRODUCT = {"en": "FaydaScore", "am": "ፋይዳ ስኮር"}
+PRODUCT = {"en": "FINline", "am": "ፊንላይን"}
 
 TEXT: dict[str, dict[str, str]] = {
     "menu.title": dict(PRODUCT),
@@ -107,7 +107,7 @@ TEXT: dict[str, dict[str, str]] = {
     "tip.old": {"en": "Your record is more than a year old. A recent loan repaid on time refreshes it.",
                 "am": "መዝገብዎ ከአንድ ዓመት በላይ ሆኖታል። በጊዜው የተከፈለ አዲስ ብድር ያድሰዋል።"},
     "tip.good": {"en": "Keep paying on time. Your record is in good shape.", "am": "በጊዜው መክፈልዎን ይቀጥሉ። መዝገብዎ ጥሩ ነው።"},
-    # Sent when a lender refuses after using FaydaScore (as US law requires of lenders there).
+    # Sent when a lender refuses after using FINline (as US law requires of lenders there).
     "notice.refused": {
         "en": ("{lender} did not approve your loan application. The lender's own staff decided. "
                "Your repayment record was used and may be one of the reasons. What lowered your score: {reasons}. "
@@ -223,8 +223,8 @@ TEXT: dict[str, dict[str, str]] = {
     "me.wallet_pin": {"en": "Scan this with your wallet. It will ask for this PIN: {pin}",
                       "am": "ይህን በዋሌትዎ ይቃኙ። ይህን ፒን ይጠይቃል፦ {pin}"},
     "me.wallet_copy": {"en": "Get a signed copy to share", "am": "ለማጋራት የተፈረመ ቅጂ ውሰድ"},
-    "me.wallet_choose": {"en": "Choose what to share. The lender can check that FaydaScore signed it.",
-                         "am": "ምን እንደሚያጋሩ ይምረጡ። አበዳሪው ፋይዳ ስኮር እንደፈረመው ማረጋገጥ ይችላል።"},
+    "me.wallet_choose": {"en": "Choose what to share. The lender can check that FINline signed it.",
+                         "am": "ምን እንደሚያጋሩ ይምረጡ። አበዳሪው ፊንላይን እንደፈረመው ማረጋገጥ ይችላል።"},
     "me.wallet_note": {"en": "It works for 30 days. You can stop it sooner.", "am": "ለ30 ቀናት ያገለግላል። ከዚያ በፊት ማቆም ይችላሉ።"},
     "me.wallet_stop": {"en": "Stop it working", "am": "እንዳይሰራ አቁም"},
     "me.wallet_stopped": {"en": "stopped", "am": "ቆሟል"},
@@ -240,7 +240,7 @@ TEXT: dict[str, dict[str, str]] = {
     "me.fact_loans_open_now": {"en": "Loans open now", "am": "አሁን ክፍት ብድሮች"},
     "me.complain_title": {"en": "Make a complaint", "am": "ቅሬታ ያቅርቡ"},
     "me.complain_about": {"en": "About", "am": "ስለ"},
-    "me.complain_service": {"en": "FaydaScore itself", "am": "ፋይዳ ስኮር ራሱ"},
+    "me.complain_service": {"en": "FINline itself", "am": "ፊንላይን ራሱ"},
     "me.complain_send": {"en": "Send the complaint", "am": "ቅሬታውን ላክ"},
     "me.complain_sent": {"en": "Case {case}. {next} Answer by {by}.", "am": "ጉዳይ {case}። {next} እስከ {by} ምላሽ ይሰጣል።"},
     "me.asks_alerts": {"en": "{lender} asks to be told for {months} months if you fall behind with another lender. Saying no does not affect your loan.",

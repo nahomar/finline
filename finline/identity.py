@@ -100,7 +100,7 @@ class KeyRing:
     Version 1 fingerprints carry no prefix, so data written before versions existed still
     matches. Later versions are written as "v2:...", "v3:..." and so on.
 
-    Do not remove an old version while `python -m faydascore.jobs` still reports rows under it: a
+    Do not remove an old version while `python -m finline.jobs` still reports rows under it: a
     lock or a consent written under it would no longer be found.
     """
 
@@ -124,7 +124,7 @@ class KeyRing:
         """The newest secret held here. Sign-in sessions and the pilot's group split use it."""
         local = [v for v, k in self._given.items() if isinstance(k, str)]
         if not local:
-            raise ValueError("Keep one local secret (FAYDASCORE_SECRET) for sign-in sessions.")
+            raise ValueError("Keep one local secret (FINLINE_SECRET) for sign-in sessions.")
         return self._given[max(local)]
 
     @property
@@ -174,11 +174,11 @@ class KeyRing:
 
     def audit_key(self) -> bytes:
         """The key for the audit trail's hash chain, from the OLDEST local secret, so adding key versions
-        never changes it. Keep FAYDASCORE_SECRET for as long as the audit trail it signed is kept."""
+        never changes it. Keep FINLINE_SECRET for as long as the audit trail it signed is kept."""
         local = sorted(v for v, k in self._given.items() if isinstance(k, str))
         if not local:
-            raise ValueError("Keep one local secret (FAYDASCORE_SECRET) for the audit trail.")
-        return hmac.new(self._given[local[0]].encode(), b"faydascore-audit-chain", hashlib.sha256).digest()
+            raise ValueError("Keep one local secret (FINLINE_SECRET) for the audit trail.")
+        return hmac.new(self._given[local[0]].encode(), b"finline-audit-chain", hashlib.sha256).digest()
 
     def current_prefix(self) -> str | None:
         """What every up-to-date fingerprint starts with (None for version 1, which has no prefix)."""
@@ -254,5 +254,5 @@ class MockFayda:
             return entry[1] if entry and entry[3] > self._clock() else None
 
 
-# The real connection lives in faydascore/fayda.py (untested against the real service; see its notes).
+# The real connection lives in finline/fayda.py (untested against the real service; see its notes).
 from .fayda import FaydaError, FaydaPlatform, FaydaSettings  # noqa: E402,F401

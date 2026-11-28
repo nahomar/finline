@@ -1,3 +1,3 @@
-# Only needed to fit a new scorecard (python -m faydascore.train). The service does not use these.
+# Only needed to fit a new scorecard (python -m finline.train). The service does not use these.
 numpy>=1.26
 scikit-learn>=1.4

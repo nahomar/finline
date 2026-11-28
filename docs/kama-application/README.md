@@ -1,4 +1,4 @@
-# KAMA application: FaydaScore
+# KAMA application: FINline
 
 Draft of 28 November 2026. Nothing has been submitted. Applications close **7 January 2027**.
 
@@ -76,7 +76,7 @@ The page lists four bullets. The fourth holds two measures, so there are five in
 | # | Measure, as published | Where `answers.md` answers it | What the prototype already counts |
 | --- | --- | --- | --- |
 | 1 | "Applicants with no record who receive a usable score" | S2 point 4, S3 point 1, P1 | Applicants with no credit bureau record who got a usable score, per group |
-| 2 | "Approval rate, against a control group" | S3 point 2, P4 | Approval rate in the FaydaScore group and the control group, split at random |
+| 2 | "Approval rate, against a control group" | S3 point 2, P4 | Approval rate in the FINline group and the control group, split at random |
 | 3 | "On-time repayment of the first instalments" | S3 point 3 | Share of approved loans whose first instalment was paid on time, per group |
 | 4 | "Time to a lending decision" | S3 point 4 | Time from request to recorded decision, per group |
 | 5 | "share of consents completed" | S2 point 2, S3 point 5, P3 | Consents completed out of consents started, per group |
@@ -178,7 +178,7 @@ agreements"). The Terms are the binding text, so the drafts follow them:
 
 - They describe the problem, outcomes, evidence, safeguards and traction. They leave out code, data
   formats, the scoring method and its weights, model details, interface names, architecture and the names
-  of libraries and standards. They say only that FaydaScore "works with Fayda's sign-in and Fayda's digital
+  of libraries and standards. They say only that FINline "works with Fayda's sign-in and Fayda's digital
   wallet" and is "built to the open standards Fayda uses".
 - They offer a live demonstration instead of technical documents.
 - They state the limits plainly: the Fayda connection is tested only against a fake Fayda; all lender data
@@ -243,9 +243,9 @@ From the portal's eligibility section and FAQ:
 - [ ] **Who works full-time on the 12-week pilot** (at least one founder): [name].
 - [ ] Who commits 20 hours a week for the whole programme: [names].
 - [ ] Company: [registered company name and date], or "not registered" (allowed).
-- [ ] **The name.** "FaydaScore" uses the National ID Program's "Fayda" brand. Terms 2.3 makes you warrant
-      that nothing submitted infringes a third party's trademark. Get the Program's written permission
-      before submitting, or apply under [Alternative product name] and change it in `answers.md`.
+- [ ] **The name.** Terms 2.3 makes you warrant that nothing submitted infringes a third party's trademark.
+      "FINline" does not use the "Fayda" brand. A small Indian business-plan tool is also called Finline;
+      run a quick trademark search in Ethiopia before submitting.
 - [ ] Terms 2.2: confirm no employment contract, non-compete or non-disclosure agreement stops you applying.
 - [ ] Terms 3.3: you consent to identity, employment, education, company and sanctions checks.
 - [ ] The S7 team answer, in your own words, with roles and no names.

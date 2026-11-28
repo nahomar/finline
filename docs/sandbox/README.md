@@ -1,4 +1,4 @@
-# NBE Regulatory Sandbox: application package for FaydaScore
+# NBE Regulatory Sandbox: application package for FINline
 
 Draft of 28 November 2026. Written from the directive's own text and from this repository.
 No lawyer has reviewed it. No partner lender has seen it. The National Bank has not yet published a call for applications.
@@ -6,9 +6,8 @@ No lawyer has reviewed it. No partner lender has seen it. The National Bank has 
 The directive is the **Regulatory Sandbox Directive No. FS/01/2026** of the National Bank of Ethiopia,
 in force from 17 November 2026 (Art. 31). Every article number below refers to it.
 
-**About the name.** "FaydaScore" uses "Fayda", the National ID Program's brand. The programme has not given
-permission to use it. Ask for that permission before anything is sent to the National Bank, or choose another
-name and replace it in every file here.
+**About the name.** "FINline" does not use the "Fayda" brand: FIN is the Fayda Identification Number, and a
+tradeline is one loan on a credit report. Run a trademark search in Ethiopia before anything is sent.
 
 Anything in [square brackets] is a fact the founder or the partner lender must supply. Nothing in brackets
 has been guessed.
@@ -33,7 +32,7 @@ The directive allows three kinds of applicant, and only these (Art. 2.1, Art. 3)
 | (b) | An entity that has applied for a financial institution licence | Art. 2.1, Art. 3 |
 | (c) | An entity that has applied to the National Bank for designation as a new category of financial institution | Art. 2.1, Art. 3 |
 
-What this means for FaydaScore today:
+What this means for FINline today:
 
 - The founder is an individual. There is no registered company and no partner lender yet.
 - An individual with no company cannot apply alone. He is none of the three kinds above.
@@ -42,7 +41,7 @@ What this means for FaydaScore today:
   So the founder's side should be a registered company. Ask the National Bank to confirm.
 - Financial institutions are banks, insurers, microfinance institutions, payment instrument issuers, payment
   system operators, capital goods finance companies, money transfer institutions and similar licensed bodies
-  (Art. 2.5). FaydaScore is none of these.
+  (Art. 2.5). FINline is none of these.
 
 ## Recommended route: a joint application led by a licensed lender
 
@@ -53,7 +52,7 @@ Why:
 
 1. **It is the only route open without first applying for a licence.** Routes (b) and (c) need an application
    already lodged with the National Bank (Art. 3).
-2. **The test needs real loan records.** FaydaScore keeps no loan database. It asks lenders, with the person's
+2. **The test needs real loan records.** FINline keeps no loan database. It asks lenders, with the person's
    consent. Without a lender that holds records, there is nothing to test.
 3. **The directive expects it.** The summary must say whether the application is joint and give the legal basis,
    roles and obligations of each party (Art. 8.3.2). Admission needs a signed agreement between the joint
@@ -61,7 +60,7 @@ Why:
 4. **Readiness and capacity.** The applicant must show governance, financial resources and technical skill
    (Art. 5.2.2). A licensed lender brings governance, compliance, KYC and AML functions that a new company
    does not have yet.
-5. **Lending stays with the lender.** FaydaScore never lends, holds money or takes deposits. The directive
+5. **Lending stays with the lender.** FINline never lends, holds money or takes deposits. The directive
    forbids unauthorised lending or deposit-taking by participants (Art. 25.11).
 
 What the lead lender must do:
@@ -81,7 +80,7 @@ designation as a new category (route c), then apply to the sandbox.
 | | Route (a), joint with a lender | Route (b) or (c), alone |
 | --- | --- | --- |
 | Can start | As soon as a lender agrees and the company is registered | Only after a licence or designation application is lodged (Art. 3) |
-| Fit | FaydaScore is not a listed kind of financial institution (Art. 2.5), so (b) has no obvious licence type | Route (c) fits better, but the directive does not say how to apply for a new category |
+| Fit | FINline is not a listed kind of financial institution (Art. 2.5), so (b) has no obvious licence type | Route (c) fits better, but the directive does not say how to apply for a new category |
 | Loan records to test on | The lead lender's | None, unless a lender still joins as a partner |
 | Fee | Birr 50,000 (microfinance) or 100,000 (bank) (Art. 29.1, 29.3) | Birr 35,000 as "any other entity" (Art. 29.4) |
 | Capacity the National Bank will weigh (Art. 5.2.2) | A licensed lender's governance and controls | A new company's |
@@ -97,7 +96,7 @@ The directive does not mention credit information, credit scoring or national ID
 argue its own regulatory relevance (Art. 5.1.1, Annex I item 4.1). The argument, in short:
 
 - Credit delivered through digital channels is a "digital financial service" (Art. 2.4).
-- FaydaScore changes how licensed lenders decide on credit, which is their core supervised activity.
+- FINline changes how licensed lenders decide on credit, which is their core supervised activity.
 - It moves customers' repayment records between licensed lenders, with consent. That raises customer
   confidentiality and consumer protection questions the National Bank supervises (Art. 11.3.3, Art. 15).
 - Its job is close to a credit bureau's, but it holds no loan database. Whether existing credit-information
@@ -142,7 +141,7 @@ Status labels: **drafted here**, **founder fills in**, **needs the partner lende
 | Copies of local and national ID cards; for foreign nationals, an authenticated passport | Art. 9.5 | Founder fills in (each person) | |
 | CV of the project manager and each test team member | Art. 9.6 | Founder fills in (each person) | |
 | Police clearance from the Federal Police or other competent authority, issued within the last six months; from both countries if the person lives outside their home country | Art. 9.7 | Founder fills in (each person) | |
-| Patent certificate or registration of the innovation, if applicable | Art. 9.8 | Founder fills in. No patent exists. Permission to use the "Fayda" name is a separate open item | |
+| Patent certificate or registration of the innovation, if applicable | Art. 9.8 | Founder fills in. No patent exists. A trademark search for the name is a separate open item | |
 | Business plan or feasibility study, items 9.9.1 to 9.9.10 | Art. 9.9 | Drafted here; founder fills in (company details, projections); needs the partner lender (its part of the projections) | `05-business-plan.md` |
 | Evidence that the home supervisor was told, if the lead is a foreign bank subsidiary or branch | Art. 9.10 | Needs the partner lender, only in that case | |
 | Evidence of payment of the non-refundable processing fee | Art. 9.11, Art. 29 | Needs the partner lender (or founder, as agreed) | |
@@ -220,8 +219,8 @@ Non-refundable. Paid with the stage 2 admission documents (Art. 9.11).
   (Art. 21.2 to 21.5).
 - After exit, the National Bank may monitor for up to one year (Art. 24.2).
 
-The proposed limits for FaydaScore are in `04-test-plan.md`, section 10.1.3. In short: one lead lender,
-at most 1,000 consenting borrowers, at most 300 checks a month, nine months, and no loans made by FaydaScore.
+The proposed limits for FINline are in `04-test-plan.md`, section 10.1.3. In short: one lead lender,
+at most 1,000 consenting borrowers, at most 300 checks a month, nine months, and no loans made by FINline.
 
 ## What to do before the first call
 
@@ -248,7 +247,7 @@ within a call's period (Art. 7.3). No call has been published yet. Use the time 
    - Does an approval by code on the person's own phone count as "explicit written consent" (Art. 15.1)?
    - How long must test records be kept (Art. 17.1), and when must they be deleted?
    - Do the device and phone links need their own consent wording?
-6. **Ask the National ID Program for permission to use the name "Fayda"**, and for partner access to Fayda's
+6. **Ask the National ID Program for partner access** to Fayda's
    test area. The real Fayda connection has never been tried against the real service.
 7. **Register with the Ethiopian Communications Authority** under the data protection law (the repository
    `README.md`, "Before any real person's data touches this", step 2).
@@ -265,7 +264,7 @@ is unlikely to start before that window.
 
 ## What this package does not claim
 
-- FaydaScore has not been used with real borrowers.
+- FINline has not been used with real borrowers.
 - The Fayda connection is written to Fayda's published steps but is tested only against a fake Fayda.
 - All lender data in the demo is made up.
 - The score's evidence comes from a Nigerian lender's data and a public international dataset, not Ethiopian loans.
@@ -281,7 +280,7 @@ is unlikely to start before that window.
 3. Name the project manager and test team: [Project manager], [Test team members].
 4. Police clearances, ID copies and CVs for each person.
 5. Legal review (questions in step 5 above).
-6. Permission to use "Fayda" in the name, or a new name.
+6. A trademark search for the name FINline in Ethiopia.
 7. Fayda partner credentials, and a test of the real connection in Fayda's test area.
 8. Data protection registration; hosting in Ethiopia; key in a vault; managed database.
 9. Corrected Amharic and the other languages.

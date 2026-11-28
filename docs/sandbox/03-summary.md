@@ -3,15 +3,14 @@
 Draft of 28 November 2026. Submitted with the application letter and the Annex I form (Art. 8.1, Art. 8.2).
 Everything in [square brackets] must be supplied by the lead applicant or the founder.
 
-The name "FaydaScore" uses the National ID Program's "Fayda" brand. Permission from the programme is still
-needed.
+The name "FINline" does not use the "Fayda" brand. FIN is the Fayda Identification Number.
 
 ---
 
 ## 8.3.1 What the innovation is, and what problem it solves
 
-**What it is.** FaydaScore lets a borrower carry their repayment record from one lender to the next, with
-their consent. The borrower approves each check with a Fayda one-time code on their own phone. FaydaScore then
+**What it is.** FINline lets a borrower carry their repayment record from one lender to the next, with
+their consent. The borrower approves each check with a Fayda one-time code on their own phone. FINline then
 asks the lenders that hold the borrower's loans and returns a score from 0 to 100 with up to three reasons,
 plus the loans open elsewhere. The lender's staff decide. The score only advises.
 
@@ -30,7 +29,7 @@ This is a **joint application** (Art. 2.1).
 | Party | Status | Role |
 | --- | --- | --- |
 | [Lead applicant name] | [Microfinance institution / bank] licensed by the National Bank, licence [Lead applicant licence number] | Lead applicant. Makes all lending decisions. KYC, AML/CFT, borrower recruitment, consent forms, front-line complaints. Accountable to the National Bank |
-| [Technology partner name] | Company registered in [Country of incorporation], number [Company registration number] | Joint applicant and technology partner. Builds, hosts and runs FaydaScore in Ethiopia. Security, audit trail, data, the score and the reports' data |
+| [Technology partner name] | Company registered in [Country of incorporation], number [Company registration number] | Joint applicant and technology partner. Builds, hosts and runs FINline in Ethiopia. Security, audit trail, data, the score and the reports' data |
 
 **Legal basis and status of the consortium.** A joint sandbox agreement, authenticated by [authenticating
 body], as Art. 9.2 requires. It will set out roles, responsibilities, governance, dispute resolution,
@@ -43,7 +42,7 @@ liable for loss or harm it causes (Art. 11.4); the agreement will say how liabil
 
 ## 8.3.3 Why the sandbox is needed
 
-FaydaScore does not fit the current framework cleanly:
+FINline does not fit the current framework cleanly:
 
 - It is not a lender, a payment operator or any other listed kind of financial institution (Art. 2.5).
 - Its job is close to a credit bureau's, but it keeps no loan database. Records stay with lenders and are
@@ -113,7 +112,7 @@ consenting borrowers [proposed].
 | Use of data beyond the test | Each consent names one lender and one purpose; no other use without explicit consent (Art. 25.2) |
 | Pressure to take part | Voluntary; saying no has no effect on the application |
 | Service outage | The lender decides as usual without the score |
-| AML/CFT | FaydaScore moves no money; KYC and AML stay with the lead lender; suspicions reported within 24 hours (Art. 18.5) |
+| AML/CFT | FINline moves no money; KYC and AML stay with the lead lender; suspicions reported within 24 hours (Art. 18.5) |
 | Legal uncertainty | Legal review and data protection registration before the test |
 
 Full register in the test plan (`04-test-plan.md`, section 10.1.5).

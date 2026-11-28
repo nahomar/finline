@@ -1,4 +1,4 @@
-# Business plan for FaydaScore (Art. 9.9)
+# Business plan for FINline (Art. 9.9)
 
 Draft of 28 November 2026. Submitted with the admission documents (Art. 9). It covers the ten headings the
 directive requires (Art. 9.9.1 to 9.9.10).
@@ -6,19 +6,18 @@ directive requires (Art. 9.9.1 to 9.9.10).
 - Everything in [square brackets] must be supplied by the lead applicant or the founder.
 - **Every financial projection is a placeholder.** No figure has been estimated. None should be added until
   lenders have been asked what they would pay and costs have been quoted.
-- The name "FaydaScore" uses the National ID Program's "Fayda" brand. Permission from the programme is still
-  needed.
+- The name "FINline" does not use the "Fayda" brand. Run a trademark search in Ethiopia before public use.
 
 ## 9.9.1 Executive summary
 
-FaydaScore lets a borrower carry their repayment record from one lender to the next, with consent given
+FINline lets a borrower carry their repayment record from one lender to the next, with consent given
 through a Fayda code on their own phone. It asks the lenders that hold the record, returns a score from 0 to
 100 with reasons, and keeps no copy of anyone's loan history. The lender's staff decide; the score only advises.
 
 The borrower pays nothing. The lender that asks pays per check, and lenders that answer earn part of the fee.
 That is what gives a lender a reason to share.
 
-Today FaydaScore is a working prototype with 174 automated tests. It has not been used with real borrowers.
+Today FINline is a working prototype with 174 automated tests. It has not been used with real borrowers.
 The Fayda connection is tested only against a fake Fayda. All lender data in the demo is made up. The score's
 evidence comes from public Nigerian and international data, not Ethiopian loans. No lender has signed up and
 no legal review has been done.
@@ -49,7 +48,7 @@ decide what licence or authorisation, if any, should follow.
 1. A borrower applies for a loan. The lender asks to see their repayment record.
 2. The borrower approves with a Fayda one-time code on their own phone: on a basic-phone menu or their own
    signed-in page. The message names the lender and the purpose. A lender's system cannot send the code.
-3. FaydaScore asks the lenders that hold the borrower's loans. A lender is asked only if its customer list
+3. FINline asks the lenders that hold the borrower's loans. A lender is asked only if its customer list
    names the borrower.
 4. It returns a score from 0 to 100, up to three reasons, and the loans open elsewhere.
 5. The lender's staff decide.
@@ -106,7 +105,7 @@ Customers: licensed lenders that pay per check. Users: their borrowers, who pay 
 ### Competitive landscape
 
 - The national credit bureau. It cannot yet be checked for digital loans (Digital Frontiers, February 2026,
-  as cited in `docs/ETHIOPIA.md`). FaydaScore would work beside it, not replace it.
+  as cited in `docs/ETHIOPIA.md`). FINline would work beside it, not replace it.
 - Each lender's own records. They cover only that lender's customers.
 - Abroad: credit bureaus in the United States; Singapore's SGFinDex, which uses the national digital ID for
   consent and stores no data (`docs/ABROAD.md`).
@@ -203,7 +202,7 @@ budget for the test]. Both parties must keep enough resources to finish the test
 - The lead applicant's licence and the directives that govern it.
 - The data protection law, Proclamation 1321/2024 (as cited in `docs/ETHIOPIA.md`), and registration with
   the Ethiopian Communications Authority.
-- The National ID Program's partner terms for Fayda, and permission to use its brand.
+- The National ID Program's partner terms for Fayda.
 - [Any credit-information rules counsel identifies.]
 
 **Challenges and barriers to full deployment**
@@ -224,7 +223,7 @@ budget for the test]. Both parties must keep enough resources to finish the test
 | Financial | Fayda and hosting costs exceed fees | Costs to be quoted before pricing; [mitigation] |
 | Legal | The activity needs a licence not yet held | Legal review before the start; guidance under Art. 11.2.2 |
 | Legal | Data protection breach | Registration; consent per lender and purpose; no loan histories stored |
-| Reputational | Use of the "Fayda" name without permission | Ask the programme first; rename if refused |
+| Reputational | A name that clashes with another firm's | Trademark search in Ethiopia before public use |
 | Reputational | A data incident or an unfair refusal becomes public | Security test; reasons and human review; incident reporting within 24 hours |
 
 The full register, by scenario and with owners, is in `04-test-plan.md`, section 10.1.5.
@@ -282,7 +281,7 @@ conformance check; add the version 0.11 features to the test only with approval;
 **After an unsuccessful test, or an early exit.** Stop all checks; tell every borrower in writing; finish open
 complaints; submit the assessment report and the INSA clearance (Art. 20, Art. 22.2); wind down the service.
 
-**Consumer funds.** FaydaScore holds no consumer funds at any time. Loans and repayments stay with
+**Consumer funds.** FINline holds no consumer funds at any time. Loans and repayments stay with
 [Lead applicant name].
 
 **Consumer data.** Kept for [retention period] as the law and the National Bank require, then deleted from

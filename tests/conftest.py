@@ -1,7 +1,7 @@
 """Run the whole test suite against PostgreSQL as well as SQLite.
 
-    FAYDASCORE_TEST_PG=embedded python -m pytest -q      # starts a throwaway PostgreSQL (needs `pip install pgserver`)
-    FAYDASCORE_TEST_PG=postgresql://user:pw@host/db python -m pytest -q    # an existing server (CI does this)
+    FINLINE_TEST_PG=embedded python -m pytest -q      # starts a throwaway PostgreSQL (needs `pip install pgserver`)
+    FINLINE_TEST_PG=postgresql://user:pw@host/db python -m pytest -q    # an existing server (CI does this)
 
 Every database the tests open (":memory:" or a file path) becomes its own PostgreSQL schema, so
 tests stay apart from each other exactly as they do with SQLite files. Without the variable,
@@ -15,14 +15,14 @@ import weakref
 
 import pytest
 
-PG = os.environ.get("FAYDASCORE_TEST_PG")
+PG = os.environ.get("FINLINE_TEST_PG")
 
 if PG:
-    from faydascore import db as _db
+    from finline import db as _db
 
     if PG == "embedded":
         import pgserver
-        _server = pgserver.get_server(tempfile.mkdtemp(prefix="faydascore-pg-"), cleanup_mode="delete")
+        _server = pgserver.get_server(tempfile.mkdtemp(prefix="finline-pg-"), cleanup_mode="delete")
         PG = _server.get_uri()
 
     _open: "weakref.WeakSet[_db.PgDatabase]" = weakref.WeakSet()

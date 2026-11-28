@@ -3,8 +3,8 @@
 Draft of 28 November 2026. To be printed on the lead applicant's letterhead, signed and stamped.
 Everything in [square brackets] must be supplied by the lead applicant or the founder.
 
-The name "FaydaScore" uses the National ID Program's "Fayda" brand. Permission from the programme is still
-needed. If it is not given, replace the name throughout before sending.
+The name "FINline" does not use the "Fayda" brand. FIN stands for the Fayda Identification Number, and "line" for a
+tradeline, one loan on a credit report. Run a trademark search in Ethiopia before using it in public.
 
 ---
 
@@ -20,7 +20,7 @@ To: National Bank of Ethiopia
 [Postal address given in the call]
 Addis Ababa, Ethiopia
 
-**Subject: Application to participate in the Regulatory Sandbox under Directive No. FS/01/2026: FaydaScore**
+**Subject: Application to participate in the Regulatory Sandbox under Directive No. FS/01/2026: FINline**
 
 Dear Sir or Madam,
 
@@ -30,9 +30,9 @@ In response to the call for applications [reference and date of the call], [Lead
 [Technology partner name], a company registered in Ethiopia under registration number
 [Company registration number], as provided in Article 2.1 of the Directive.
 
-We wish to test **FaydaScore**. With a borrower's consent, given through a Fayda check on the borrower's own
-phone, FaydaScore asks the lenders that hold the borrower's repayment record and returns a score from 0 to
-100 with its reasons. The lender's own staff decide. The score only advises. FaydaScore makes no loans, holds
+We wish to test **FINline**. With a borrower's consent, given through a Fayda check on the borrower's own
+phone, FINline asks the lenders that hold the borrower's repayment record and returns a score from 0 to
+100 with its reasons. The lender's own staff decide. The score only advises. FINline makes no loans, holds
 no money and keeps no copy of anyone's loan history.
 
 The test would be small and controlled: [Lead applicant name] as the only lender, at most 1,000 consenting
@@ -45,7 +45,7 @@ We enclose, as required by Article 8 of the Directive:
 2. The completed application form in Annex I (Art. 8.2).
 3. A summary of the applicants and the proposed innovation, covering Articles 8.3.1 to 8.3.7 (Art. 8.3).
 
-We want to be clear about the stage of development. FaydaScore is a working prototype with
+We want to be clear about the stage of development. FINline is a working prototype with
 174 automated tests [count on 28 November 2026; update before sending]. It has not yet been used with real borrowers. Its connection to Fayda is written to
 Fayda's published partner steps but has been tested only against a simulated Fayda service. Its score has
 been checked on public data from a Nigerian digital lender and on a public international dataset, not yet on
@@ -93,7 +93,7 @@ To: National Bank of Ethiopia
 [Directorate or office named in the call for applications]
 Addis Ababa, Ethiopia
 
-**Subject: Admission documents for the Regulatory Sandbox: FaydaScore (your letter [reference], [date])**
+**Subject: Admission documents for the Regulatory Sandbox: FINline (your letter [reference], [date])**
 
 Dear Sir or Madam,
 

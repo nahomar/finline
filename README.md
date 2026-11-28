@@ -1,17 +1,17 @@
-# FaydaScore
+# FINline
 
 A person's repayment record, carried to the next lender with their consent, verified with Fayda.
 
-Until 28 November 2026 it was called Repayment Passport. Fayda is the National ID Program's brand:
-ask the programme for permission before using this name in public.
+Formerly Repayment Passport, then FaydaScore. FIN is the Fayda Identification Number on every ID card, and
+"line" comes from "tradeline", the US word for one loan on a credit report.
 
 ## What a US lender would call it
 
 In the United States this is a credit report from a consumer reporting agency (a credit bureau). The closest
 kind is a specialty bureau for small digital loans, such as Experian's Clarity Services or Equifax's DataX.
-FaydaScore differs in one way: it keeps no database of loans, and asks the lenders each time, with the person's consent.
+FINline differs in one way: it keeps no database of loans, and asks the lenders each time, with the person's consent.
 
-| US term | In FaydaScore |
+| US term | In FINline |
 | --- | --- |
 | Credit report, credit file | The person's record, put together for one check |
 | Tradeline (one account on the report) | One loan, with its instalments and status |
@@ -21,7 +21,7 @@ FaydaScore differs in one way: it keeps no database of loans, and asks the lende
 | Credit score (FICO) | The 0-100 score with its reasons |
 | Adverse action notice | The refusal notice |
 | Credit freeze, fraud alert | Lock, fraud alert |
-| Dispute (FCRA, 30 days) | Dispute, answered within 30 days |
+| Dispute (FCRA, 30 days) | Dispute, answered within 5 working days, the National Bank's rule (CRB/02/2019 Art. 9.2) |
 
 "Credit Passport" is a registered trademark of Nova Credit in the US, one more reason for the new name.
 
@@ -39,20 +39,20 @@ Built for the KAMA / FaydaVerse challenge "A verified ID becomes a credit record
 
 ```bash
 pip install -r requirements.txt
-uvicorn faydascore.api:app --reload
+uvicorn finline.api:app --reload
 ```
 
-With no `FAYDASCORE_SECRET` set it starts in demo mode. Open http://127.0.0.1:8000 for the demo, /lender for the lender screen, /me for a person's own record and /connect for a lender connecting itself. It starts with two made-up lenders and five
+With no `FINLINE_SECRET` set it starts in demo mode. Open http://127.0.0.1:8000 for the demo, /lender for the lender screen, /me for a person's own record and /connect for a lender connecting itself. It starts with two made-up lenders and five
 made-up applicants. Interactive API pages are at http://127.0.0.1:8000/docs.
 
 ```bash
 python -m pytest -q          # 174 automated tests
-python -m faydascore.backtest  # scoring check on made-up borrowers
-python -m faydascore.train --help   # fit a scorecard on a lender's real past loans
-python -m faydascore.bench     # speed: people scored per second
-python -m faydascore.bench --service [--db postgresql://...]   # speed of a whole check, with the database
-FAYDASCORE_TEST_PG=embedded python -m pytest -q   # every test again on PostgreSQL (pip install pgserver)
-python -m faydascore.study <folder> out.json   # the large real-data study
+python -m finline.backtest  # scoring check on made-up borrowers
+python -m finline.train --help   # fit a scorecard on a lender's real past loans
+python -m finline.bench     # speed: people scored per second
+python -m finline.bench --service [--db postgresql://...]   # speed of a whole check, with the database
+FINLINE_TEST_PG=embedded python -m pytest -q   # every test again on PostgreSQL (pip install pgserver)
+python -m finline.study <folder> out.json   # the large real-data study
 ```
 
 ## One platform, three FaydaVerse challenges
@@ -86,24 +86,24 @@ people who defaulted 2.9 times as often as average.
 | Part | Status |
 | --- | --- |
 | Consent rules, audit trail, score, connectors, pilot measures, HTTP interface | Working and tested |
-| Fayda check | **Stand-in** (`MockFayda`) by default. The real connection is written (`faydascore/fayda.py`, `FAYDASCORE_IDENTITY=fayda`) to Fayda's published partner steps: client sign-in, a code sent to the person's phone, then the signed and encrypted check. **It is untested against the real service**, only against a fake Fayda in the tests. Six details to confirm in Fayda's test area are listed in the file |
-| Fingerprint key | Held by the service by default. It can be held in HashiCorp Vault or OpenBao instead (`FAYDASCORE_VAULT_*`), so a stolen copy of the service and database reveals no Fayda numbers. Do this before real people's data |
-| Lender data | **Made up.** Real lenders connect live (`HttpLender`). A lender that can only make a daily file runs the FaydaScore connector (`python -m faydascore.connector_server`) in its own building, so the file never leaves it |
-| Alerts for existing lenders | Built, **switched off** (`FAYDASCORE_ALERT_CONSENTS=1` turns it on) until a lawyer confirms the consent. A lender that already lends to a person can ask, at most once a day, whether they have fallen behind elsewhere |
+| Fayda check | **Stand-in** (`MockFayda`) by default. The real connection is written (`finline/fayda.py`, `FINLINE_IDENTITY=fayda`) to Fayda's published partner steps: client sign-in, a code sent to the person's phone, then the signed and encrypted check. **It is untested against the real service**, only against a fake Fayda in the tests. Six details to confirm in Fayda's test area are listed in the file |
+| Fingerprint key | Held by the service by default. It can be held in HashiCorp Vault or OpenBao instead (`FINLINE_VAULT_*`), so a stolen copy of the service and database reveals no Fayda numbers. Do this before real people's data |
+| Lender data | **Made up.** Real lenders connect live (`HttpLender`). A lender that can only make a daily file runs the FINline connector (`python -m finline.connector_server`) in its own building, so the file never leaves it |
+| Alerts for existing lenders | Built, **switched off** (`FINLINE_ALERT_CONSENTS=1` turns it on) until a lawyer confirms the consent. A lender that already lends to a person can ask, at most once a day, whether they have fallen behind elsewhere |
 | Text messages to phones | Not sent. In demo mode the code is shown on screen |
 | Score models | Points table (shown) and a scorecard fitted on real Nigerian loans (challenger). Neither is checked on Ethiopian loans yet. Each band says how people in it repaid when tested, and where that was measured (`GET /v1/models/odds`) |
-| Apps for people | Built. `GET /v1/me/summary` gives a signed-in person a short summary (no Fayda number, lender names, loan numbers or amounts) for an app such as EthioShare to show, and an assistant such as Tibeb to explain. EthioShare's side is a local draft (`ethioshare-ai/docs/faydascore.md`) |
+| Apps for people | Built. `GET /v1/me/summary` gives a signed-in person a short summary (no Fayda number, lender names, loan numbers or amounts) for an app such as EthioShare to show, and an assistant such as Tibeb to explain. EthioShare's side is a local draft (`ethioshare-ai/docs/finline.md`) |
 | Refusal notice | Built. The lender records its decision and gets the notice text, in English and draft Amharic, to send by text message. The service does not hold phone numbers, so it cannot send it itself |
 | Lender connecting itself | Built. A lender passes conformance with a sample file, or by giving its live HTTPS address: the service asks it about the five test people and checks every answer. Addresses inside a private network are refused |
-| Second silent challenger | Built, off by default. A 28-fact gradient-boosted model (`faydascore/boosted.py`) runs beside the others and is compared, never shown. Needs scikit-learn and a model file you trained, checked by its SHA-256 |
-| Learning approvals | Built, off by default. A lender that agrees in writing can let up to 10% of weak-band applicants in the FaydaScore group be marked "approve anyway for learning". The score is never changed |
-| Basic-phone menu | Working against the gateway request shape. It answers only a gateway that sends the key in `FAYDASCORE_USSD_KEY`. Not yet connected to a telecom operator |
+| Second silent challenger | Built, off by default. A 28-fact gradient-boosted model (`finline/boosted.py`) runs beside the others and is compared, never shown. Needs scikit-learn and a model file you trained, checked by its SHA-256 |
+| Learning approvals | Built, off by default. A lender that agrees in writing can let up to 10% of weak-band applicants in the FINline group be marked "approve anyway for learning". The score is never changed |
+| Basic-phone menu | Working against the gateway request shape. It answers only a gateway that sends the key in `FINLINE_USSD_KEY`. Not yet connected to a telecom operator |
 | Languages | English complete. Amharic is a draft that a native speaker must correct. Afaan Oromoo, Tigrinya and Somali are not written; `GET /v1/languages` shows what is missing. Score reasons, and every label on the person's page, are in draft Amharic. The lender screens stay in English |
 | Dates | Shown to people in the Ethiopian calendar |
-| Lender that was down | Remembered and retried by `python -m faydascore.jobs`, run on a timer |
+| Lender that was down | Remembered and retried by `python -m finline.jobs`, run on a timer |
 | Sign-ins | Kept in the database, so a restart does not sign people out. The Fayda number is not stored with them |
-| Database | SQLite (one file) or PostgreSQL (`FAYDASCORE_DB=postgresql://...`). Every test passes on both, on GitHub too. Speed on a MacBook, made-up people, a whole check (consent, approval, check, audit entries): SQLite about 1,700 a second, PostgreSQL about 380 a second from one server process. A managed PostgreSQL with backups is still to be set up |
-| Signed record for wallets | Built, to published standards (SD-JWT VC, OpenID4VCI). The person adds a signed copy of their record to a wallet by QR code and PIN, and shows only the facts they choose. Any lender can check it offline with FaydaScore's public key. Not yet tried with FaydaPass or Inji |
+| Database | SQLite (one file) or PostgreSQL (`FINLINE_DB=postgresql://...`). Every test passes on both, on GitHub too. Speed on a MacBook, made-up people, a whole check (consent, approval, check, audit entries): SQLite about 1,700 a second, PostgreSQL about 380 a second from one server process. A managed PostgreSQL with backups is still to be set up |
+| Signed record for wallets | Built, to published standards (SD-JWT VC, OpenID4VCI). The person adds a signed copy of their record to a wallet by QR code and PIN, and shows only the facts they choose. Any lender can check it offline with FINline's public key. Not yet tried with FaydaPass or Inji |
 | Sign in with Fayda | Built to Fayda's eSignet (OpenID Connect, PKCE, signed client assertion), tested against a fake eSignet only. Which claim carries the Fayda number must be confirmed in Fayda's test area |
 | Group loans and guarantors | Built. A loan can carry a group id, and a person can be a guarantor. A guaranteed loan never moves the guarantor's score; the lender is told if it is overdue |
 | Cash-flow view | Built. A wallet or bank statement the applicant gives the lender becomes a separate view: steady or uneven income, money left over, an affordable instalment. Tested on made-up statements; no wallet sends statements directly yet |
@@ -120,13 +120,18 @@ people who defaulted 2.9 times as often as average.
   already lends to the person may ask for one. It answers at most once a day, with yes/no alerts only (more than
   30 days late, three new loans, a loan written off elsewhere): never a score and never a loan. The person sees
   every alert check. An alert consent can never be used for a check, nor an application consent for alerts.
+  Alerts are for looking after the loan, never for unsolicited offers of credit (FCP/01/2020 Art. 5.3.8).
 - A lender can ask only if it also answers.
 - The Fayda number is never stored, only a keyed fingerprint of it.
 - Loan details are fetched, scored and discarded. No copy of anyone's loan history is kept. In real use the
   service will not hold a lender's daily file: a lender with only a file runs the connector in its own building.
 - Every event goes into an audit trail that shows if an entry was changed or removed. Entries older than
   a set age (never less than 30 days) can be removed on purpose; the removal is itself logged and the rest of the trail still checks.
-- A person can see their own score, see who has looked, and dispute an entry.
+- A person can see their own score, see who has looked, and dispute an entry. The lender must answer a dispute within
+  5 working days (CRB/02/2019 Art. 9.2); the entry is left out of every score meanwhile.
+- A lender answers only from its own loan records, never with data it obtained from the National Bank's Credit
+  Reference System (CRB/02/2019 Art. 7.12). The service adds to the bureau check every lender must make before a
+  loan (Art. 8.1); it does not replace it.
 - The score uses repayment facts only: no gender, ethnicity, religion, contacts or location.
 - A loan the person guarantees is someone else's: it never changes their score. The lender is told if it is overdue.
 - The cash-flow view is separate from the score and never changes it. It reads only dates, amounts, balances and a
@@ -139,9 +144,9 @@ people who defaulted 2.9 times as often as average.
   effect 24 hours later; locking again cancels it. For 7 days after a lock lifts, every check warns the lender.
 - A person can set a fraud alert instead: lenders can still ask, but every check tells them to confirm it is really the person.
 - A person can see every lender allowed to see their record, and withdraw each consent.
-- A refused person can ask for a person at the lender to review the decision. It becomes a case the lender must answer in 30 days
-  (10 working days during a sandbox test: `FAYDASCORE_ANSWER_RULE`).
-- A person can complain about FaydaScore or a lender from their own page, and gets a case number and an answer-by date.
+- A refused person can ask for a person at the lender to review the decision. It becomes a case the lender must answer
+  within 10 working days, in writing, like every complaint (FCP/01/2020 Art. 5.5.3).
+- A person can complain about FINline or a lender from their own page, and gets a case number and an answer-by date.
 - One application consent allows at most three checks.
 - When a record is too short for the main score, a model that scores from one payment answers, and the answer says so.
 - Requests to one person, and sign-in codes for one person, are limited per hour. Lender keys are held only as hashes.
@@ -162,43 +167,43 @@ people who defaulted 2.9 times as often as average.
 ## Files
 
 ```
-faydascore/models.py      the common record format (loans and instalments)
-faydascore/identity.py    the Fayda stand-in, and fingerprint keys (held here or in a vault)
-faydascore/fayda.py       the real Fayda connection, to Fayda's published steps (untested against the real service)
-faydascore/consent.py     consents, audit trail, disputes
-faydascore/connectors.py  how lenders answer: in memory, daily file, or live
-faydascore/connector_server.py  the program a lender runs in its own building to answer from its daily file
-faydascore/score.py       both score models and the reasons
-faydascore/train.py       fit a scorecard on real past loans
-faydascore/adapters/      turn a lender's export into the common format
-faydascore/model_files/   fitted weights (no data)
-faydascore/service.py     the rules that tie it together
-faydascore/monitor.py     risk signals (stacking, many new loans) and drift measure
-faydascore/network.py     device and phone links: shared phones, fraud rings, new SIM
-faydascore/study.py       the large real-data study
-faydascore/bench.py       speed test
-faydascore/cases.py       one tracked case per problem, across phone menu, app, counter and call centre
-faydascore/onboarding.py  an institution connects itself: documents, test key, file or live-connection check, live
-faydascore/boosted.py     the 28 facts from the record format, and the 28-fact model as a second silent challenger
-faydascore/fairness.py    checks the score for unfair treatment of groups, on a consented research sample
-faydascore/i18n.py        words shown to people, by language, and the Ethiopian calendar
-faydascore/policy.py      forgetting after five years, forbearance periods, disputed entries left out
-faydascore/billing.py     price by loan size, and the share earned by lenders that answer
-faydascore/pilot.py       random assignment and the four pilot measures
-faydascore/synth.py       made-up borrowers for demos and tests
-faydascore/backtest.py    does the score separate repayers from non-repayers?
-faydascore/api.py         the HTTP interface
-faydascore/config.py      settings for real use, and the lenders file
-faydascore/db.py          one small storage interface, SQLite or PostgreSQL, safe for many threads
-faydascore/jose.py        signed tokens and public keys (the JOSE standards), for wallets and Fayda sign-in
-faydascore/credentials.py a signed copy of the record for the person's wallet (SD-JWT VC, OpenID4VCI)
-faydascore/esignet.py     Sign in with Fayda, through Fayda's eSignet
-faydascore/cashflow.py    the cash-flow view from a wallet or bank statement
-faydascore/calibration.py default rates per score, fitted on a lender's own past loans
-faydascore/limits.py      the suggested loan limit
-faydascore/deadlines.py   answer-by dates: 30 days, or 10 working days around Ethiopian public holidays
-faydascore/sessions.py    sign-in sessions kept in the database, without the Fayda number
-faydascore/jobs.py        upkeep to run on a timer: retries, purges, full audit check
+finline/models.py      the common record format (loans and instalments)
+finline/identity.py    the Fayda stand-in, and fingerprint keys (held here or in a vault)
+finline/fayda.py       the real Fayda connection, to Fayda's published steps (untested against the real service)
+finline/consent.py     consents, audit trail, disputes
+finline/connectors.py  how lenders answer: in memory, daily file, or live
+finline/connector_server.py  the program a lender runs in its own building to answer from its daily file
+finline/score.py       both score models and the reasons
+finline/train.py       fit a scorecard on real past loans
+finline/adapters/      turn a lender's export into the common format
+finline/model_files/   fitted weights (no data)
+finline/service.py     the rules that tie it together
+finline/monitor.py     risk signals (stacking, many new loans) and drift measure
+finline/network.py     device and phone links: shared phones, fraud rings, new SIM
+finline/study.py       the large real-data study
+finline/bench.py       speed test
+finline/cases.py       one tracked case per problem, across phone menu, app, counter and call centre
+finline/onboarding.py  an institution connects itself: documents, test key, file or live-connection check, live
+finline/boosted.py     the 28 facts from the record format, and the 28-fact model as a second silent challenger
+finline/fairness.py    checks the score for unfair treatment of groups, on a consented research sample
+finline/i18n.py        words shown to people, by language, and the Ethiopian calendar
+finline/policy.py      forgetting after five years, forbearance periods, disputed entries left out
+finline/billing.py     price by loan size, and the share earned by lenders that answer
+finline/pilot.py       random assignment and the four pilot measures
+finline/synth.py       made-up borrowers for demos and tests
+finline/backtest.py    does the score separate repayers from non-repayers?
+finline/api.py         the HTTP interface
+finline/config.py      settings for real use, and the lenders file
+finline/db.py          one small storage interface, SQLite or PostgreSQL, safe for many threads
+finline/jose.py        signed tokens and public keys (the JOSE standards), for wallets and Fayda sign-in
+finline/credentials.py a signed copy of the record for the person's wallet (SD-JWT VC, OpenID4VCI)
+finline/esignet.py     Sign in with Fayda, through Fayda's eSignet
+finline/cashflow.py    the cash-flow view from a wallet or bank statement
+finline/calibration.py default rates per score, fitted on a lender's own past loans
+finline/limits.py      the suggested loan limit
+finline/deadlines.py   answer-by dates under the National Bank's rules, in working days around Ethiopian holidays
+finline/sessions.py    sign-in sessions kept in the database, without the Fayda number
+finline/jobs.py        upkeep to run on a timer: retries, purges, full audit check
 web/index.html          demo: one check from start to finish
 web/lender.html         lender screen: pilot measures, models, disputes, onboarding, and a panel to work cases
 web/me.html             a person's own record, in English or draft Amharic
@@ -214,15 +219,15 @@ Dockerfile              run it as a container
 
 ## A lender's daily file
 
-The file stays in the lender's building. The lender runs the connector there, which answers FaydaScore one
+The file stays in the lender's building. The lender runs the connector there, which answers FINline one
 person at a time over HTTPS and sends the customer list:
 
 ```
-FAYDASCORE_CONNECTOR_KEY=... python -m faydascore.connector_server --file loans.csv --lender-id mfi-c \
-    --ssl-keyfile key.pem --ssl-certfile cert.pem --publish https://<faydascore address>
+FINLINE_CONNECTOR_KEY=... python -m finline.connector_server --file loans.csv --lender-id mfi-c \
+    --ssl-keyfile key.pem --ssl-certfile cert.pem --publish https://<finline address>
 ```
 
-FaydaScore then connects to it as a live lender. The file's columns:
+FINline then connects to it as a live lender. The file's columns:
 
 One row per instalment. Dates are YYYY-MM-DD; `paid` is empty if not yet paid.
 Optional columns: `balance` (still owed today), `limit` (credit limit), and `status`:
@@ -252,37 +257,36 @@ A lender connected by daily file needs no list: its file already says who it hol
 2. Register with the Ethiopian Communications Authority under the data protection law.
 3. Host in Ethiopia, behind a proxy that gives HTTPS and limits request size. Set the settings below.
    Move from the single-file database to a managed one with backups before real volume.
-4. Switch to the real Fayda check (`FAYDASCORE_IDENTITY=fayda`) after testing it in Fayda's test area.
-5. Move the fingerprint key into a vault (`FAYDASCORE_VAULT_ADDR`).
+4. Switch to the real Fayda check (`FINLINE_IDENTITY=fayda`) after testing it in Fayda's test area.
+5. Move the fingerprint key into a vault (`FINLINE_VAULT_ADDR`).
 6. Give each lender its own key and a secure connection.
 7. Check the score on real past loans with names removed.
 
 ## Settings for real use
 
-Every setting is listed in `faydascore/config.py`. The main ones:
+Every setting is listed in `finline/config.py`. The main ones:
 
 | Setting | What it does |
 | --- | --- |
-| `FAYDASCORE_SECRET` | A long private value. Every fingerprint is made with it. Keep it in a vault |
-| `FAYDASCORE_CHALLENGER2`, `_SHA256` | The 28-fact model file and its checksum, as a second silent challenger |
-| `FAYDASCORE_EXPLORE_SHARE`, `FAYDASCORE_EXPLORE_LENDERS` | Learning approvals: a share up to 0.10, for the lenders listed. Only with their written agreement |
-| `FAYDASCORE_IDENTITY` | `fayda` for the real Fayda check, with the `FAYDASCORE_FAYDA_*` settings in `faydascore/fayda.py`. Default `mock` |
-| `FAYDASCORE_VAULT_ADDR`, `_TOKEN`, `_KEY`, `_KEY_VERSION` | Make fingerprints with a key held in Vault's Transit engine. It becomes the newest key version, and old data moves to it lazily |
-| `FAYDASCORE_SECRET_V2`, `_V3`, ... | A newer key version. Old data is still found, and moves to the newest version when the person is next seen. Remove an old version only when `python -m faydascore.jobs` reports `"records": 0` under `rows_on_old_keys` |
-| `FAYDASCORE_DB` | A SQLite file path, or a `postgresql://` address. Real use will not start without it |
-| `FAYDASCORE_ANSWER_RULE` | `30 days` (default) or `10 working days` (a sandbox test), for disputes, reviews and complaints |
-| `FAYDASCORE_HOLIDAYS` | This year's moving public holidays (Eids, Mawlid, Good Friday, Easter Monday), as 2027-03-30,... |
-| `FAYDASCORE_MAX_CHECKS_30_DAYS`, `FAYDASCORE_MAX_PEOPLE_PER_LENDER` | A pilot's limits. Off unless set |
-| `FAYDASCORE_THIN_FILE` | `0` turns off the one-payment model for short records. On by default |
-| `FAYDASCORE_ALERT_CONSENTS` | `1` allows alert consents. Off until a lawyer confirms the consent wording and the 12-month period |
-| `FAYDASCORE_PUBLIC_URL` | Where this service is reached (https). Named as the issuer in every signed record |
-| `FAYDASCORE_ISSUER_KEY` | An Ed25519 private key (PEM file) that signs records. Without it a key is derived from the secret |
-| `FAYDASCORE_ESIGNET_URL`, `_CLIENT_ID`, `_PRIVATE_KEY`, `_REDIRECT_URI`, `_ID_CLAIM` | Sign in with Fayda. Details in `faydascore/esignet.py` |
-| `FAYDASCORE_DEMO` | `0` for real use. If not set, demo mode is on only when there is no secret |
-| `FAYDASCORE_LENDER_KEYS` | Who may call: `key1:lender-a,key2:lender-a:officer,key3:service:operator` |
-| `FAYDASCORE_LENDERS` | A JSON file of the lenders that answer, live (`http`) or by daily file (`file`) |
-| `FAYDASCORE_USSD_KEY` | The key the telecom operator's menu gateway sends. Without it the menu is off |
-| `FAYDASCORE_AUDIT_KEEP_DAYS` | For the timer job only. Agree the period with a lawyer before setting it |
+| `FINLINE_SECRET` | A long private value. Every fingerprint is made with it. Keep it in a vault |
+| `FINLINE_CHALLENGER2`, `_SHA256` | The 28-fact model file and its checksum, as a second silent challenger |
+| `FINLINE_EXPLORE_SHARE`, `FINLINE_EXPLORE_LENDERS` | Learning approvals: a share up to 0.10, for the lenders listed. Only with their written agreement |
+| `FINLINE_IDENTITY` | `fayda` for the real Fayda check, with the `FINLINE_FAYDA_*` settings in `finline/fayda.py`. Default `mock` |
+| `FINLINE_VAULT_ADDR`, `_TOKEN`, `_KEY`, `_KEY_VERSION` | Make fingerprints with a key held in Vault's Transit engine. It becomes the newest key version, and old data moves to it lazily |
+| `FINLINE_SECRET_V2`, `_V3`, ... | A newer key version. Old data is still found, and moves to the newest version when the person is next seen. Remove an old version only when `python -m finline.jobs` reports `"records": 0` under `rows_on_old_keys` |
+| `FINLINE_DB` | A SQLite file path, or a `postgresql://` address. Real use will not start without it |
+| `FINLINE_HOLIDAYS` | This year's moving public holidays (Eids, Mawlid, Good Friday, Easter Monday), as 2027-03-30,... |
+| `FINLINE_MAX_CHECKS_30_DAYS`, `FINLINE_MAX_PEOPLE_PER_LENDER` | A pilot's limits. Off unless set |
+| `FINLINE_THIN_FILE` | `0` turns off the one-payment model for short records. On by default |
+| `FINLINE_ALERT_CONSENTS` | `1` allows alert consents. Off until a lawyer confirms the consent wording and the 12-month period |
+| `FINLINE_PUBLIC_URL` | Where this service is reached (https). Named as the issuer in every signed record |
+| `FINLINE_ISSUER_KEY` | An Ed25519 private key (PEM file) that signs records. Without it a key is derived from the secret |
+| `FINLINE_ESIGNET_URL`, `_CLIENT_ID`, `_PRIVATE_KEY`, `_REDIRECT_URI`, `_ID_CLAIM` | Sign in with Fayda. Details in `finline/esignet.py` |
+| `FINLINE_DEMO` | `0` for real use. If not set, demo mode is on only when there is no secret |
+| `FINLINE_LENDER_KEYS` | Who may call: `key1:lender-a,key2:lender-a:officer,key3:service:operator` |
+| `FINLINE_LENDERS` | A JSON file of the lenders that answer, live (`http`) or by daily file (`file`) |
+| `FINLINE_USSD_KEY` | The key the telecom operator's menu gateway sends. Without it the menu is off |
+| `FINLINE_AUDIT_KEEP_DAYS` | For the timer job only. Agree the period with a lawyer before setting it |
 
 Roles: a **manager** sees money and reports and declares forbearance for its own loans. An **officer**
 runs checks. An **operator** is the service's own staff: every case queue, retries and audit upkeep.
@@ -290,7 +294,7 @@ runs checks. An **operator** is the service's own staff: every case queue, retri
 Run the upkeep every hour against the same database:
 
 ```bash
-python -m faydascore.jobs      # retries, removes ended sign-ins and old phone links, checks the whole audit trail
+python -m finline.jobs      # retries, removes ended sign-ins and old phone links, checks the whole audit trail
 ```
 
 It exits with code 1 if the audit trail was changed, so the timer can raise an alarm.

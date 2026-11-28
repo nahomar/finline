@@ -3,11 +3,11 @@
 Lenders call it with their own key (header X-Lender-Key). People act for themselves after a
 Fayda check. Run it locally with:
 
-    uvicorn faydascore.api:app --reload
+    uvicorn finline.api:app --reload
 
-In demo mode (the default when run this way without FAYDASCORE_SECRET) it starts with made-up
+In demo mode (the default when run this way without FINLINE_SECRET) it starts with made-up
 lenders and people, and shows the one-time code on screen instead of sending it to a phone.
-Settings for real use are listed in `faydascore/config.py`.
+Settings for real use are listed in `finline/config.py`.
 """
 from __future__ import annotations
 
@@ -36,19 +36,19 @@ from .identity import IdentityProvider, KeyRing, MockFayda, valid_fin
 from .onboarding import Onboarding
 from .pilot import PilotLog
 from .score import band_evidence, load_model
-from .service import CheckResult, FaydaScoreError, FaydaScoreService
+from .service import CheckResult, FinlineError, FinlineService
 from .sessions import Sessions
 from .synth import demo_people
 
 WEB = Path(__file__).resolve().parent.parent / "web"
 SESSION_MINUTES = 10
-FILE_STAYS_WITH_LENDER = ("In real use a lender's daily file stays with the lender: it runs `python -m faydascore.connector_server` "
-                          "in its own building and is connected as a live lender. FaydaScore keeps no copy of anyone's loan history.")
+FILE_STAYS_WITH_LENDER = ("In real use a lender's daily file stays with the lender: it runs `python -m finline.connector_server` "
+                          "in its own building and is connected as a live lender. FINline keeps no copy of anyone's loan history.")
 FRESH_SIGN_IN_MINUTES = 10   # after "Sign in with Fayda", a consent can be agreed without a second code for this long
 DEMO_SIGN_INS_PER_HOUR = 30   # the demo screens sign in on every click; real use keeps the stricter limit
 PAGE_POLICY = ("default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; "
                "img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
-log = logging.getLogger("faydascore")
+log = logging.getLogger("finline")
 
 
 class ConsentRequest(BaseModel):
@@ -113,7 +113,7 @@ class VerifyRequest(BaseModel):
 
 class ComplaintRequest(BaseModel):
     note: str = Field(min_length=3, max_length=1000)
-    lender_id: str | None = Field(default=None, max_length=100)   # empty: a complaint about FaydaScore itself
+    lender_id: str | None = Field(default=None, max_length=100)   # empty: a complaint about FINline itself
     language: str = Field(default="am", max_length=5)
 
 
@@ -280,7 +280,7 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
                ussd_key: str | None = None, identity: IdentityProvider | None = None,
                explore_share: float = 0.0, explore_lenders: tuple[str, ...] = (),
                challenger2=None, esignet: ESignet | None = None, issuer_pem: str | None = None,
-               public_url: str | None = None, answer_rule: str | None = None, holidays: str | None = None,
+               public_url: str | None = None, holidays: str | None = None,
                max_checks_30_days: int | None = None, max_people_per_lender: int | None = None,
                thin_file: bool = True, alert_consents: bool = False) -> FastAPI:
     """lender_keys maps each caller's secret key to "lender-id" or "lender-id:role". Keys are held
@@ -288,7 +288,7 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
     ussd_key is the key the telecom operator's menu gateway must send."""
     if not secret:
         if not demo:
-            raise RuntimeError("Set FAYDASCORE_SECRET to a long private value before running outside demo mode.")
+            raise RuntimeError("Set FINLINE_SECRET to a long private value before running outside demo mode.")
         secret = secrets.token_hex(32)
     if not demo and any(isinstance(c, CsvLender) for c in lenders or []):
         raise RuntimeError(FILE_STAYS_WITH_LENDER)
@@ -296,13 +296,13 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
     store = ConsentStore(db_path, chain_key=keyring.audit_key())
     identity = identity or MockFayda()   # FaydaPlatform once FaydaVerse issues partner credentials
     peek = getattr(identity, "peek_code", None)   # only the stand-in can show a code on screen
-    service = FaydaScoreService(store, identity, keyring, model=load_model(model),
+    service = FinlineService(store, identity, keyring, model=load_model(model),
                               challenger=load_model(challenger) if challenger else None, challenger2=challenger2)
     if not thin_file:
         service.thin_file_model = None
     service.MAX_CHECKS_PER_LENDER_30_DAYS, service.MAX_PEOPLE_PER_LENDER = max_checks_30_days, max_people_per_lender
     service.ALERT_CONSENTS = alert_consents
-    deadlines.configure(answer_rule or "30 days", holidays or "")
+    deadlines.configure(holidays or "")
     pilot = PilotLog(store.db, salt=keyring.secret, explore_share=explore_share, explore_lenders=explore_lenders)
     sessions = Sessions(store.db, keyring, SESSION_MINUTES)
     tickets = Sessions(store.db, keyring, 2, table="login_tickets")           # the hop back from Fayda's sign-in page
@@ -335,20 +335,20 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
     else:
         if isinstance(identity, MockFayda):
             log.warning("The Fayda check is still the stand-in (MockFayda). Nobody can approve a request "
-                        "until identity.FaydaPlatform is connected (FAYDASCORE_IDENTITY=fayda).")
+                        "until identity.FaydaPlatform is connected (FINLINE_IDENTITY=fayda).")
         if not keyring.in_vault:
-            log.warning("The fingerprint key is held by this service. Move it to a vault (FAYDASCORE_VAULT_ADDR) "
+            log.warning("The fingerprint key is held by this service. Move it to a vault (FINLINE_VAULT_ADDR) "
                         "before real people's data: a stolen key and database would reveal Fayda numbers.")
         if not service.lenders:
-            log.warning("No lenders are connected. Set FAYDASCORE_LENDERS to a lenders file.")
+            log.warning("No lenders are connected. Set FINLINE_LENDERS to a lenders file.")
         if gateway is None:
-            log.warning("The phone menu is off. Set FAYDASCORE_USSD_KEY to switch it on.")
+            log.warning("The phone menu is off. Set FINLINE_USSD_KEY to switch it on.")
         if not public_url:
-            log.warning("FAYDASCORE_PUBLIC_URL is not set: signed records name http://127.0.0.1:8000 as their issuer.")
+            log.warning("FINLINE_PUBLIC_URL is not set: signed records name http://127.0.0.1:8000 as their issuer.")
         if not issuer_pem:
-            log.warning("Signed records use a key derived from the secret. Set FAYDASCORE_ISSUER_KEY to an Ed25519 key.")
+            log.warning("Signed records use a key derived from the secret. Set FINLINE_ISSUER_KEY to an Ed25519 key.")
 
-    app = FastAPI(title="FaydaScore", version="0.13.0")
+    app = FastAPI(title="FINline", version="0.13.0")
     app.state.service, app.state.pilot, app.state.identity, app.state.demo = service, pilot, identity, demo
     app.state.cases, app.state.onboarding, app.state.sessions = cases, onboarding, sessions
     app.state.records, app.state.calibrations, app.state.sign_ins = records, calibrations, sign_ins
@@ -366,7 +366,7 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
             response.headers.setdefault("Content-Security-Policy", PAGE_POLICY)
         return response
 
-    def fail(exc: FaydaScoreError) -> HTTPException:
+    def fail(exc: FinlineError) -> HTTPException:
         status = {"no_consent": 403, "consent_inactive": 403, "not_a_member": 403, "locked": 403,
                   "not_allowed": 403, "bad_code": 401, "too_many": 429, "already_decided": 409,
                   "identity_failed": 503, "not_locked": 409, "consent_used_up": 403, "pilot_full": 403,
@@ -472,7 +472,7 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
         try:
             c = service.request_consent(body.fin, lender_id, body.purpose, body.days,
                                         device_id=body.device_id, phone=body.phone, kind=body.kind)
-        except FaydaScoreError as exc:
+        except FinlineError as exc:
             raise fail(exc)
         from .i18n import t
         out = {"consent_id": c.id, "status": c.status, "expires_at": c.expires_at.isoformat(),
@@ -489,7 +489,7 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
         try:
             c = service.check(body.fin, lender_id, body.consent_id, sim_changed_days=body.sim_changed_days,
                               amount_requested=body.amount_requested, staff=x_staff_id or None)
-        except FaydaScoreError as exc:
+        except FinlineError as exc:
             raise fail(exc)
         used_model = service.thin_file_model if c.thin_file else service.model
         out = _check_json(c, used_model)
@@ -510,7 +510,7 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
         from .i18n import refusal_notice, sms_parts
         try:
             d = service.record_decision(consent_id, lender_id, body.approved)
-        except FaydaScoreError as exc:
+        except FinlineError as exc:
             raise fail(exc)
         out = {"consent_id": consent_id, "approved": d["approved"], "notice": None}
         if not d["approved"]:
@@ -549,7 +549,7 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
             raise HTTPException(400, {"code": "bad_dates", "message": "Dates must look like 2026-05-31."})
         try:
             periods = service.declare_forbearance(f, lender_id, service_staff=staff)
-        except FaydaScoreError as exc:
+        except FinlineError as exc:
             raise fail(exc)
         return {"periods": periods, "applies_to": list(covers) or "every lender"}
 
@@ -573,7 +573,7 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
     def fraud_report(body: FraudReport, lender_id: str = Depends(lender)) -> dict:
         try:
             service.report_fraud(body.fin, lender_id, body.reason)
-        except FaydaScoreError as exc:
+        except FinlineError as exc:
             raise fail(exc)
         return {"reported": True}
 
@@ -667,7 +667,7 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
                                       "or their own signed-in page. A lender's system cannot send the code."})
         try:
             c = service.confirm_consent(consent_id, body.fin, body.code)
-        except FaydaScoreError as exc:
+        except FinlineError as exc:
             raise fail(exc)
         return {"consent_id": c.id, "status": c.status, "expires_at": c.expires_at.isoformat()}
 
@@ -675,7 +675,7 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
     def me_otp(body: OtpRequest) -> dict:
         try:
             txn_id = service.request_sign_in(body.fin)
-        except FaydaScoreError as exc:
+        except FinlineError as exc:
             raise fail(exc)
         out = {"txn_id": txn_id}
         if demo and peek:
@@ -686,7 +686,7 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
     def me_session(body: SessionRequest) -> dict:
         try:
             ok = service.verify_sign_in(body.fin, body.txn_id, body.code)
-        except FaydaScoreError as exc:
+        except FinlineError as exc:
             raise fail(exc)
         if not ok:
             raise HTTPException(401, {"code": "bad_code", "message": "The code did not match."})
@@ -752,14 +752,14 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
         try:
             return {"dispute_id": service.dispute(fin, body.lender_id, body.loan_id, body.message, body.reason),
                     "fraud_alert_until": service.fraud_alert(fin)}
-        except FaydaScoreError as exc:
+        except FinlineError as exc:
             raise fail(exc)
 
     @app.post("/v1/me/consents/{consent_id}/withdraw")
     def me_withdraw(consent_id: str, fin: str = Depends(person)) -> dict:
         try:
             service.withdraw_consent(consent_id, fin)
-        except FaydaScoreError as exc:
+        except FinlineError as exc:
             raise fail(exc)
         return {"consent_id": consent_id, "status": "revoked"}
 
@@ -774,7 +774,7 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
             raise HTTPException(401, {"code": "code_needed", "message": "Type the code Fayda sent you, or sign in with Fayda again."})
         try:
             c = service.confirm_consent(consent_id, fin, body.code, fayda_sign_in=body.code is None and fresh)
-        except FaydaScoreError as exc:
+        except FinlineError as exc:
             raise fail(exc)
         return {"consent_id": c.id, "status": c.status, "expires_at": c.expires_at.isoformat()}
 
@@ -823,7 +823,7 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
 
         Only the telecom operator's gateway may call this: it must send X-Gateway-Key, and on
         every request the Fayda number it matched to the caller's phone. Outside demo mode the
-        menu stays off until FAYDASCORE_USSD_KEY is set. Nothing about the session is kept here."""
+        menu stays off until FINLINE_USSD_KEY is set. Nothing about the session is kept here."""
         from .i18n import fit_screen, show_date, show_when, t
         if gateway is None and not demo:
             raise HTTPException(503, {"code": "menu_off", "message": "The phone menu is not connected to a telecom operator."})
@@ -836,7 +836,7 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
         name = lambda lender_id: getattr(service.lenders.get(lender_id), "name", lender_id)
         try:
             key = service._key(fin)
-        except FaydaScoreError:
+        except FinlineError:
             return {"reply": "END " + t("menu.no_match", lang)}
         pending = store.pending_for(key)
         steps = [x for x in body.text.split("*") if x != ""]
@@ -865,7 +865,7 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
                     service.request_unlock_code(fin)
                     return {"reply": "CON " + t("menu.enter_code", lang)}
                 at = service.unlock_with_code(fin, steps[1])
-            except FaydaScoreError as exc:
+            except FinlineError as exc:
                 key = {"identity_failed": "menu.try_later", "too_many": "menu.too_many"}.get(exc.code, "menu.bad_code")
                 return {"reply": "END " + t(key, lang)}
             return {"reply": "END " + t("menu.unlock_wait", lang, when=show_when(at, lang))}
@@ -880,7 +880,7 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
                 return {"reply": "CON " + t("menu.enter_code", lang)}
             try:
                 service.confirm_consent(c.id, fin, steps[1])
-            except FaydaScoreError as exc:
+            except FinlineError as exc:
                 return {"reply": "END " + t("menu.try_later" if exc.code == "identity_failed" else "menu.bad_code", lang)}
             return {"reply": "END " + t("menu.agreed", lang, lender=name(c.lender_id),
                                         date=show_date(c.expires_at.date(), lang))}
@@ -892,7 +892,7 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
         try:
             return cases.open(service._key(body.fin), body.kind, body.channel, body.language, body.note,
                               opened_by=case_scope(who))
-        except FaydaScoreError as exc:
+        except FinlineError as exc:
             raise fail(exc)
         except ValueError as exc:
             raise HTTPException(400, {"code": "bad_case", "message": str(exc)})
@@ -928,7 +928,7 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
 
     @app.post("/v1/me/complaints")
     def me_complaint(body: ComplaintRequest, fin: str = Depends(person)) -> dict:
-        """A complaint, about FaydaScore or about a lender, tracked under one case number and answered in writing
+        """A complaint, about FINline or about a lender, tracked under one case number and answered in writing
         by a set date (the sandbox directive's Art. 16)."""
         if body.lender_id is not None and body.lender_id not in service.lenders:
             raise HTTPException(400, {"code": "unknown_lender", "message": "That lender is not connected."})
@@ -999,7 +999,7 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
     def pilot_open(body: ApplicationRequest, lender_id: str = Depends(lender)) -> dict:
         try:
             key = service._key(body.fin)
-        except FaydaScoreError as exc:
+        except FinlineError as exc:
             raise fail(exc)
         app_id, arm = pilot.open_application(key, lender_id, body.has_bureau_record)
         return {"application_id": app_id, "arm": arm}
@@ -1035,21 +1035,21 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
 
     @app.get("/.well-known/jwt-vc-issuer")
     def record_issuer_keys() -> dict:
-        """FaydaScore's public key, so anyone can check a signed record without asking FaydaScore."""
+        """FINline's public key, so anyone can check a signed record without asking FINline."""
         return {"issuer": issuer_url, "jwks": records.jwks()}
 
     @app.get("/.well-known/openid-credential-issuer")
     def record_issuer_metadata() -> dict:
         return {"credential_issuer": issuer_url, "authorization_servers": [issuer_url],
                 "credential_endpoint": f"{issuer_url}/credential", "nonce_endpoint": f"{issuer_url}/nonce",
-                "display": [{"name": "FaydaScore", "locale": "en"}, {"name": "ፋይዳ ስኮር", "locale": "am"}],
+                "display": [{"name": "FINline", "locale": "en"}, {"name": "ፊንላይን", "locale": "am"}],
                 "credential_configurations_supported": {vc.CONFIG_ID: {
                     "format": "dc+sd-jwt", "vct": vc.VCT, "scope": vc.CONFIG_ID,
                     "cryptographic_binding_methods_supported": ["jwk"],
                     "credential_signing_alg_values_supported": ["EdDSA"],
                     "proof_types_supported": {"jwt": {"proof_signing_alg_values_supported": ["ES256", "EdDSA"]}},
                     "display": [{"name": "Repayment record", "locale": "en",
-                                 "description": "How you have repaid loans, signed by FaydaScore. You choose what to show."},
+                                 "description": "How you have repaid loans, signed by FINline. You choose what to show."},
                                 {"name": "የብድር ክፍያ መዝገብ", "locale": "am"}]}}}
 
     @app.get("/.well-known/oauth-authorization-server")
@@ -1063,7 +1063,7 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
         """A signed copy of the person's own record, to save or share. Not tied to a wallet key."""
         try:
             facts = _record_facts(fin, body.language if body.language in ("en", "am", "om", "ti", "so") else "en")
-        except FaydaScoreError as exc:
+        except FinlineError as exc:
             raise fail(exc)
         out = records.issue(fin, service._key(fin), facts)
         store.log("record_issued", fin_key=service._key(fin), detail={"record_id": out["jti"], "wallet": False})
@@ -1086,13 +1086,13 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
         page shows the QR code; the wallet asks for the PIN, which only this page shows."""
         try:
             service._within_limit("record_offered", fin, 5, "Too many wallet requests in the last hour. Try later.")
-        except FaydaScoreError as exc:
+        except FinlineError as exc:
             raise fail(exc)
         code = offers.start(fin)
         offer = {"credential_issuer": issuer_url, "credential_configuration_ids": [vc.CONFIG_ID],
                  "grants": {"urn:ietf:params:oauth:grant-type:pre-authorized_code": {
                      "pre-authorized_code": code,
-                     "tx_code": {"length": 6, "input_mode": "numeric", "description": "The PIN on your FaydaScore page"}}}}
+                     "tx_code": {"length": 6, "input_mode": "numeric", "description": "The PIN on your FINline page"}}}}
         uri = "openid-credential-offer://?" + urlencode({"credential_offer": json.dumps(offer, separators=(",", ":"))})
         out = {"offer_uri": uri, "pin": vc.offer_pin(keyring.secret, code), "expires_in": 600, "qr_svg": None}
         try:
@@ -1151,7 +1151,7 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
         fin = found["fin"]
         try:
             facts = _record_facts(fin)
-        except FaydaScoreError as exc:
+        except FinlineError as exc:
             return JSONResponse({"error": "credential_request_denied", "error_description": exc.message}, 400)
         out = records.issue(fin, service._key(fin), facts, holder_jwk=holder)
         store.log("record_issued", fin_key=service._key(fin), detail={"record_id": out["jti"], "wallet": True})
@@ -1160,7 +1160,7 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
 
     @app.post("/v1/credentials/verify")
     def verify_record(body: VerifyRequest, lender_id: str = Depends(lender)) -> dict:
-        """Check a record a person showed: FaydaScore's signature, expiry, the wallet's signature, that it
+        """Check a record a person showed: FINline's signature, expiry, the wallet's signature, that it
         belongs to this applicant (send their Fayda number), and that the person has not stopped it.
         A lender can check the signature offline with the key at /.well-known/jwt-vc-issuer; this adds the rest."""
         if body.fin is not None and not valid_fin(body.fin):
@@ -1215,10 +1215,10 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
     @app.post("/v1/lender/alerts/check")
     def alert_check(body: CheckRequest, lender_id: str = Depends(lender)) -> dict:
         """Under an alert consent, at most once a day: has this customer fallen behind with another lender?
-        Send the Fayda number you already hold; FaydaScore does not keep it. Yes/no alerts only."""
+        Send the Fayda number you already hold; FINline does not keep it. Yes/no alerts only."""
         try:
             return service.alert_check(body.fin, lender_id, body.consent_id)
-        except FaydaScoreError as exc:
+        except FinlineError as exc:
             raise fail(exc)
 
     @app.post("/v1/cashflow")
@@ -1227,7 +1227,7 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
         Separate from the score, and never stored."""
         try:
             return service.cashflow_view(body.fin, lender_id, body.consent_id, body.transactions)
-        except FaydaScoreError as exc:
+        except FinlineError as exc:
             raise fail(exc)
 
     @app.post("/v1/lender/calibration")
@@ -1254,7 +1254,7 @@ def app_from_env() -> FastAPI:
                       model=s.model, challenger=s.challenger, lenders=s.lenders, ussd_key=s.ussd_key,
                       identity=s.identity, explore_share=s.explore_share, explore_lenders=s.explore_lenders,
                       challenger2=s.challenger2, esignet=s.esignet, issuer_pem=s.issuer_pem, public_url=s.public_url,
-                      answer_rule=s.answer_rule, holidays=s.holidays, max_checks_30_days=s.max_checks_30_days,
+                      holidays=s.holidays, max_checks_30_days=s.max_checks_30_days,
                       max_people_per_lender=s.max_people_per_lender, thin_file=s.thin_file,
                       alert_consents=s.alert_consents)
 

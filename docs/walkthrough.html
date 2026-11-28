@@ -1,4 +1,4 @@
-<title>Inside FaydaScore</title>
+<title>Inside FINline</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -151,11 +151,11 @@ html { scroll-behavior: smooth; }
 <div class="wrap">
 
 <header class="hero">
-  <p class="eyebrow">KAMA · FaydaVerse challenge 03 · prototype version 0.12</p>
-  <h1>Inside FaydaScore</h1>
-  <p class="lede prose">FaydaScore carries a person’s repayment record to the next lender, with their consent through Fayda. This page walks through what the prototype does today, in the order the code runs it, and which problem each step answers.</p>
+  <p class="eyebrow">KAMA · FaydaVerse challenge 03 · prototype version 0.13</p>
+  <h1>Inside FINline</h1>
+  <p class="lede prose">FINline carries a person’s repayment record to the next lender, with their consent through Fayda. This page walks through what the prototype does today, in the order the code runs it, and which problem each step answers.</p>
   <ul class="chips" aria-label="Status">
-    <li class="ok">174 automated tests passing</li>
+    <li class="ok">175 automated tests passing</li>
     <li>All lender data is made up</li>
     <li class="warn">Fayda check is a stand-in</li>
     <li class="warn">Not live with any lender</li>
@@ -196,7 +196,7 @@ html { scroll-behavior: smooth; }
         <text class="lbl" x="500" y="54" text-anchor="middle">2 · Fayda texts a 6-digit code to the person’s phone</text>
 
         <rect class="svc" x="320" y="150" width="360" height="270" rx="12"/>
-        <text class="t" x="500" y="174" text-anchor="middle">FaydaScore service</text>
+        <text class="t" x="500" y="174" text-anchor="middle">FINline service</text>
         <rect class="zone" x="334" y="186" width="332" height="102" rx="8"/>
         <rect class="box" x="344" y="196" width="150" height="58" rx="6"/>
         <text class="t2" x="419" y="221" text-anchor="middle">Consents</text>
@@ -277,7 +277,7 @@ html { scroll-behavior: smooth; }
             <marker id="d2b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="mk-acc" d="M0,0L10,5L0,10z"/></marker>
           </defs>
           <rect class="box" x="25" y="14" width="170" height="44" rx="8"/><text class="t" x="110" y="41" text-anchor="middle">Asking lender</text>
-          <rect class="box-acc" x="265" y="14" width="170" height="44" rx="8"/><text class="t" x="350" y="41" text-anchor="middle">FaydaScore service</text>
+          <rect class="box-acc" x="265" y="14" width="170" height="44" rx="8"/><text class="t" x="350" y="41" text-anchor="middle">FINline service</text>
           <rect class="box" x="505" y="14" width="170" height="44" rx="8"/><text class="t" x="590" y="41" text-anchor="middle">Fayda</text>
           <rect class="box" x="725" y="14" width="170" height="44" rx="8"/><text class="t" x="810" y="41" text-anchor="middle">Person’s phone</text>
           <line class="life" x1="110" y1="58" x2="110" y2="490"/>
@@ -418,7 +418,7 @@ html { scroll-behavior: smooth; }
     <h3>Who to ask</h3>
     <p>Each lender sends its customer list: the Fayda numbers it holds loans for, turned into fingerprints on arrival, never what is in the loans. A check goes only to lenders whose list names the person, so no lender ever sees the Fayda number of someone who is not its customer. A lender that has sent no list is not asked, and the answer says so. The asking lender is skipped because it already knows its own customers.</p>
     <h3>Asking</h3>
-    <p>All holders are asked at the same time with one shared 8-second limit, so a slow lender delays the answer by at most 8 seconds however many lenders there are. A lender that is down or slow is listed in the answer as not reached, and an hourly job (<code>python -m faydascore.jobs</code>) asks it again. Lenders answer over a live HTTPS link, or from a daily file where their systems cannot offer one. Ethiopian lender systems are old and differ, so both are supported.</p>
+    <p>All holders are asked at the same time with one shared 8-second limit, so a slow lender delays the answer by at most 8 seconds however many lenders there are. A lender that is down or slow is listed in the answer as not reached, and an hourly job (<code>python -m finline.jobs</code>) asks it again. Lenders answer over a live HTTPS link, or from a daily file where their systems cannot offer one. Ethiopian lender systems are old and differ, so both are supported.</p>
   </div>
 </section>
 
@@ -434,7 +434,7 @@ html { scroll-behavior: smooth; }
       <tbody>
         <tr><td><strong>Forgetting</strong></td><td>A loan that ended (repaid, settled, written off or sent to collections) with no activity for five years no longer counts.</td><td>An old mistake should not follow a person for life.</td></tr>
         <tr><td><strong>Crisis relief</strong></td><td>For a declared period, due dates move to 30 days after it ends. A lender can declare one for its own loans. Only the service’s own staff can declare one for every lender.</td><td>Drought, conflict or a network shutdown can make a whole region pay late through no fault of its own.</td></tr>
-        <tr><td><strong>Disputes</strong></td><td>A loan the person is disputing is left out until the lender answers, which it must within 30 days.</td><td>One lender’s error should not be copied to every other lender in the meantime.</td></tr>
+        <tr><td><strong>Disputes</strong></td><td>A loan the person is disputing is left out until the lender answers, which it must within 5 working days (the National Bank's rule).</td><td>One lender’s error should not be copied to every other lender in the meantime.</td></tr>
       </tbody>
     </table>
   </div>
@@ -495,7 +495,7 @@ html { scroll-behavior: smooth; }
       <li><strong>The score only advises.</strong> The lender’s own staff decide.</li>
       <li><strong>Repayment facts only.</strong> No gender, religion, ethnicity, region, contacts or messages.</li>
       <li><strong>Two more models score every check silently.</strong> One is a scorecard fitted on real Nigerian loans that can score from a single payment. The other, optional, is a 28-fact model. Their answers go only to the audit trail, so a change of model can be judged on real checks before anyone sees it.</li>
-      <li><strong>A fairness check</strong> (<code>python -m faydascore.fairness</code>) compares approval rates, calibration and accuracy across groups on a consented research sample. It follows Singapore’s Veritas method.</li>
+      <li><strong>A fairness check</strong> (<code>python -m finline.fairness</code>) compares approval rates, calibration and accuracy across groups on a consented research sample. It follows Singapore’s Veritas method.</li>
     </ul>
   </div>
 </section>
@@ -530,9 +530,9 @@ html { scroll-behavior: smooth; }
     <p>The lender records approve or refuse. Then:</p>
     <ul class="tight">
       <li><strong>A refused person is told why.</strong> The lender gets the notice text, in English and draft Amharic, naming the facts that lowered the score. The lender sends it by text message, because the service holds no phone numbers. The person also sees it in their own record.</li>
-      <li><strong>The person can ask for a human review.</strong> The request becomes a case in that lender’s queue, to answer within 30 days. This comes from the EU’s new consumer credit rules.</li>
+      <li><strong>The person can ask for a human review.</strong> The request becomes a case in that lender’s queue, to answer within 10 working days. This comes from the EU’s new consumer credit rules.</li>
       <li><strong>The loan details are dropped.</strong> What stays is one audit entry: score, band, reason codes, which lenders answered, and the price. It holds no loans.</li>
-      <li><strong>The pilot learns.</strong> Applicants are split at random into a FaydaScore group and a control group, and four measures are kept: people with no record who get a usable score, approval rate against control, on-time first instalments, and time to decision. A lender that agrees in writing can approve up to 10% of weak-band applicants anyway, picked by a keyed hash so staff cannot choose who. This shows whether the score was too strict.</li>
+      <li><strong>The pilot learns.</strong> Applicants are split at random into a FINline group and a control group, and four measures are kept: people with no record who get a usable score, approval rate against control, on-time first instalments, and time to decision. A lender that agrees in writing can approve up to 10% of weak-band applicants anyway, picked by a keyed hash so staff cannot choose who. This shows whether the score was too strict.</li>
     </ul>
   </div>
 </section>
@@ -582,7 +582,7 @@ html { scroll-behavior: smooth; }
         <text class="t2" x="16" y="284">Ask for human review</text>
         <line class="lane" x1="200" y1="280" x2="892" y2="280" marker-end="url(#d5a)"/>
         <circle class="dot" cx="850" cy="280" r="7"/>
-        <text class="lbl" x="840" y="304" text-anchor="end">a person at the lender reviews it, 30 days</text>
+        <text class="lbl" x="840" y="304" text-anchor="end">a person at the lender reviews it, 10 working days</text>
       </svg>
     </div>
     <figcaption>A lock and a withdrawn consent stop a request outright. The other three let it go on and change what happens: a disputed loan is left out, a fraud alert adds a warning, and a review sends the refusal back to a person.</figcaption>
@@ -719,7 +719,7 @@ html { scroll-behavior: smooth; }
     <table>
       <thead><tr><th>Part</th><th>Status</th><th>Detail</th></tr></thead>
       <tbody>
-        <tr><td>Consent, audit trail, score, connectors, warnings, pilot measures, web pages, API</td><td><span class="tag ok">Working</span></td><td>174 automated tests, all passing on SQLite and PostgreSQL</td></tr>
+        <tr><td>Consent, audit trail, score, connectors, warnings, pilot measures, web pages, API</td><td><span class="tag ok">Working</span></td><td>175 automated tests, all passing on SQLite and PostgreSQL</td></tr>
         <tr><td>Fayda check</td><td><span class="tag warn">Stand-in</span></td><td>The real connection is written to Fayda’s published partner steps and tested only against a fake Fayda. It still has to be tried in Fayda’s test area</td></tr>
         <tr><td>Lender data</td><td><span class="tag warn">Made up</span></td><td>Two demo lenders and five made-up applicants</td></tr>
         <tr><td>Score</td><td><span class="tag warn">Not tested here</span></td><td>Checked on Nigerian loans only. Needs a partner lender’s past loans, with names removed</td></tr>
@@ -736,7 +736,7 @@ html { scroll-behavior: smooth; }
 </section>
 
 <footer>
-  Written from the code in <span class="mono">github.com/nahomar/faydascore</span> on 28 November 2026 (version 0.12). Demo data is made up. Nothing here is a pilot result. Example hashes and fingerprints are illustrative.
+  Written from the code in <span class="mono">github.com/nahomar/finline</span> on 28 November 2026 (version 0.13). Demo data is made up. Nothing here is a pilot result. Example hashes and fingerprints are illustrative.
 </footer>
 
 </div>

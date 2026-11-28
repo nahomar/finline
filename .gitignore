@@ -8,6 +8,6 @@ __pycache__/
 *.db-wal
 *.db-shm
 
-# research datasets must never be committed (CLAUDE.md): only fitted weights live in faydascore/model_files/
+# research datasets must never be committed (CLAUDE.md): only fitted weights live in finline/model_files/
 *.parquet
 data/

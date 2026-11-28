@@ -1,4 +1,4 @@
-# FaydaScore: draft answers for the KAMA application
+# FINline: draft answers for the KAMA application
 
 Track 1A, FaydaVerse Digital Solutions Enterprise, Challenge 03: "A verified ID becomes a credit record".
 Applications close 7 January 2027. Draft of 28 November 2026. Nothing has been submitted.
@@ -23,8 +23,7 @@ Read `README.md` in this folder first. In short:
 
 No word limit is published for these. Keep them short.
 
-**Idea title or startup name:** FaydaScore [working name: it uses the National ID Program's "Fayda" brand.
-Get the Program's permission before submitting, or use [Alternative product name] everywhere]
+**Idea title or startup name:** FINline (FIN is the Fayda Identification Number; a tradeline is one loan on a credit report)
 
 **Sector:** [pick from the portal's list: financial services, or digital identity and trust]
 
@@ -70,9 +69,9 @@ with brief requirements and measurable pilot impact".
 Words: 244 of 150 to 250
 
 <!-- answer S2 -->
-FaydaScore carries a person's repayment record to the next lender, with their consent, verified through Fayda.
+FINline carries a person's repayment record to the next lender, with their consent, verified through Fayda.
 
-A lender asks to see an applicant's record. The applicant approves on their own phone with a Fayda check. FaydaScore asks the lenders that hold the person's loans, and returns a score with plain reasons, plus any loans open elsewhere. The lender's own staff decide. The score only advises.
+A lender asks to see an applicant's record. The applicant approves on their own phone with a Fayda check. FINline asks the lenders that hold the person's loans, and returns a score with plain reasons, plus any loans open elsewhere. The lender's own staff decide. The score only advises.
 
 What is unusual:
 
@@ -96,7 +95,7 @@ Words: 242 of 150 to 250
 <!-- answer S3 -->
 The prototype already measures all five pilot measures in the brief, shown live on the lender's screen (today on made-up data).
 
-Design: at each partner lender, new applicants are split at random. One group is decided with FaydaScore. The other, the control group, follows the lender's usual process. Same lender, same period, same loans.
+Design: at each partner lender, new applicants are split at random. One group is decided with FINline. The other, the control group, follows the lender's usual process. Same lender, same period, same loans.
 
 1. Applicants with no record who receive a usable score. We count applicants with no credit bureau record who get a usable score from their repayments at other lenders, even from a single repayment. In week 1 we will agree with FaydaVerse exactly what "no record" means.
 2. Approval rate, against the control group.
@@ -117,7 +116,7 @@ over existing approaches". Describes outcomes, not how it is built.
 Words: 243 of 150 to 250
 
 <!-- answer S4 -->
-Records usually stay inside one lender or go into one central database. FaydaScore does neither: it asks the lenders each time, with the person's consent, and keeps no copy. Singapore's national data exchange works this way.
+Records usually stay inside one lender or go into one central database. FINline does neither: it asks the lenders each time, with the person's consent, and keeps no copy. Singapore's national data exchange works this way.
 
 What is hard to copy:
 
@@ -167,9 +166,9 @@ Costs: each consent uses one Fayda check, which FaydaVerse now charges for, plus
 
 Prices are not set yet. During the pilot we will [charge nothing / charge a trial price], ask each lender what a check is worth to it, and set prices from that.
 
-Beyond the pilot: a lender agreement and a price per check, then the National Bank's regulatory sandbox, led by a licensed lender with FaydaScore as technology partner. Later, a licence or partnership under the credit bureau framework, as the National Bank decides.
+Beyond the pilot: a lender agreement and a price per check, then the National Bank's regulatory sandbox, led by a licensed lender with FINline as technology partner. Later, a licence or partnership under the credit bureau framework, as the National Bank decides.
 
-FaydaScore never lends, holds money or takes deposits.
+FINline never lends, holds money or takes deposits.
 <!-- /answer -->
 
 ### S7. The team
@@ -183,7 +182,7 @@ Words: 199 of 150 to 250, with placeholders. Recount after filling in.
 <!-- answer S7 -->
 [Number] founders.
 
-[Team member 1: role on FaydaScore; relevant experience in one or two lines; one thing they have built or run; hours a week on FaydaScore.]
+[Team member 1: role on FINline; relevant experience in one or two lines; one thing they have built or run; hours a week on FINline.]
 
 [Team member 2: same.]
 
@@ -220,7 +219,7 @@ Goal: understand FaydaVerse's identity and consent operation from the inside, an
 3. Agree the exact definition of each of the five pilot measures, starting with what "no record" means, and how the control group is drawn.
 4. Get access to Fayda's test area, and list what must be confirmed there.
 5. Start the legal review: does a score from shared records need National Bank approval, who is responsible for the data under the data protection law, and does approval by code count as written consent? Ask whether the pilot must first enter the National Bank's regulatory sandbox.
-6. Ask the National ID Program for permission to use the Fayda name, or agree a new name.
+6. Run a trademark search in Ethiopia for the name FINline.
 
 Needs from FaydaVerse: introductions, test-area access, and a counterpart for each question.
 
@@ -271,7 +270,7 @@ Words: 216 of 150 to 250
 <!-- answer P4 -->
 Goal: start the twelve-week pilot on its first day with no open questions.
 
-1. Fix the pilot plan with FaydaVerse and the lenders: who is eligible, how applicants are split at random between FaydaScore and the control group, how many people in each group [number], the limits on checks and on people per lender, and the target for each of the five measures.
+1. Fix the pilot plan with FaydaVerse and the lenders: who is eligible, how applicants are split at random between FINline and the control group, how many people in each group [number], the limits on checks and on people per lender, and the target for each of the five measures.
 2. Agree reporting: a weekly view of the five measures for FaydaVerse and each lender, and a report of any incident within 24 hours.
 3. Agree how complaints, disputes and requests for a human review are answered, by whom, and within how many days.
 4. Sign the pilot agreement: data rules (records stay with lenders, data stays in Ethiopia), intellectual property, and the price during the pilot.

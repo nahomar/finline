@@ -2,17 +2,17 @@
 
 eSignet is MOSIP's OpenID Connect provider, and Fayda runs it as its official way for partners to
 let people sign in. The person is sent to Fayda, chooses how to prove who they are (a code to their
-phone, or a fingerprint or face check where the device supports it) and comes back. FaydaScore
+phone, or a fingerprint or face check where the device supports it) and comes back. FINline
 never sees how they proved it, only Fayda's signed answer.
 
 The steps, all to the OpenID Connect standard as MOSIP documents them for eSignet:
   1. Authorisation code flow with PKCE (S256), a fresh state and nonce for every sign-in.
-  2. FaydaScore proves itself to Fayda with a signed client assertion (private_key_jwt, RS256),
+  2. FINline proves itself to Fayda with a signed client assertion (private_key_jwt, RS256),
      using the key registered with Fayda when it becomes a partner.
   3. The id_token is checked: Fayda's signature (from its published key set), issuer, audience,
      expiry and nonce.
   4. The user-info answer, which eSignet returns as a signed token, is checked the same way.
-  5. The Fayda number is read from the claim named in FAYDASCORE_ESIGNET_ID_CLAIM.
+  5. The Fayda number is read from the claim named in FINLINE_ESIGNET_ID_CLAIM.
 
 Not yet tried against Fayda's own service. To confirm in Fayda's test area: the claim that carries
 the Fayda number (eSignet's `sub` is a partner-specific token, not the number), the ACR values Fayda
@@ -66,18 +66,18 @@ class ESignetSettings:
     @staticmethod
     def from_env(env: dict | None = None) -> "ESignetSettings | None":
         env = os.environ if env is None else env
-        if not env.get("FAYDASCORE_ESIGNET_URL"):
+        if not env.get("FINLINE_ESIGNET_URL"):
             return None
-        missing = [k for k in ("FAYDASCORE_ESIGNET_CLIENT_ID", "FAYDASCORE_ESIGNET_PRIVATE_KEY", "FAYDASCORE_ESIGNET_REDIRECT_URI")
+        missing = [k for k in ("FINLINE_ESIGNET_CLIENT_ID", "FINLINE_ESIGNET_PRIVATE_KEY", "FINLINE_ESIGNET_REDIRECT_URI")
                    if not env.get(k)]
         if missing:
             raise RuntimeError(f"Sign in with Fayda needs {', '.join(missing)}.")
-        key_path = env["FAYDASCORE_ESIGNET_PRIVATE_KEY"]
+        key_path = env["FINLINE_ESIGNET_PRIVATE_KEY"]
         with open(key_path, encoding="utf-8") as f:
             pem = f.read()
-        opt = lambda name: env.get(f"FAYDASCORE_ESIGNET_{name}") or None
-        return ESignetSettings(env["FAYDASCORE_ESIGNET_URL"].rstrip("/"), env["FAYDASCORE_ESIGNET_CLIENT_ID"], pem,
-                               env["FAYDASCORE_ESIGNET_REDIRECT_URI"], opt("ID_CLAIM") or "individual_id",
+        opt = lambda name: env.get(f"FINLINE_ESIGNET_{name}") or None
+        return ESignetSettings(env["FINLINE_ESIGNET_URL"].rstrip("/"), env["FINLINE_ESIGNET_CLIENT_ID"], pem,
+                               env["FINLINE_ESIGNET_REDIRECT_URI"], opt("ID_CLAIM") or "individual_id",
                                opt("ACR") or ESignetSettings.acr_values, opt("SCOPE") or "openid profile",
                                opt("AUTHORIZE_URL"), opt("TOKEN_URL"), opt("USERINFO_URL"), opt("JWKS_URL"), opt("ISSUER"))
 

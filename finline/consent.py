@@ -86,7 +86,6 @@ CREATE INDEX IF NOT EXISTS disputes_by_lender ON disputes (lender_id);
 
 MIN_AUDIT_KEEP_DAYS = 30   # the audit trail is never cut shorter than this
 
-DISPUTE_ANSWER_DAYS = 30  # a lender must answer a dispute within this many days
 FRAUD_ALERT_DAYS = 365    # as a US initial fraud alert: lenders are told to check it is really the person
 
 # Standard reasons a person gives for a dispute (as the US dispute system codes them), so disputes
@@ -317,7 +316,7 @@ class ConsentStore:
         out = []
         for r in rows:
             d = dict(r)
-            d["answer_due"] = deadlines.answer_by(r["ts"]).isoformat()     # 30 days, or 10 working days in a sandbox test
+            d["answer_due"] = deadlines.answer_by(r["ts"], "record_dispute").isoformat()   # 5 working days (CRB/02/2019 Art. 9.2)
             d["overdue"] = r["status"] == "open" and now().date().isoformat() > d["answer_due"]
             out.append(d)
         return out

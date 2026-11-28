@@ -30,4 +30,4 @@ jobs:
       - run: pip install -r requirements.lock
       - run: python -m pytest -q
         env:
-          FAYDASCORE_TEST_PG: postgresql://postgres:postgres@localhost:5432/postgres
+          FINLINE_TEST_PG: postgresql://postgres:postgres@localhost:5432/postgres

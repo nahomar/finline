@@ -1,4 +1,4 @@
-"""The FaydaScore service: ties consent, lender connectors and the score together.
+"""The FINline service: ties consent, lender connectors and the score together.
 
 Rules it enforces:
   1. No check without an active consent for that person and that lender.
@@ -29,7 +29,7 @@ from .monitor import amount_signal
 from .score import PointsTable, ScoreModel, ScoreResult
 
 
-class FaydaScoreError(Exception):
+class FinlineError(Exception):
     def __init__(self, code: str, message: str) -> None:
         super().__init__(message)
         self.code, self.message = code, message
@@ -61,14 +61,14 @@ CREATE TABLE IF NOT EXISTS forbearance (
 """
 
 
-class FaydaScoreService:
+class FinlineService:
     MAX_REQUESTS_PER_PERSON_PER_HOUR = 5   # stops a lender or a fraudster flooding someone's phone
     MAX_SIGN_INS_PER_PERSON_PER_HOUR = 5   # the same, for codes a person asks for to see their own record
     MAX_CHECKS_PER_LENDER_PER_HOUR = 2000
     MAX_CHECKS_PER_CONSENT = 3             # one application needs a check, perhaps a second after the person adds a loan; not a month of watching
     MAX_CHECKS_PER_LENDER_30_DAYS: int | None = None   # a pilot's limit (sandbox test plan); off unless set
     MAX_PEOPLE_PER_LENDER: int | None = None           # a pilot's limit on how many people take part; off unless set
-    ALERT_CONSENTS = False                 # year-long alert consents: off until a lawyer confirms them (FAYDASCORE_ALERT_CONSENTS)
+    ALERT_CONSENTS = False                 # year-long alert consents: off until a lawyer confirms them (FINLINE_ALERT_CONSENTS)
 
     ALERTS = {
         "LATE_ELSEWHERE_30": "More than 30 days late on a loan with another lender.",
@@ -135,7 +135,7 @@ class FaydaScoreService:
 
     def _key(self, fin: str) -> str:
         if not valid_fin(fin):
-            raise FaydaScoreError("bad_fin", "A Fayda number is 12 digits.")
+            raise FinlineError("bad_fin", "A Fayda number is 12 digits.")
         key = self.keyring.key(fin)
         if self.keyring.rotated and key not in self._fresh:
             self._move_to_newest_key(fin, key)
@@ -178,9 +178,9 @@ class FaydaScoreService:
         """A lender may declare a period only for its own loans. A period for every lender, or
         for other lenders, changes everyone's scores, so only the service's own staff may declare it."""
         if period.end < period.start:
-            raise FaydaScoreError("bad_dates", "The end is before the start.")
+            raise FinlineError("bad_dates", "The end is before the start.")
         if not service_staff and period.lenders != (declared_by,):
-            raise FaydaScoreError("not_allowed", "A lender can declare a period only for its own loans.")
+            raise FinlineError("not_allowed", "A lender can declare a period only for its own loans.")
         with self.store.db.transaction():
             self.store.db.execute(
                 "INSERT INTO forbearance (start_day, end_day, label, lenders, declared_by, declared_at) VALUES (?,?,?,?,?,?)",
@@ -193,7 +193,7 @@ class FaydaScoreService:
 
     def _require_member(self, lender_id: str) -> None:
         if lender_id not in self.lenders:
-            raise FaydaScoreError("not_a_member", "Only lenders that also answer requests may ask.")
+            raise FinlineError("not_a_member", "Only lenders that also answer requests may ask.")
 
     # ---- consent -------------------------------------------------------------------
     def request_consent(self, fin: str, lender_id: str, purpose: str, days: int = 7, *,
@@ -202,22 +202,22 @@ class FaydaScoreService:
         key = self._key(fin)
         if kind == "alerts":
             if not self.ALERT_CONSENTS:
-                raise FaydaScoreError("alerts_off", "Alert consents are switched off until a lawyer has confirmed them.")
+                raise FinlineError("alerts_off", "Alert consents are switched off until a lawyer has confirmed them.")
             keys = self.keyring.all_keys(fin)
             holds = self.store.db.execute(f"SELECT 1 FROM directory WHERE lender_id = ? AND fin_key IN ({', '.join('?' * len(keys))})",
                                           (lender_id, *keys)).fetchone()
             if holds is None:
-                raise FaydaScoreError("not_a_customer", "Only a lender that already lends to this person can ask for alerts.")
+                raise FinlineError("not_a_customer", "Only a lender that already lends to this person can ask for alerts.")
         if self.store.is_frozen(key):
             self.store.log("consent_blocked_locked", fin_key=key, lender_id=lender_id)
-            raise FaydaScoreError("locked", "This person has locked their record. They must unlock it first.")
+            raise FinlineError("locked", "This person has locked their record. They must unlock it first.")
         if self.MAX_PEOPLE_PER_LENDER is not None:
             known = self.store.db.execute("SELECT 1 FROM consents WHERE lender_id = ? AND fin_key IN ({}) LIMIT 1".format(
                 ", ".join("?" * len(self.keyring.all_keys(fin)))), (lender_id, *self.keyring.all_keys(fin))).fetchone()
             people = self.store.db.execute("SELECT COUNT(DISTINCT fin_key) AS n FROM consents WHERE lender_id = ?",
                                            (lender_id,)).fetchone()["n"]
             if known is None and people >= self.MAX_PEOPLE_PER_LENDER:
-                raise FaydaScoreError("pilot_full", f"This lender's pilot is full: {self.MAX_PEOPLE_PER_LENDER} people.")
+                raise FinlineError("pilot_full", f"This lender's pilot is full: {self.MAX_PEOPLE_PER_LENDER} people.")
         self._within_limit("code_sent_for_consent", fin, self.MAX_REQUESTS_PER_PERSON_PER_HOUR,
                            "Too many requests for this person in the last hour. Try later.", lender_id=lender_id)
         self.network.observe(key, device_id=device_id, phone=phone)
@@ -225,7 +225,7 @@ class FaydaScoreService:
         try:
             return self.store.start(key, lender_id, purpose, txn_id, days, kind)
         except ValueError as exc:
-            raise FaydaScoreError("bad_consent", str(exc)) from exc
+            raise FinlineError("bad_consent", str(exc)) from exc
 
     def confirm_consent(self, consent_id: str, fin: str, code: str | None, *, fayda_sign_in: bool = False) -> Consent:
         """The person agrees, with the Fayda code sent for this request. fayda_sign_in=True instead
@@ -234,13 +234,13 @@ class FaydaScoreService:
         keys = self._keys(fin)
         consent = self.store.get(consent_id)
         if consent is None or consent.fin_key not in keys:
-            raise FaydaScoreError("no_consent", "No such consent request for this person.")
+            raise FinlineError("no_consent", "No such consent request for this person.")
         if consent.status != "pending":
-            raise FaydaScoreError("consent_state", f"This consent is already {consent.status}.")
+            raise FinlineError("consent_state", f"This consent is already {consent.status}.")
         if not fayda_sign_in and not (code and self._ask_fayda(self.identity.verify_otp, fin, consent.txn_id, code)):
             self.store.log("consent_check_failed", fin_key=consent.fin_key, lender_id=consent.lender_id,
                            consent_id=consent.id)
-            raise FaydaScoreError("bad_code", "The code did not match.")
+            raise FinlineError("bad_code", "The code did not match.")
         self.store.activate(consent, how="fayda_sign_in" if fayda_sign_in else "code")
         return self.store.get(consent_id)  # type: ignore[return-value]
 
@@ -248,7 +248,7 @@ class FaydaScoreService:
         keys = self._keys(fin)
         consent = self.store.get(consent_id)
         if consent is None or consent.fin_key not in keys:
-            raise FaydaScoreError("no_consent", "No such consent for this person.")
+            raise FinlineError("no_consent", "No such consent for this person.")
         self.store.revoke(consent)
 
     # ---- the check -----------------------------------------------------------------
@@ -286,14 +286,14 @@ class FaydaScoreService:
 
         with self.store.db.transaction():   # reserve the check first, so checks sent together cannot pass the caps
             if self.store.count_recent("check_started", lender_id=lender_id) >= self.MAX_CHECKS_PER_LENDER_PER_HOUR:
-                raise FaydaScoreError("too_many", "This lender has reached its hourly limit of checks.")
+                raise FinlineError("too_many", "This lender has reached its hourly limit of checks.")
             if (self.MAX_CHECKS_PER_LENDER_30_DAYS is not None and self.store.count_recent(
                     "check_started", lender_id=lender_id, minutes=30 * 24 * 60) >= self.MAX_CHECKS_PER_LENDER_30_DAYS):
-                raise FaydaScoreError("too_many", "This lender has reached its pilot limit of checks for 30 days.")
+                raise FinlineError("too_many", "This lender has reached its pilot limit of checks for 30 days.")
             used = self.store.db.execute("SELECT COUNT(*) AS n FROM audit WHERE event = 'check_started' AND consent_id = ?",
                                          (consent.id,)).fetchone()["n"]
             if used >= self.MAX_CHECKS_PER_CONSENT:
-                raise FaydaScoreError("consent_used_up", f"One consent allows {self.MAX_CHECKS_PER_CONSENT} checks. "
+                raise FinlineError("consent_used_up", f"One consent allows {self.MAX_CHECKS_PER_CONSENT} checks. "
                                       "Ask the person again.")
             self.store.log("check_started", lender_id=lender_id, consent_id=consent.id)
         return self._run_check(fin, key, consent, lender_id, as_of, sim_changed_days, amount_requested, staff)
@@ -307,15 +307,15 @@ class FaydaScoreService:
         if consent is None or consent.fin_key not in self.keyring.all_keys(fin) or consent.lender_id != lender_id:
             self.store.log("check_refused", fin_key=key, lender_id=lender_id,
                            detail={"why": "no matching consent", "staff": staff})
-            raise FaydaScoreError("no_consent", "There is no consent from this person for this lender.")
+            raise FinlineError("no_consent", "There is no consent from this person for this lender.")
         if not consent.is_active():
             self.store.log("check_refused", fin_key=key, lender_id=lender_id, consent_id=consent.id,
                            detail={"why": f"consent is {consent.status} or expired"})
-            raise FaydaScoreError("consent_inactive", "The consent is not active. Ask the person again.")
+            raise FinlineError("consent_inactive", "The consent is not active. Ask the person again.")
         if consent.kind != kind:
             self.store.log("check_refused", fin_key=key, lender_id=lender_id, consent_id=consent.id,
                            detail={"why": f"a {consent.kind} consent cannot be used for this"})
-            raise FaydaScoreError("wrong_consent", "An alert consent gives yes/no alerts only, never a check."
+            raise FinlineError("wrong_consent", "An alert consent gives yes/no alerts only, never a check."
                                   if consent.kind == "alerts" else
                                   "This consent is for one application. Alerts need a separate alert consent.")
         return key, consent
@@ -323,12 +323,12 @@ class FaydaScoreService:
     def alert_check(self, fin: str, lender_id: str, consent_id: str, as_of: date | None = None) -> dict:
         """Under an alert consent: has the person fallen behind with another lender? Yes/no alerts only,
         never the score or any loan. At most once a day per consent. The lender sends the Fayda number it
-        already holds, so FaydaScore never has to keep it."""
+        already holds, so FINline never has to keep it."""
         key, consent = self._usable_consent(fin, lender_id, consent_id, kind="alerts")
         with self.store.db.transaction():
             recent = self.store.db.execute("SELECT checked_at FROM alert_state WHERE consent_id = ?", (consent.id,)).fetchone()
             if recent and datetime.fromisoformat(recent["checked_at"]) > datetime.now(timezone.utc) - timedelta(hours=23):
-                raise FaydaScoreError("too_many", "Alerts can be checked once a day.")
+                raise FinlineError("too_many", "Alerts can be checked once a day.")
         loans, *_ = self._collect(fin, skip=lender_id)
         day = as_of or date.today()
         disputed = {(r["lender_id"], r["loan_id"]) for r in self.store.db.execute(
@@ -353,7 +353,9 @@ class FaydaScoreService:
                            detail={"alerts": now_codes, "new": new})
         describe = lambda codes: [{"code": c, "text": self.ALERTS[c]} for c in codes]
         return {"consent_id": consent.id, "alerts_now": describe(now_codes), "new_since_last_check": describe(new),
-                "checked_at": checked, "note": "Yes/no alerts only. The person sees every alert check."}
+                "checked_at": checked,
+                "note": ("Yes/no alerts only. The person sees every alert check. Use them to look after this loan, "
+                         "never for unsolicited offers of credit (FCP/01/2020 Art. 5.3.8).")}
 
     def _run_check(self, fin, key, consent, lender_id, as_of, sim_changed_days, amount_requested, staff) -> CheckResult:
         loans, asked, failed, oldest, not_asked = self._collect(fin, skip=lender_id)
@@ -410,10 +412,10 @@ class FaydaScoreService:
         try:
             txns = cashflow.parse(rows)
         except ValueError as exc:
-            raise FaydaScoreError("bad_statement", str(exc)) from exc
+            raise FinlineError("bad_statement", str(exc)) from exc
         with self.store.db.transaction():
             if self.store.count_recent("cashflow_viewed", lender_id=lender_id) >= self.MAX_CASHFLOW_PER_LENDER_PER_HOUR:
-                raise FaydaScoreError("too_many", "This lender has reached its hourly limit of cash-flow views.")
+                raise FinlineError("too_many", "This lender has reached its hourly limit of cash-flow views.")
             f = cashflow.facts(txns, as_of or date.today())
             v = cashflow.view(f)
             self.store.log("cashflow_viewed", fin_key=key, lender_id=lender_id, consent_id=consent.id,
@@ -427,14 +429,14 @@ class FaydaScoreService:
         sees the same in their own record."""
         consent = self.store.get(consent_id)
         if consent is None or consent.lender_id != lender_id:
-            raise FaydaScoreError("no_consent", "There is no consent from this person for this lender.")
+            raise FinlineError("no_consent", "There is no consent from this person for this lender.")
         rows = self.store.db.execute("SELECT event, detail FROM audit WHERE consent_id = ? AND lender_id = ? "
                                      "AND event IN ('check', 'decision') ORDER BY seq", (consent_id, lender_id)).fetchall()
         checks = [json.loads(r["detail"]) for r in rows if r["event"] == "check"]
         if not checks:
-            raise FaydaScoreError("no_check", "Record a decision only after a check.")
+            raise FinlineError("no_check", "Record a decision only after a check.")
         if any(r["event"] == "decision" for r in rows):
-            raise FaydaScoreError("already_decided", "A decision is already recorded for this consent.")
+            raise FinlineError("already_decided", "A decision is already recorded for this consent.")
         lowered = [] if approved else [x["code"] for x in checks[-1].get("reasons", []) if x["points"] < 0]
         self.store.log("decision", fin_key=consent.fin_key, lender_id=lender_id, consent_id=consent_id,
                        detail={"approved": approved, "lowered_by": lowered})
@@ -453,7 +455,7 @@ class FaydaScoreService:
         keys = self._keys(fin)
         with self.store.db.transaction():
             if self.store.count_recent(event, fin_key=keys) >= limit:
-                raise FaydaScoreError("too_many", message)
+                raise FinlineError("too_many", message)
             self.store.log(event, fin_key=keys[0], lender_id=lender_id)
 
     def verify_sign_in(self, fin: str, txn_id: str, code: str) -> bool:
@@ -465,7 +467,7 @@ class FaydaScoreService:
         try:
             return call(*args)
         except FaydaError as exc:
-            raise FaydaScoreError("identity_failed", "The Fayda check is not answering. Please try again shortly.") from exc
+            raise FinlineError("identity_failed", "The Fayda check is not answering. Please try again shortly.") from exc
 
     def my_record(self, fin: str, as_of: date | None = None) -> tuple[ScoreResult, list[Loan], list[dict]]:
         """The person's own view: their score, their loans, and who has looked. Caller must
@@ -504,7 +506,7 @@ class FaydaScoreService:
     def report_fraud(self, fin: str, lender_id: str, reason: str) -> None:
         self._require_member(lender_id)
         if not reason.strip():
-            raise FaydaScoreError("bad_report", "Say what happened.")
+            raise FinlineError("bad_report", "Say what happened.")
         key = self._key(fin)
         self.network.report_fraud(key, lender_id, reason)
         self.store.log("fraud_reported", fin_key=key, lender_id=lender_id)
@@ -523,7 +525,7 @@ class FaydaScoreService:
         """The phone menu asks for a Fayda code before it starts an unlock."""
         key = self._key(fin)
         if not self.store.is_frozen(key):
-            raise FaydaScoreError("not_locked", "The record is not locked.")
+            raise FinlineError("not_locked", "The record is not locked.")
         self._within_limit("unlock_code_sent", fin, self.MAX_SIGN_INS_PER_PERSON_PER_HOUR,
                            "Too many codes asked for in the last hour. Try later.")
         txn_id = self._ask_fayda(self.identity.request_otp, fin)
@@ -535,10 +537,10 @@ class FaydaScoreService:
         txn_id = self.store.unlock_txn(key)
         if not txn_id or not self._ask_fayda(self.identity.verify_otp, fin, txn_id, code):
             self.store.log("unlock_code_failed", fin_key=key)
-            raise FaydaScoreError("bad_code", "The code did not match.")
+            raise FinlineError("bad_code", "The code did not match.")
         at = self.store.schedule_unlock(key)
         if at is None:
-            raise FaydaScoreError("not_locked", "The record is not locked.")
+            raise FinlineError("not_locked", "The record is not locked.")
         return at
 
     @staticmethod
@@ -567,14 +569,14 @@ class FaydaScoreService:
 
     def dispute(self, fin: str, lender_id: str, loan_id: str, message: str, reason: str = "other") -> str:
         if lender_id not in self.lenders:
-            raise FaydaScoreError("unknown_lender", "That lender is not connected.")
+            raise FinlineError("unknown_lender", "That lender is not connected.")
         if not message.strip():
-            raise FaydaScoreError("bad_dispute", "Say what is wrong with the entry.")
+            raise FinlineError("bad_dispute", "Say what is wrong with the entry.")
         key = self._key(fin)
         try:
             dispute_id = self.store.open_dispute(key, lender_id, loan_id, message, reason)
         except ValueError as exc:
-            raise FaydaScoreError("bad_dispute", str(exc)) from exc
+            raise FinlineError("bad_dispute", str(exc)) from exc
         if reason == "identity_theft":   # as US law does: a claim of identity theft also warns every lender
             self.store.set_alert(key, True, reason="identity theft reported in a dispute")
         return dispute_id

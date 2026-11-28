@@ -2,11 +2,11 @@
 
 Fayda is built on MOSIP, whose wallets (Inji, and Ethiopia's FaydaPass) hold "verifiable
 credentials": documents signed by whoever issued them, which anyone can check without asking the
-issuer. This module issues the person's FaydaScore record as one:
+issuer. This module issues the person's FINline record as one:
 
   Format     SD-JWT VC (IETF): a signed token where each fact is a separate "disclosure".
              The person chooses which facts to show. A lender can see "band: strong" without
-             seeing the score or the reasons, and still check that FaydaScore signed it.
+             seeing the score or the reasons, and still check that FINline signed it.
   Signature  Ed25519, with the public key published at /.well-known/jwt-vc-issuer, so a lender
              can check a record offline.
   Holder     The record carries no Fayda number. It carries `holder_check`, a slow (scrypt) hash
@@ -42,9 +42,9 @@ from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from . import jose
 from .db import Database, connect
 
-VCT = "urn:faydascore:repayment-record:1"
+VCT = "urn:finline:repayment-record:1"
 TYP = "dc+sd-jwt"
-CONFIG_ID = "FaydaScoreRecord"
+CONFIG_ID = "FINlineRecord"
 DAYS = 30
 KB_MAX_AGE = 300          # seconds a holder's proof of presentation stays fresh
 PROOF_TYP = "openid4vci-proof+jwt"
@@ -75,12 +75,12 @@ def issuer_key(secret: str, pem: str | None = None) -> ed25519.Ed25519PrivateKey
         if not isinstance(key, ed25519.Ed25519PrivateKey):
             raise ValueError("The record-signing key must be an Ed25519 key.")
         return key
-    seed = HKDF(hashes.SHA256(), 32, salt=b"faydascore", info=b"record-issuer-key").derive(secret.encode())
+    seed = HKDF(hashes.SHA256(), 32, salt=b"finline", info=b"record-issuer-key").derive(secret.encode())
     return ed25519.Ed25519PrivateKey.from_private_bytes(seed)
 
 
 def holder_check(fin: str, jti: str) -> str:
-    return jose.b64url(hashlib.scrypt(fin.encode(), salt=f"faydascore-holder:{jti}".encode(), n=2 ** 14, r=8, p=1, dklen=32))
+    return jose.b64url(hashlib.scrypt(fin.encode(), salt=f"finline-holder:{jti}".encode(), n=2 ** 14, r=8, p=1, dklen=32))
 
 
 def _disclosure(name: str, value) -> str:
@@ -211,7 +211,7 @@ def present(credential: str, keep: set[str] | None = None, *, holder_key=None, a
 
 def verify(presentation: str, issuer_jwk: dict, *, fin: str | None = None, audience: str | None = None,
            nonce: str | None = None, now: float | None = None, revoked=None) -> dict:
-    """Check a shown record. Anyone can run this with FaydaScore's public key; `revoked` (a function
+    """Check a shown record. Anyone can run this with FINline's public key; `revoked` (a function
     from record id to True/False/None) adds the online check that the person has not stopped it."""
     t = now if now is not None else time.time()
     problems: list[str] = []
@@ -220,7 +220,7 @@ def verify(presentation: str, issuer_jwk: dict, *, fin: str | None = None, audie
     presentation = presentation.strip()
     pieces = presentation.split("~")
     if len(pieces) < 2:
-        problems.append("This is not a FaydaScore record.")
+        problems.append("This is not a FINline record.")
         return out
     token, disclosures, kb = pieces[0], [d for d in pieces[1:-1] if d], pieces[-1]
     try:
@@ -232,7 +232,7 @@ def verify(presentation: str, issuer_jwk: dict, *, fin: str | None = None, audie
     out["issued_at"] = datetime.fromtimestamp(payload.get("iat", 0), timezone.utc).isoformat()
     out["expires_at"] = datetime.fromtimestamp(payload.get("exp", 0), timezone.utc).isoformat()
     if payload.get("vct") != VCT or payload.get("_sd_alg") != "sha-256":
-        problems.append("This is not a FaydaScore repayment record.")
+        problems.append("This is not a FINline repayment record.")
     if payload.get("exp", 0) <= t:
         problems.append("The record has expired.")
     if payload.get("iat", 0) > t + 60:
@@ -241,7 +241,7 @@ def verify(presentation: str, issuer_jwk: dict, *, fin: str | None = None, audie
     for d in disclosures:
         digest = _digest(d)
         if digest not in allowed or digest in seen:
-            problems.append("A fact was added that FaydaScore did not sign.")
+            problems.append("A fact was added that FINline did not sign.")
             continue
         seen.add(digest)
         try:
@@ -281,7 +281,7 @@ def verify(presentation: str, issuer_jwk: dict, *, fin: str | None = None, audie
     if revoked is not None:
         state = revoked(payload.get("jti", ""))
         if state is None:
-            problems.append("FaydaScore has no record of issuing this.")
+            problems.append("FINline has no record of issuing this.")
         elif state:
             problems.append("The person has stopped this record working.")
     out["valid"] = not problems

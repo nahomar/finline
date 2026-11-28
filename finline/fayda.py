@@ -29,7 +29,7 @@ Things to confirm in Fayda's test area (each is a setting below, so no code chan
   - How long the client token lasts. It is renewed here after 20 minutes, or at once on a 401.
 
 Fayda's current partner route is also offered as "VeriFayda 2.0" (eSignet, OpenID Connect). That
-suits an app sign-in with a redirect to Fayda's own page. FaydaScore's lender and phone-menu
+suits an app sign-in with a redirect to Fayda's own page. FINline's lender and phone-menu
 flows need a code checked server to server, which is the route written here.
 """
 from __future__ import annotations
@@ -94,11 +94,11 @@ class FaydaSettings:
 
     @classmethod
     def from_env(cls, env) -> "FaydaSettings":
-        """FAYDASCORE_FAYDA_* settings; the three PEM settings are paths to files."""
-        get = lambda name, default=None: env.get(f"FAYDASCORE_FAYDA_{name}", default)
+        """FINLINE_FAYDA_* settings; the three PEM settings are paths to files."""
+        get = lambda name, default=None: env.get(f"FINLINE_FAYDA_{name}", default)
         need = ["BASE_URL", "CLIENT_ID", "SECRET_KEY", "APP_ID", "LICENCE_KEY", "PARTNER_ID", "PARTNER_API_KEY",
                 "PARTNER_KEY_FILE", "PARTNER_CERT_FILE", "FAYDA_CERT_FILE"]
-        missing = [f"FAYDASCORE_FAYDA_{n}" for n in need if not get(n)]
+        missing = [f"FINLINE_FAYDA_{n}" for n in need if not get(n)]
         if missing:
             raise RuntimeError(f"The Fayda connection needs: {', '.join(missing)}")
         return cls(

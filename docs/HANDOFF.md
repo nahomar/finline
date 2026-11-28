@@ -1,4 +1,4 @@
-# Handoff: finish FaydaScore
+# Handoff: finish FINline
 
 ## What this is
 
@@ -13,11 +13,14 @@ The application answers challenge 03. The same code also carries the measures fo
 
 Added in 0.13 (28 November 2026), on the owner's decisions (174 tests, SQLite and PostgreSQL):
 - Alert consents for lenders that already lend to a person: separate, up to 12 months, yes/no alerts at most once a
-  day, visible to the person, never usable for a check. Switched off (`FAYDASCORE_ALERT_CONSENTS`) until a lawyer
+  day, visible to the person, never usable for a check. Switched off (`FINLINE_ALERT_CONSENTS`) until a lawyer
   confirms the wording. No Ethiopian rule found that fixes a consent's length; the 30 days were a design choice.
-- The FaydaScore connector (`connector_server.py`): a lender with only a daily file runs it in its own building. In
+- The FINline connector (`connector_server.py`): a lender with only a daily file runs it in its own building. In
   real use the service now refuses to hold a lender's file, so "no copy of anyone's loan history" is fully true.
 - `docs/kama-application/`: draft KAMA answers. The exact prompts are only inside the signed-in form.
+- Checked against the National Bank's directives CRB/02/2019 and FCP/01/2020 (see docs/ETHIOPIA.md): Ethiopian
+  answer deadlines, lenders answer only from their own records (never bureau data), alerts never feed unsolicited
+  offers, and a clean repayment now counts for ten years, as the national bureau keeps positive records.
 
 ## State today (version 0.12, kept for history)
 
@@ -26,9 +29,10 @@ SQLite and PostgreSQL):
 - A score for short records: when the points table needs more history, the fitted scorecard (one payment is
   enough) answers, marked `thin_file`. This serves the challenge's first pilot measure.
 - One consent allows at most three checks.
-- Answer-by dates for disputes, human reviews and complaints: 30 days, or 10 working days that skip weekends
-  and Ethiopian public holidays (`deadlines.py`, `FAYDASCORE_ANSWER_RULE`).
-- Complaints from the person's own page, about FaydaScore or about a lender, each with a case number.
+- Answer-by dates in working days that skip weekends and Ethiopian public holidays (`deadlines.py`). Since 0.13
+  they follow the National Bank's rules: 5 working days for a disputed record (CRB/02/2019 Art. 9.2), 10 for a
+  complaint or a human review (FCP/01/2020 Art. 5.5.3).
+- Complaints from the person's own page, about FINline or about a lender, each with a case number.
 - Pilot limits: checks per lender per 30 days, and people per lender.
 
 
@@ -43,8 +47,8 @@ Added in 0.11 (28 November 2026), what banks, microfinance institutions, digital
 - A cash-flow view from a statement the applicant gives the lender (`POST /v1/cashflow`); separate from the score.
 - A default rate with a range on every check, calibrated on the lender's own loans when it sends them, and a
   suggested limit.
-- PostgreSQL (`FAYDASCORE_DB=postgresql://...`), a second GitHub test run against PostgreSQL, and a speed test
-  of the whole check (`python -m faydascore.bench --service`).
+- PostgreSQL (`FINLINE_DB=postgresql://...`), a second GitHub test run against PostgreSQL, and a speed test
+  of the whole check (`python -m finline.bench --service`).
 - Phone-menu screens checked to fit a basic phone in each language; refusal notices say how many text messages they take.
 - `docs/sandbox/`: a draft application to the National Bank's sandbox. No call for applications is open yet.
 
@@ -72,7 +76,7 @@ Added in 0.9 (closer to how US credit reporting works):
 - Refusal notice: `POST /v1/consents/{id}/decision`. A refusal returns the text the lender sends the person.
 - Key versions (item 4 below). Plain reason phrases in `i18n.py` (part of item 2).
 - `GET /v1/me/summary`: a short summary for apps and assistants. EthioShare shows it and Tibeb explains
-  it (local drafts, `ethioshare-ai/docs/faydascore.md`). Before relying on this in the application,
+  it (local drafts, `ethioshare-ai/docs/finline.md`). Before relying on this in the application,
   settle the team question below: it ties this entry to EthioShare's.
 
 Security review fixes in 0.9 (each has a test): Fayda numbers and codes must be plain ASCII digits (other
@@ -83,25 +87,25 @@ live check has a total time limit, runs two at a time, waits a minute per partne
 it checked; partner sign-ups are capped per hour; model statistics need a manager and are cached.
 
 Taken from abroad in 0.9 (docs/ABROAD.md): fraud alert, standard dispute reasons, a human review of a refusal,
-a consent dashboard with withdraw, "who holds my records", and a fairness check (`faydascore/fairness.py`).
+a consent dashboard with withdraw, "who holds my records", and a fairness check (`finline/fairness.py`).
 
 Working and tested (164 tests): consent with a Fayda check (stand-in), approval by code or basic-phone menu,
 lender connectors (memory, file, HTTP), record directory, two score models with silent comparison, reasons,
 risk signals (stacking, new loans, device and phone links, new SIM, asking far above history), lock, self-view,
-tips, disputes with a 30-day clock, forgetting after five years, forbearance periods, audit trail, retry of
+tips, disputes with a 5-working-day clock, forgetting after five years, forbearance periods, audit trail, retry of
 lenders that were down, billing by loan size, staff roles, case tracker, self-serve onboarding, pilot assignment
 and measures, English plus draft Amharic, Ethiopian calendar, four demo screens.
 
 Safety fixes in 0.8 (from a review of what would break in real use):
-- The phone menu answers only the operator's gateway (`FAYDASCORE_USSD_KEY`) and keeps no session.
+- The phone menu answers only the operator's gateway (`FINLINE_USSD_KEY`) and keeps no session.
 - Sign-in codes are limited per person per hour. Stand-in codes expire after ten minutes.
 - A lender sees and changes only its own cases and pilot records. A new **operator** role is the service's staff.
 - Forbearance is saved in the database. A lender covers only its own loans; a national period needs an operator.
 - A live lender must use HTTPS, and its loans are always labelled with its own id.
 - The person's view no longer shows the silent model's score or staff ids.
-- Demo mode is on by default only when no secret is set. Real use needs `FAYDASCORE_DB`.
-- Lenders for real use come from a file (`FAYDASCORE_LENDERS`). Before this, real mode had no lenders at all.
-- One locked storage layer (`faydascore/db.py`): the audit chain no longer breaks under parallel requests.
+- Demo mode is on by default only when no secret is set. Real use needs `FINLINE_DB`.
+- Lenders for real use come from a file (`FINLINE_LENDERS`). Before this, real mode had no lenders at all.
+- One locked storage layer (`finline/db.py`): the audit chain no longer breaks under parallel requests.
 - Indexes on the audit trail. `/health` checks only new entries; the timer job checks everything.
 - Lenders are asked at the same time, with one 8-second limit in total.
 - Safety headers on every answer; no caching of personal data.
@@ -121,19 +125,19 @@ Do one item at a time. Add tests with each. Keep every existing test passing.
 2. **DONE (0.9):** every score reason has a text key with its numbers (`why.*`), so the person's view shows
    it in draft Amharic. The English lenders see is unchanged, word for word. `web/me.html` takes all its
    labels from `GET /v1/labels?page=me`. The product name is in one place: `i18n.PRODUCT`.
-   **Score reasons and screen labels in Amharic.** Move reason texts (`faydascore/score.py`) and the remaining
-   English labels in `web/me.html` into `faydascore/i18n.py`. Draft Amharic only; mark it as a draft.
+   **Score reasons and screen labels in Amharic.** Move reason texts (`finline/score.py`) and the remaining
+   English labels in `web/me.html` into `finline/i18n.py`. Draft Amharic only; mark it as a draft.
 3. **Retention. DONE in 0.8.** Exposed to the service operator (`POST /v1/admin/audit/purge`) and the timer
    job, not to lender managers, because the audit trail is shared by every lender. Never less than 30 days.
    Add `ConsentStore.purge(older_than_days)` that removes audit rows older than a set age while
    keeping the hash chain verifiable (keep the last removed row's hash as the new starting point). Expose it to managers.
 4. **Key safety. DONE in 0.9.** Also in 0.9: the key can live in Vault (`identity.VaultTransit`). A key held
    by the service, if stolen with the database, lets someone try all 10^12 Fayda numbers in minutes.
-   **Key safety. DONE in 0.9** (`identity.KeyRing`, `FAYDASCORE_SECRET_V2`...). Sign-in sessions use only the
+   **Key safety. DONE in 0.9** (`identity.KeyRing`, `FINLINE_SECRET_V2`...). Sign-in sessions use only the
    newest key, so people sign in again after a change. Today one secret makes every fingerprint. Add key versions: store a version with each
    fingerprint, allow a new key to be introduced, and re-fingerprint lazily. Document that the key belongs in a
    hardware vault. Add a test that data written under version 1 still matches after version 2 is added.
-5. **DONE (0.9), untested against the real service:** `faydascore/fayda.py`, from the 2022 Fayda Platform API
+5. **DONE (0.9), untested against the real service:** `finline/fayda.py`, from the 2022 Fayda Platform API
    Specification and the JWS and cryptography pages on nidp.atlassian.net. It is tested against a fake Fayda
    that checks the signature and decrypts the request. Six details to confirm in the test area are settings,
    listed at the top of the file. The most important: whether Fayda takes the 12-digit FIN as `UIN`, or wants
@@ -149,22 +153,22 @@ Do one item at a time. Add tests with each. Keep every existing test passing.
    changes a moment later cannot redirect it. An egress firewall is still good practice.
    **Live-connection check in onboarding.** Besides the file check, let a lender give an HTTPS address and have
    the service call it with the five demo Fayda numbers and validate the answers against the record format.
-7. **Persistence. DONE in 0.8** (`faydascore/sessions.py`, `faydascore/jobs.py`). Menu sessions are not kept at all:
+7. **Persistence. DONE in 0.8** (`finline/sessions.py`, `finline/jobs.py`). Menu sessions are not kept at all:
    the gateway sends the Fayda number with every request. Move sign-in sessions and menu sessions out of process memory into the database, so a
-   restart does not sign everyone out. Add a small scheduler entry point (`python -m faydascore.jobs`) that runs
+   restart does not sign everyone out. Add a small scheduler entry point (`python -m finline.jobs`) that runs
    `retry_missed`, the purges, and nothing else.
 8. **Database. DONE (0.9) as far as it can go without PostgreSQL:** every SQLite-only statement now lives in
-   `faydascore/db.py` (`tables`, `move_key`); the rest is SQL both understand, and a test keeps it that way. A
+   `finline/db.py` (`tables`, `move_key`); the rest is SQL both understand, and a test keeps it that way. A
    PostgreSQL `Database` class would translate "?" to %s and use identity columns in the table definitions. Put the storage calls behind one small interface so SQLite can be swapped for PostgreSQL.
    Do not add PostgreSQL itself unless asked.
-9. **DONE (0.9):** `faydascore/boosted.py`. Four of the 21 extra facts are approximations (listed in the file).
+9. **DONE (0.9):** `finline/boosted.py`. Four of the 21 extra facts are approximations (listed in the file).
    No model file ships, because the Home Credit data may not be committed; train one with
-   `python -m faydascore.boosted train <folder> boosted.pkl`. It is loaded only if its SHA-256 matches.
+   `python -m finline.boosted train <folder> boosted.pkl`. It is loaded only if its SHA-256 matches.
    **Third challenger.** Extend the record format use: when lenders send balance and limit, compute the extra
-   facts from `faydascore/adapters/homecredit.py` that can be derived from `Loan`, and let a boosted model run as a
+   facts from `finline/adapters/homecredit.py` that can be derived from `Loan`, and let a boosted model run as a
    second silent challenger if scikit-learn is installed. Shipping it switched on is NOT wanted.
 10. **DONE (0.9):** "learning approvals" in `pilot.py`, off by default, per lender, at most 10%, shown on weak-band
-   checks for FaydaScore-group applicants, with their own measures in `GET /v1/pilot/metrics`.
+   checks for FINline-group applicants, with their own measures in `GET /v1/pilot/metrics`.
    **Exploration in the pilot.** Add an option to `pilot.py` that marks a small random share of applicants
     the score would refuse as "approve anyway for learning", off by default, with a clear note that lenders must agree.
 11. **A 12-page deck** for the optional upload (PDF or HTML): problem, flow, real-data results, Ethiopia pain

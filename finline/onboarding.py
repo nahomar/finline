@@ -1,7 +1,7 @@
 """Self-serve onboarding: an institution connects itself, in days.
 
 Built for two uses:
-  - in FaydaScore: connecting a new lender
+  - in FINline: connecting a new lender
   - FaydaVerse challenge 02: connecting a bank or company to Fayda takes about 14 days today;
     the aim is a guided path from request to go-live, with a test area and answers in one
     place, so that staff handle only the exceptions
@@ -66,8 +66,12 @@ ANSWERS = {
     "fee": "The asking lender pays per check. Part of each fee goes to the lender that answers.",
     "live": "You go live as soon as the conformance checks pass. No meeting is needed.",
     "data": "Records stay in your systems. The service keeps no copy of loan details, and everything is hosted in Ethiopia.",
+    "bureau": "Answer only from your own loan records. Never pass on data you obtained from the National Bank's Credit "
+              "Reference System: the directive forbids it (CRB/02/2019 Art. 7.12). You must still check that system "
+              "before every loan (Art. 8.1); FINline adds to it, it does not replace it.",
 }
-KEYWORDS = {"format": ("format", "column", "csv", "file", "field"), "test": ("test", "sandbox", "key"),
+KEYWORDS = {"bureau": ("bureau", "credit reference", "national bank", "crb"),
+            "format": ("format", "column", "csv", "file", "field"), "test": ("test", "sandbox", "key"),
             "consent": ("consent", "approval", "permission"), "fee": ("fee", "price", "cost", "pay"),
             "live": ("go live", "go-live", "production", "how long"), "data": ("data", "store", "copy", "host")}
 
@@ -180,7 +184,7 @@ def check_live(url: str, api_key: str, *, allow_local: bool = False, transport=N
     address = urlparse(url)
     local = address.hostname in ("localhost", "127.0.0.1", "::1")
     if not address.hostname or address.username or address.password:
-        return {"passed": False, "people": 0, "problems": ["Give an address like https://records.yourbank.et/faydascore"]}
+        return {"passed": False, "people": 0, "problems": ["Give an address like https://records.yourbank.et/finline"]}
     if address.scheme != "https" and not (allow_local and local and address.scheme == "http"):
         return {"passed": False, "people": 0, "problems": ["The address must start with https://"]}
     base, pin = url.rstrip("/"), {}
