@@ -81,7 +81,7 @@ class FinlineService:
     # Tables whose rows are moved to the newest key version when the person is next seen.
     # The audit trail is not among them: it is never rewritten, and is searched under every version.
     PERSON_TABLES = ("consents", "disputes", "freezes", "fraud_alerts", "directory", "links", "fraud_reports", "cases",
-                     "applications", "credentials")
+                     "applications", "credentials", "languages")
 
     def __init__(self, store: ConsentStore, identity: IdentityProvider, secret: "str | dict[int, str] | KeyRing",
                  model: ScoreModel | None = None, challenger: ScoreModel | None = None,
@@ -607,6 +607,15 @@ class FinlineService:
         sent_list = self._listed_lenders()
         return {"hold_your_records": sorted(name(x) for x in listed if x in self.lenders),
                 "not_asked_no_list": sorted(name(x) for x in self.lenders if x not in sent_list)}
+
+    def set_language(self, fin: str, lang: str) -> None:
+        from .i18n import LANGUAGES
+        if lang not in LANGUAGES:
+            raise FinlineError("bad_language", f"Choose one of: {', '.join(LANGUAGES)}.")
+        self.store.set_language(self._key(fin), lang)
+
+    def language_of(self, fin: str) -> str | None:
+        return self.store.language(self._keys(fin))
 
     def set_fraud_alert(self, fin: str, on: bool) -> str | None:
         key = self._key(fin)

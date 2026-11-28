@@ -484,7 +484,7 @@ def test_person_can_lock_over_http_and_sees_tips(client):
 
 def test_basic_phone_menu_can_approve(client):
     r = client.post("/v1/consents", headers=B, json={"fin": FIN, "purpose": "Loan application"}).json()
-    say = lambda text: client.post("/ussd", json={"sessionId": "s1", "phoneNumber": "+251900000000", "text": text, "fin": FIN}).json()["reply"]
+    say = lambda text: client.post("/ussd", json={"sessionId": "s1", "phoneNumber": "+251900000000", "text": text, "fin": FIN, "language": "en"}).json()["reply"]
     assert say("").startswith("CON Bank B asks")
     assert say("1").startswith("CON Enter the 6-digit code")
     assert say("1*000000" if r["demo_code"] != "000000" else "1*111111").startswith("END The code did not match")
@@ -494,7 +494,7 @@ def test_basic_phone_menu_can_approve(client):
 
 def test_basic_phone_menu_can_refuse_and_lock(client):
     r = client.post("/v1/consents", headers=B, json={"fin": FIN, "purpose": "Loan application"}).json()
-    say = lambda text: client.post("/ussd", json={"sessionId": "s2", "phoneNumber": "+251900000000", "text": text, "fin": FIN}).json()["reply"]
+    say = lambda text: client.post("/ussd", json={"sessionId": "s2", "phoneNumber": "+251900000000", "text": text, "fin": FIN, "language": "en"}).json()["reply"]
     assert say("2").startswith("END Refused")
     assert client.post("/v1/checks", headers=B, json={"fin": FIN, "consent_id": r["consent_id"]}).status_code == 403
     assert "No lender is asking" in say("")
@@ -1023,7 +1023,7 @@ from finline.sessions import Sessions
 
 A = {"X-Lender-Key": "demo-key-a"}
 OPS = {"X-Lender-Key": "demo-key-ops"}
-MENU = {"sessionId": "x", "phoneNumber": "+251900000000", "text": "9", "fin": FIN}
+MENU = {"sessionId": "x", "phoneNumber": "+251900000000", "text": "9", "fin": FIN, "language": "en"}   # the gateway sends the subscriber's language
 
 
 def test_phone_menu_answers_only_the_operator_gateway():
@@ -2005,9 +2005,9 @@ def test_a_fraud_alert_warns_every_lender_without_changing_the_score(client):
     assert "FRAUD_ALERT" in [s["code"] for s in after["signals"]] and after["score"] == before["score"]
     client.post("/v1/me/fraud-alert", headers=me, json={"on": False})
     other = "100000000003"
-    say = client.post("/ussd", json={"sessionId": "a1", "phoneNumber": "+2519", "text": "8", "fin": other}).json()["reply"]
+    say = client.post("/ussd", json={"sessionId": "a1", "phoneNumber": "+2519", "text": "8", "fin": other, "language": "en"}).json()["reply"]
     assert say.startswith("END A fraud alert is on")
-    assert "8. Fraud alert" in client.post("/ussd", json={"sessionId": "a2", "phoneNumber": "+2519", "text": "", "fin": "100000000005"}).json()["reply"]
+    assert "8. Fraud alert" in client.post("/ussd", json={"sessionId": "a2", "phoneNumber": "+2519", "text": "", "fin": "100000000005", "language": "en"}).json()["reply"]
 
 
 def test_disputes_carry_a_standard_reason_and_identity_theft_sets_an_alert(client):
@@ -2812,3 +2812,61 @@ def test_every_model_keeps_up_with_national_volume():
     assert all(v > 0 for v in out["per_core_per_second"].values())
     assert set(out["cores_at_peak_for"]) == {"1_billion_transactions_a_day", "100_million_cash_flow_scores_a_day",
                                              "100_million_repayment_scores_a_day", "100_million_ring_checks_a_day"}
+
+
+
+# ================================================================ added with version 0.15: languages the way telebirr does it
+from finline import i18n as _i18n
+
+
+def test_a_first_time_caller_picks_a_language_once_and_it_is_kept():
+    c = TestClient(create_app(demo=True, secret="s"))
+    first = {"sessionId": "f1", "phoneNumber": "+251900000001", "fin": "100000000003"}       # no language from the gateway
+    menu = c.post("/ussd", json={**first, "text": ""}).json()["reply"]
+    assert menu == "CON " + _i18n.LANGUAGE_MENU and "አማርኛ" in menu and "Afaan Oromoo" in menu and len(menu[4:]) <= 80
+    home = c.post("/ussd", json={**first, "text": "1"}).json()["reply"]                    # 1 = Amharic
+    assert "ፊንላይን" in home and "7. ቋንቋ" in home
+    assert "ፊንላይን" in c.post("/ussd", json={**first, "text": ""}).json()["reply"]         # remembered next time
+    saved = c.post("/ussd", json={**first, "text": "7*5"}).json()["reply"]                 # 7 = change language, 5 = English
+    assert saved == "END Your language is saved."
+    assert "7. Language" in c.post("/ussd", json={**first, "text": ""}).json()["reply"]
+
+
+def test_the_refusal_notice_comes_in_the_persons_own_language(client):
+    cid, _ = consented_check(client, FIN)
+    me = signed_in(client, FIN)
+    assert client.post("/v1/me/language", headers=me, json={"language": "am"}).json() == {"language": "am"}
+    assert client.get("/v1/me/record", headers=me).json()["language"] == "am"
+    d = client.post(f"/v1/consents/{cid}/decision", headers=B, json={"approved": False}).json()
+    assert d["notice_for_the_person"]["language"] == "am" and d["notice_for_the_person"]["text"] == d["notice"]["am"]
+    assert client.post("/v1/me/language", headers=me, json={"language": "xx"}).status_code == 400
+
+
+def test_a_native_speaker_fills_in_a_sheet_and_it_is_checked_before_use(tmp_path):
+    import csv, io
+    sheet = list(csv.DictReader(io.StringIO(_i18n.export_sheet("om"))))
+    assert len(sheet) == len(_i18n.TEXT) and {"key", "english", "amharic_draft", "translation", "shown_on"} <= set(sheet[0])
+    ask = next(r for r in sheet if r["key"] == "menu.ask")
+    assert "phone screen" in ask["shown_on"] and "{lender}" in ask["keep_these_blanks"]
+
+    def filled(rows):
+        out = io.StringIO()
+        w = csv.DictWriter(out, fieldnames=["key", "english", "amharic_draft", "translation", "shown_on", "keep_these_blanks"])
+        w.writeheader()
+        w.writerows(rows)
+        return out.getvalue()
+
+    # placeholder text standing in for a translator's work; this test checks the checks, not a language
+    try:
+        lost_blank = filled([{**ask, "translation": "[om] asks about your record. 1. 2. 9."}])
+        assert _i18n.import_sheet("om", lost_blank, tmp_path)["saved"] == 0               # {lender} and {purpose} were dropped
+        too_long = filled([{**ask, "translation": "{lender} {purpose} " + "x" * 200}])
+        assert "basic phone" in _i18n.import_sheet("om", too_long, tmp_path)["problems"][0]
+        good = filled([{**ask, "translation": "[om] {lender} {purpose}\n1.\n2.\n9."}])
+        out = _i18n.import_sheet("om", good, tmp_path)
+        assert out["saved"] == 1 and (tmp_path / "om.json").exists()
+        assert _i18n.t("menu.ask", "om", lender="Bank B", purpose="loan").startswith("[om] Bank B loan")
+        assert len(_i18n.missing()["om"]) == len(_i18n.TEXT) - 1
+    finally:
+        for v in _i18n.TEXT.values():
+            v.pop("om", None)

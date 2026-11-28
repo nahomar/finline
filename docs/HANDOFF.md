@@ -9,7 +9,15 @@ at one lender is shown to the next lender as a score with reasons. Records stay 
 The application answers challenge 03. The same code also carries the measures for challenge 02
 (institutions connect in days) and challenge 01 (failed checks resolved), which is the selling point.
 
-## State today (version 0.14)
+## State today (version 0.15)
+
+Added in 0.15: languages the way Ethio Telecom's telebirr does it (185 tests). A first-time caller picks a
+language from a menu in each language's own script (no translation needed); the choice is kept and used on the
+phone menu, the person's page and the refusal notice; 7 changes it. Native speakers fill in a spreadsheet
+(`python -m finline.i18n export om`) and `import` checks every blank and that every phone screen fits before it
+is used. Still needed: a native speaker for each of Afaan Oromoo, Tigrinya and Somali, and to correct the Amharic.
+
+## State today (version 0.14, kept for history)
 
 Added in 0.14 (28 November 2026), models built for national scale (182 tests, SQLite and PostgreSQL):
 - Cash-flow facts from a running monthly ledger per person (`cashflow.Ledger`, `cashflow.Stream`), the same for a

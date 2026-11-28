@@ -189,7 +189,11 @@ class UssdRequest(BaseModel):
     phoneNumber: str = Field(max_length=30)
     text: str = Field(default="", max_length=200)
     fin: str | None = None  # sent by the gateway on every request, after matching the phone to the Fayda record
-    language: str = Field(default="en", max_length=5)
+    language: str | None = Field(default=None, max_length=5)   # the operator's own setting for the subscriber, if it sends one
+
+
+class LanguageRequest(BaseModel):
+    language: str = Field(max_length=5)
 
 
 class CaseOpen(BaseModel):
@@ -355,7 +359,7 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
         if not issuer_pem:
             log.warning("Signed records use a key derived from the secret. Set FINLINE_ISSUER_KEY to an Ed25519 key.")
 
-    app = FastAPI(title="FINline", version="0.14.0")
+    app = FastAPI(title="FINline", version="0.15.0")
     app.state.service, app.state.pilot, app.state.identity, app.state.demo = service, pilot, identity, demo
     app.state.cases, app.state.onboarding, app.state.sessions = cases, onboarding, sessions
     app.state.records, app.state.calibrations, app.state.sign_ins = records, calibrations, sign_ins
@@ -525,6 +529,10 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
             name = service.lenders[lender_id].name
             out["notice"] = {lang: refusal_notice(name, d["lowered_by"], lang) for lang in ("en", "am")}
             out["text_messages_needed"] = {lang: sms_parts(text) for lang, text in out["notice"].items()}
+            consent = store.get(consent_id)
+            theirs = (store.language(consent.fin_key) if consent else None) or "am"
+            text = refusal_notice(name, d["lowered_by"], theirs)
+            out["notice_for_the_person"] = {"language": theirs, "text": text, "text_messages_needed": sms_parts(text)}
             out["deliver"] = ("Send this notice to the person by text message in their language. "
                               "The person also sees it when they open their own record.")
         return out
@@ -728,6 +736,7 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
             "model": result.model,
             "how_to_improve": service.tips(result, language),
             "locked": service.is_locked(fin),
+            "language": service.language_of(fin),
             "unlocks_at": service.unlock_pending(fin),
             "unlocks_at_shown": show_when(service.unlock_pending(fin), language),
             "fraud_alert_until": service.fraud_alert(fin),
@@ -816,6 +825,15 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
         """Lighter than a lock: lenders can still ask, but every check tells them to confirm it is really you."""
         return {"fraud_alert_until": service.set_fraud_alert(fin, body.on)}
 
+    @app.post("/v1/me/language")
+    def me_language(body: LanguageRequest, fin: str = Depends(person)) -> dict:
+        """The person's language, kept for the phone menu, their page and the notices lenders send them."""
+        try:
+            service.set_language(fin, body.language)
+        except FinlineError as exc:
+            raise fail(exc)
+        return {"language": body.language}
+
     @app.post("/v1/me/lock")
     def me_lock(body: LockRequest, fin: str = Depends(person), language: str = "en") -> dict:
         """Locking is immediate. Unlocking takes effect 24 hours later; locking again cancels it."""
@@ -837,20 +855,34 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
             raise HTTPException(503, {"code": "menu_off", "message": "The phone menu is not connected to a telecom operator."})
         if gateway is not None and not hmac.compare_digest(_hash_key(x_gateway_key), gateway):
             raise HTTPException(401, {"code": "bad_gateway_key", "message": "Unknown gateway key."})
-        lang = body.language
+        from .i18n import LANGUAGE_MENU, language_from_menu
         fin = body.fin
         if not fin:
-            return {"reply": "END " + t("menu.no_match", lang)}
+            return {"reply": "END " + t("menu.no_match", body.language or "en")}
         name = lambda lender_id: getattr(service.lenders.get(lender_id), "name", lender_id)
         try:
             key = service._key(fin)
         except FinlineError:
-            return {"reply": "END " + t("menu.no_match", lang)}
-        pending = store.pending_for(key)
+            return {"reply": "END " + t("menu.no_match", body.language or "en")}
         steps = [x for x in body.text.split("*") if x != ""]
+        # The language: the person's own stored choice, else the operator's setting, else ask once, as telebirr does.
+        lang = service.language_of(fin) or (body.language if body.language in ("en", "am", "om", "ti", "so") else None)
+        if lang is None:
+            if not steps or language_from_menu(steps[0]) is None:
+                return {"reply": "CON " + LANGUAGE_MENU}
+            lang = language_from_menu(steps[0])
+            service.set_language(fin, lang)
+            steps = steps[1:]
+        if steps and steps[0] == "7":            # change language at any time
+            if len(steps) == 1 or language_from_menu(steps[1]) is None:
+                return {"reply": "CON " + LANGUAGE_MENU}
+            lang = language_from_menu(steps[1])
+            service.set_language(fin, lang)
+            return {"reply": "END " + t("menu.language_saved", lang)}
+        pending = store.pending_for(key)
         if not steps:
             if not pending:
-                return {"reply": "CON " + t("menu.title", lang) + "\n" + t("menu.no_request", lang)}
+                return {"reply": "CON " + t("menu.title", lang) + "\n" + t("menu.no_request", lang) + "\n" + t("menu.language_option", lang)}
             c = pending[0]
             if c.kind == "alerts":
                 months = max(1, round((c.expires_at - c.created_at).days / 30))

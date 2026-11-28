@@ -74,6 +74,8 @@ TEXT: dict[str, dict[str, str]] = {
     "menu.ask_alerts": {"en": "{lender} asks to be told for {months} months if you fall behind with another lender. "
                               "Saying no does not affect your loan.\n1. Agree\n2. Refuse",
                         "am": "{lender} ለ{months} ወር በሌላ ብድር ቢዘገዩ ማወቅ ይፈልጋል። እምቢ ቢሉ ብድርዎ አይነካም።\n1. እስማማለሁ\n2. አልስማማም"},
+    "menu.language_option": {"en": "7. Language", "am": "7. ቋንቋ"},
+    "menu.language_saved": {"en": "Your language is saved.", "am": "ቋንቋዎ ተቀምጧል።"},
     "menu.not_locked": {"en": "Your record is not locked.", "am": "መዝገብዎ አልተቆለፈም።"},
     "menu.too_many": {"en": "Too many codes were asked for. Please try again in an hour.",
                       "am": "ብዙ ኮዶች ተጠይቀዋል። እባክዎ ከአንድ ሰዓት በኋላ እንደገና ይሞክሩ።"},
@@ -302,6 +304,108 @@ def refusal_notice(lender: str, codes: list[str], lang: str = "en") -> str:
     return t("notice.refused", lang, lender=lender, reasons=sep.join(reason_phrase(c, lang) for c in codes))
 
 
+# ---- languages, the way telebirr does it ---------------------------------------------------------
+# The person picks a language once from a menu that shows each language in its own script, so the menu
+# itself needs no translation, and the choice is stored. Every text then comes from that language's
+# templates. The templates are written by people who speak the language; machine translation is not used
+# for anything a person must understand to give or refuse consent.
+MENU_ORDER = ("am", "om", "ti", "so", "en")
+LANGUAGE_MENU = "\n".join(f"{i}. {LANGUAGES[code]}" for i, code in enumerate(MENU_ORDER, start=1))
+
+
+def language_from_menu(choice: str) -> str | None:
+    return MENU_ORDER[int(choice) - 1] if choice.isdigit() and 1 <= int(choice) <= len(MENU_ORDER) else None
+
+
+# Translations supplied by native speakers live in one file per language, outside the code:
+# finline/translations/<code>.json, {"key": "text"}. See export_sheet and import_sheet below.
+import json as _json
+import re as _re
+from pathlib import Path as _Path
+
+TRANSLATIONS = _Path(__file__).with_name("translations")
+_BLANK = _re.compile(r"{(\w+)}")
+
+
+def load_translations(directory: "str | _Path" = TRANSLATIONS) -> int:
+    """Merge the translation files into TEXT. Unknown keys are ignored. Returns how many texts were loaded."""
+    n = 0
+    for f in sorted(_Path(directory).glob("*.json")):
+        lang = f.stem
+        if lang not in LANGUAGES or lang == "en":
+            continue
+        for key, text in _json.loads(f.read_text(encoding="utf-8")).items():
+            if key in TEXT and isinstance(text, str) and text.strip():
+                TEXT[key][lang] = text
+                n += 1
+    return n
+
+
+def _where(key: str, lang: str) -> str:
+    if key.startswith("menu."):
+        return f"phone screen: at most {SCREEN_OTHER if lang in ('am', 'ti') else SCREEN_LATIN} characters"
+    if key.startswith(("message.", "notice.")):
+        return "text message: keep it short"
+    return "web page or app"
+
+
+def export_sheet(lang: str) -> str:
+    """A spreadsheet (CSV) for a translator: every text in English, the Amharic draft beside it, where it
+    is shown, the blanks to keep, and an empty column to fill in."""
+    import csv
+    import io
+    out = io.StringIO()
+    w = csv.writer(out)
+    w.writerow(["key", "english", "amharic_draft", "translation", "shown_on", "keep_these_blanks"])
+    for key, v in TEXT.items():
+        w.writerow([key, v["en"], v.get("am", ""), v.get(lang, ""), _where(key, lang),
+                    " ".join("{" + b + "}" for b in sorted(set(_BLANK.findall(v["en"]))))])
+    return out.getvalue()
+
+
+def import_sheet(lang: str, sheet: str, directory: "str | _Path" = TRANSLATIONS) -> dict:
+    """Check a filled-in sheet and, only if every row passes, save it and use it at once.
+    Checks: the language is one of ours; every blank such as {lender} is kept, and no new one added;
+    every phone-menu text fits a basic phone in this language with typical values filled in."""
+    import csv
+    import io
+    if lang not in LANGUAGES or lang == "en":
+        raise ValueError(f"Pick one of: {', '.join(k for k in LANGUAGES if k != 'en')}.")
+    sample = {"lender": "Commercial Bank", "purpose": "loan", "months": 12, "date": "Hidar 26, 2019 E.C.",
+              "when": "Hidar 26, 2019 E.C.", "days": 7, "code": "123456", "pin": "123456", "reasons": "late payments",
+              "n": 3, "pct": 86, "score": 72, "until": "Hidar 26, 2019 E.C.", "case": "AB12CD34EF", "next": "...",
+              "by": "2027-01-20", "names": "Bank B", "paid": 2, "total": 3}
+    accepted, problems = {}, []
+    for n, row in enumerate(csv.DictReader(io.StringIO(sheet)), start=2):
+        key, text = (row.get("key") or "").strip(), (row.get("translation") or "").strip()
+        if not text:
+            continue
+        if key not in TEXT:
+            problems.append(f"Line {n}: unknown key {key!r}.")
+            continue
+        want, got = set(_BLANK.findall(TEXT[key]["en"])), set(_BLANK.findall(text))
+        if want != got:
+            problems.append(f"Line {n} ({key}): keep exactly these blanks: {', '.join('{' + b + '}' for b in sorted(want)) or 'none'}.")
+            continue
+        if key.startswith("menu."):
+            shown = text.format(**{b: sample.get(b, "x") for b in got})
+            if len(shown) > screen_limit(shown):
+                problems.append(f"Line {n} ({key}): {len(shown)} characters; a basic phone shows {screen_limit(shown)}.")
+                continue
+        accepted[key] = text
+    if problems:
+        return {"saved": 0, "problems": problems}
+    directory = _Path(directory)
+    directory.mkdir(parents=True, exist_ok=True)
+    f = directory / f"{lang}.json"
+    current = _json.loads(f.read_text(encoding="utf-8")) if f.exists() else {}
+    current.update(accepted)
+    f.write_text(_json.dumps(current, ensure_ascii=False, indent=1, sort_keys=True), encoding="utf-8")
+    for key, text in accepted.items():
+        TEXT[key][lang] = text
+    return {"saved": len(accepted), "problems": [], "still_missing": len(missing()[lang])}
+
+
 def missing() -> dict[str, list[str]]:
     """Which texts each language still needs."""
     return {lang: [k for k, v in TEXT.items() if lang not in v] for lang in LANGUAGES if lang != "en"}
@@ -338,3 +442,17 @@ def show_date(d: date, lang: str = "en") -> str:
     if lang == "am":
         return f"{MONTHS_AM[month - 1]} {day} ቀን {year} ዓ.ም"
     return f"{d.isoformat()} ({MONTHS_EN[month - 1]} {day}, {year} E.C.)"
+
+
+load_translations()
+
+if __name__ == "__main__":
+    import sys
+    args = sys.argv[1:]
+    if len(args) == 2 and args[0] == "export":
+        sys.stdout.write(export_sheet(args[1]))
+    elif len(args) == 3 and args[0] == "import":
+        print(_json.dumps(import_sheet(args[1], _Path(args[2]).read_text(encoding="utf-8")), indent=1, ensure_ascii=False))
+    else:
+        print("python -m finline.i18n export om > om.csv      then, filled in:   python -m finline.i18n import om om.csv")
+        sys.exit(2)

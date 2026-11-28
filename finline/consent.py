@@ -30,6 +30,11 @@ CREATE TABLE IF NOT EXISTS consents (
     status TEXT NOT NULL CHECK (status IN ('pending', 'active', 'revoked')),
     kind TEXT NOT NULL DEFAULT 'application'
 );
+CREATE TABLE IF NOT EXISTS languages (
+    fin_key TEXT PRIMARY KEY,
+    lang TEXT NOT NULL,
+    set_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS alert_state (
     consent_id TEXT PRIMARY KEY,
     codes TEXT NOT NULL,
@@ -332,6 +337,17 @@ class ConsentStore:
                         (outcome, answer.strip(), now().isoformat(), dispute_id))
         self.db.commit()
         self.log("dispute_answered", fin_key=r["fin_key"], lender_id=lender_id, detail={"outcome": outcome})
+
+    # ---- the person's language, chosen once (as telebirr asks on first use) ---------------
+    def set_language(self, fin_key: str, lang: str) -> None:
+        self.db.execute("INSERT INTO languages VALUES (?,?,?) ON CONFLICT (fin_key) DO UPDATE SET lang = excluded.lang, "
+                        "set_at = excluded.set_at", (fin_key, lang, now().isoformat()))
+
+    def language(self, fin_keys: "str | list[str]") -> str | None:
+        keys = [fin_keys] if isinstance(fin_keys, str) else list(fin_keys)
+        r = self.db.execute(f"SELECT lang FROM languages WHERE fin_key IN ({', '.join('?' * len(keys))}) "
+                            "ORDER BY set_at DESC LIMIT 1", keys).fetchone()
+        return r["lang"] if r else None
 
     # ---- freeze: a person can lock their record so nobody can even ask ---------------
     def _freeze(self, fin_key: str):

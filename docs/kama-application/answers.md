@@ -31,7 +31,7 @@ No word limit is published for these. Keep them short.
 
 **Existing users, customers or traction:**
 
-A working prototype with 182 automated tests, covering consent, approval on the person's own phone,
+A working prototype with 185 automated tests, covering consent, approval on the person's own phone,
 connections to lenders, the score, the borrower's rights and all five pilot measures in the brief.
 Two studies on real repayment data, both from outside Ethiopia: public data from a Nigerian digital
 lender and a public international dataset. A draft application to the National Bank of Ethiopia's
@@ -120,7 +120,7 @@ Records usually stay inside one lender or go into one central database. FINline 
 
 What is hard to copy:
 
-1. A working prototype with 182 automated tests. A live demonstration is on offer.
+1. A working prototype with 185 automated tests. A live demonstration is on offer.
 2. Evidence from real repayment data, not yet Ethiopian. On public data from a Nigerian digital lender (4,368 customers), repayment history alone separated people who repaid their next loan about 9 times in 10 from people who repaid about 6 times in 10. On a public international file of 263,491 applicants, with 1.7 million earlier loans at other lenders and 27.3 million monthly repayment records, the riskiest tenth defaulted at 18.3% against 3.1% for the safest. People who opened three or more loans in 90 days defaulted 2.9 times as often as average. Only a service that sees across lenders can catch that.
 3. Protections borrowers have in the United States, the European Union and Singapore, built in from day one: a free view of one's record, disputes answered within 5 working days as the National Bank requires, a lock, a fraud alert, reasons for a refusal, a human review of it, and a list of every lender allowed to look.
 4. It works with Fayda's sign-in and Fayda's digital wallet, built to the open standards Fayda uses, so far tested only against stand-ins.
@@ -188,7 +188,7 @@ Words: 199 of 150 to 250, with placeholders. Recount after filling in.
 
 [Team member 3: same, or delete.]
 
-What the team has already shown: a working prototype with 182 automated tests; two studies on real public repayment data, with their limits written down; a review of our own build for weak points, with each fix tested; and a draft application to the National Bank's regulatory sandbox. [Say in plain words who did which.]
+What the team has already shown: a working prototype with 185 automated tests; two studies on real public repayment data, with their limits written down; a review of our own build for weak points, with each fix tested; and a draft application to the National Bank's regulatory sandbox. [Say in plain words who did which.]
 
 In-person immersion in Addis Ababa: [Team member 1] and [Team member 2]. Full-time for the twelve-week pilot: [Team member X]. Time: [confirm who gives at least 20 hours a week for the whole programme, and full time during immersion and the pilot].
 

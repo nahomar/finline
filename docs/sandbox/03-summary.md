@@ -61,7 +61,7 @@ A working prototype, version 0.12 (28 November 2026).
 
 | Part | Status |
 | --- | --- |
-| Consent rules, audit trail, score with reasons, lender connections, pilot measures, web interface | Working; 182 automated tests |
+| Consent rules, audit trail, score with reasons, lender connections, pilot measures, web interface | Working; 185 automated tests |
 | Borrower rights: self-view, disputes, lock, fraud alert, refusal notice, human review | Working and tested |
 | Case tracking, one case number across channels | Working and tested |
 | Fayda check | Written to Fayda's published partner steps. **Tested only against a fake Fayda**, never the real service |

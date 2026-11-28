@@ -145,6 +145,9 @@ async function show() {
   const lang = $("lang").value, auth = { Authorization: "Bearer " + token };
   const p = await call("GET", "/v1/me/record?language=" + lang, null, auth);
   locked = p.locked; unlocksAt = p.unlocks_at;
+  if (p.language && p.language !== $("lang").value && [...$("lang").options].some(o => o.value === p.language)) {
+    $("lang").value = p.language; await applyLabels(); return show();
+  }
   $("card").hidden = false;
   const colour = p.band === "strong" ? "var(--accent)" : p.band === "fair" ? "var(--warn)" : "var(--bad)";
   $("score").innerHTML = p.usable
@@ -199,7 +202,11 @@ $("open").onclick = async () => {
     await show();
   } catch (e) { $("msg").innerHTML = `<div class="msg err">${esc(e.message)}</div>`; }
 };
-$("lang").onchange = () => applyLabels().then(() => token && show());
+// The chosen language is stored for the person, as telebirr does, and used on the phone menu and in notices too.
+$("lang").onchange = async () => {
+  if (token) await call("POST", "/v1/me/language", { language: $("lang").value }, { ...J, Authorization: "Bearer " + token }).catch(() => {});
+  await applyLabels(); if (token) show();
+};
 $("alert").onclick = async () => { await call("POST", "/v1/me/fraud-alert", { on: !alertOn }, { ...J, Authorization: "Bearer " + token }); show(); };
 document.addEventListener("click", async (ev) => {
   const w = ev.target.closest("button[data-withdraw]"), r = ev.target.closest("button[data-review]"),
