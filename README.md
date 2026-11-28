@@ -46,7 +46,7 @@ With no `FINLINE_SECRET` set it starts in demo mode. Open http://127.0.0.1:8000 
 made-up applicants. Interactive API pages are at http://127.0.0.1:8000/docs.
 
 ```bash
-python -m pytest -q          # 174 automated tests
+python -m pytest -q          # 175 automated tests
 python -m finline.backtest  # scoring check on made-up borrowers
 python -m finline.train --help   # fit a scorecard on a lender's real past loans
 python -m finline.bench     # speed: people scored per second
@@ -89,7 +89,7 @@ people who defaulted 2.9 times as often as average.
 | Fayda check | **Stand-in** (`MockFayda`) by default. The real connection is written (`finline/fayda.py`, `FINLINE_IDENTITY=fayda`) to Fayda's published partner steps: client sign-in, a code sent to the person's phone, then the signed and encrypted check. **It is untested against the real service**, only against a fake Fayda in the tests. Six details to confirm in Fayda's test area are listed in the file |
 | Fingerprint key | Held by the service by default. It can be held in HashiCorp Vault or OpenBao instead (`FINLINE_VAULT_*`), so a stolen copy of the service and database reveals no Fayda numbers. Do this before real people's data |
 | Lender data | **Made up.** Real lenders connect live (`HttpLender`). A lender that can only make a daily file runs the FINline connector (`python -m finline.connector_server`) in its own building, so the file never leaves it |
-| Alerts for existing lenders | Built, **switched off** (`FINLINE_ALERT_CONSENTS=1` turns it on) until a lawyer confirms the consent. A lender that already lends to a person can ask, at most once a day, whether they have fallen behind elsewhere |
+| Alerts for existing lenders | Built. On in the demo; **off for real people** until a lawyer confirms the consent (`FINLINE_ALERT_CONSENTS=1` turns it on). The National Bank's directives set no limit on how long a consent lasts and allow "periodic portfolio reviews" of a lender's own borrowers (CRB/02/2019 Art. 7.14.2). A lender that already lends to a person can ask, at most once a day, whether they have fallen behind elsewhere |
 | Text messages to phones | Not sent. In demo mode the code is shown on screen |
 | Score models | Points table (shown) and a scorecard fitted on real Nigerian loans (challenger). Neither is checked on Ethiopian loans yet. Each band says how people in it repaid when tested, and where that was measured (`GET /v1/models/odds`) |
 | Apps for people | Built. `GET /v1/me/summary` gives a signed-in person a short summary (no Fayda number, lender names, loan numbers or amounts) for an app such as EthioShare to show, and an assistant such as Tibeb to explain. EthioShare's side is a local draft (`ethioshare-ai/docs/finline.md`) |
@@ -115,7 +115,7 @@ people who defaulted 2.9 times as often as average.
 - Only the person can approve a consent: on the phone menu, or on their own signed-in page. A lender's system
   cannot send the person's code, so "read me your code" fraud has no way in.
 - A consent names one lender and one purpose and lasts at most 30 days. The person can withdraw it.
-- An alert consent is separate and switched off until a lawyer confirms it. It is asked for on its own, says that
+- An alert consent is separate, and off for real people until a lawyer confirms it. It is asked for on its own, says that
   refusing does not affect the loan, lasts at most 12 months, and can be withdrawn at any time. Only a lender that
   already lends to the person may ask for one. It answers at most once a day, with yes/no alerts only (more than
   30 days late, three new loans, a loan written off elsewhere): never a score and never a loan. The person sees
@@ -278,7 +278,7 @@ Every setting is listed in `finline/config.py`. The main ones:
 | `FINLINE_HOLIDAYS` | This year's moving public holidays (Eids, Mawlid, Good Friday, Easter Monday), as 2027-03-30,... |
 | `FINLINE_MAX_CHECKS_30_DAYS`, `FINLINE_MAX_PEOPLE_PER_LENDER` | A pilot's limits. Off unless set |
 | `FINLINE_THIN_FILE` | `0` turns off the one-payment model for short records. On by default |
-| `FINLINE_ALERT_CONSENTS` | `1` allows alert consents. Off until a lawyer confirms the consent wording and the 12-month period |
+| `FINLINE_ALERT_CONSENTS` | `1` allows alert consents for real people, `0` turns them off in the demo. By default on in the demo, off in real use |
 | `FINLINE_PUBLIC_URL` | Where this service is reached (https). Named as the issuer in every signed record |
 | `FINLINE_ISSUER_KEY` | An Ed25519 private key (PEM file) that signs records. Without it a key is derived from the secret |
 | `FINLINE_ESIGNET_URL`, `_CLIENT_ID`, `_PRIVATE_KEY`, `_REDIRECT_URI`, `_ID_CLAIM` | Sign in with Fayda. Details in `finline/esignet.py` |

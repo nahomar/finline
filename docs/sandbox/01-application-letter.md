@@ -46,7 +46,7 @@ We enclose, as required by Article 8 of the Directive:
 3. A summary of the applicants and the proposed innovation, covering Articles 8.3.1 to 8.3.7 (Art. 8.3).
 
 We want to be clear about the stage of development. FINline is a working prototype with
-174 automated tests [count on 28 November 2026; update before sending]. It has not yet been used with real borrowers. Its connection to Fayda is written to
+175 automated tests [count on 28 November 2026; update before sending]. It has not yet been used with real borrowers. Its connection to Fayda is written to
 Fayda's published partner steps but has been tested only against a simulated Fayda service. Its score has
 been checked on public data from a Nigerian digital lender and on a public international dataset, not yet on
 Ethiopian loans. The test would supply that evidence under the National Bank's oversight.

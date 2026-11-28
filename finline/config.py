@@ -120,7 +120,7 @@ class Settings:
     max_checks_30_days: int | None = None     # pilot limits from the sandbox test plan; off unless set
     max_people_per_lender: int | None = None
     thin_file: bool = True               # score short records with the one-payment model, marked as such
-    alert_consents: bool = False         # year-long alert consents; switch on only after a lawyer confirms them
+    alert_consents: bool | None = None   # year-long alert consents: on in demo, off in real use unless set to 1
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] = os.environ) -> "Settings":
@@ -182,7 +182,7 @@ class Settings:
             max_checks_30_days=_whole(env, "FINLINE_MAX_CHECKS_30_DAYS"),
             max_people_per_lender=_whole(env, "FINLINE_MAX_PEOPLE_PER_LENDER"),
             thin_file=env.get("FINLINE_THIN_FILE", "1") != "0",
-            alert_consents=env.get("FINLINE_ALERT_CONSENTS") == "1",
+            alert_consents={"1": True, "0": False}.get(env.get("FINLINE_ALERT_CONSENTS", "")),
         )
 
 

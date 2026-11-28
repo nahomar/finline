@@ -2634,8 +2634,10 @@ def _overdue_elsewhere(fin=FIN):
     return InMemoryLender("lender-c", "Lender C", {fin: [Loan("C9", "lender-c", 2000.0, opened, inst)]})
 
 
-def test_alert_consents_are_off_until_switched_on():
-    c = TestClient(create_app(demo=True, secret="s"))
+def test_alert_consents_are_on_in_the_demo_and_off_for_real_people_unless_switched_on():
+    assert TestClient(create_app(demo=True, secret="s")).get("/health").json()["alert_consents"] is True
+    assert TestClient(create_app(demo=False, secret="s")).get("/health").json()["alert_consents"] is False
+    c = TestClient(create_app(demo=True, secret="s", alert_consents=False))
     r = c.post("/v1/consents", headers=A, json={"fin": FIN, "purpose": "Alerts on my loan", "days": 365, "kind": "alerts"})
     assert r.status_code == 403 and r.json()["detail"]["code"] == "alerts_off"
     assert c.post("/v1/consents", headers=A, json={"fin": FIN, "purpose": "Loan", "days": 60}).status_code == 400   # applications: 30 days

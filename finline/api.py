@@ -282,7 +282,7 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
                challenger2=None, esignet: ESignet | None = None, issuer_pem: str | None = None,
                public_url: str | None = None, holidays: str | None = None,
                max_checks_30_days: int | None = None, max_people_per_lender: int | None = None,
-               thin_file: bool = True, alert_consents: bool = False) -> FastAPI:
+               thin_file: bool = True, alert_consents: bool | None = None) -> FastAPI:
     """lender_keys maps each caller's secret key to "lender-id" or "lender-id:role". Keys are held
     only as hashes. lenders are the connectors that answer requests (see config.load_lenders).
     ussd_key is the key the telecom operator's menu gateway must send."""
@@ -301,7 +301,9 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
     if not thin_file:
         service.thin_file_model = None
     service.MAX_CHECKS_PER_LENDER_30_DAYS, service.MAX_PEOPLE_PER_LENDER = max_checks_30_days, max_people_per_lender
-    service.ALERT_CONSENTS = alert_consents
+    # Alert consents: on in the demo so lenders and judges can see them; off for real people until a lawyer
+    # confirms the consent wording and the 12-month period (FINLINE_ALERT_CONSENTS=1 turns them on).
+    service.ALERT_CONSENTS = demo if alert_consents is None else alert_consents
     deadlines.configure(holidays or "")
     pilot = PilotLog(store.db, salt=keyring.secret, explore_share=explore_share, explore_lenders=explore_lenders)
     sessions = Sessions(store.db, keyring, SESSION_MINUTES)

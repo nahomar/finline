@@ -11,7 +11,7 @@ The application answers challenge 03. The same code also carries the measures fo
 
 ## State today (version 0.13)
 
-Added in 0.13 (28 November 2026), on the owner's decisions (174 tests, SQLite and PostgreSQL):
+Added in 0.13 (28 November 2026), on the owner's decisions (175 tests, SQLite and PostgreSQL):
 - Alert consents for lenders that already lend to a person: separate, up to 12 months, yes/no alerts at most once a
   day, visible to the person, never usable for a check. Switched off (`FINLINE_ALERT_CONSENTS`) until a lawyer
   confirms the wording. No Ethiopian rule found that fixes a consent's length; the 30 days were a design choice.
