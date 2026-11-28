@@ -1,34 +1,34 @@
 """Settings for running the service, read from environment variables.
 
-    PASSPORT_SECRET        A long private value. Every fingerprint is made with it. Required outside demo mode.
-    PASSPORT_SECRET_V2, PASSPORT_SECRET_V3, ...
+    FAYDASCORE_SECRET        A long private value. Every fingerprint is made with it. Required outside demo mode.
+    FAYDASCORE_SECRET_V2, FAYDASCORE_SECRET_V3, ...
                            A newer key version. The highest number makes new fingerprints; older ones still
                            find old data, which moves to the newest version when the person is next seen.
                            Keep every secret in a hardware security module or a managed key vault.
-    PASSPORT_DEMO          1 = demo: made-up lenders and people, and one-time codes shown on screen.
-                           0 = real use. If not set, demo mode is on only when PASSPORT_SECRET is not set,
+    FAYDASCORE_DEMO          1 = demo: made-up lenders and people, and one-time codes shown on screen.
+                           0 = real use. If not set, demo mode is on only when FAYDASCORE_SECRET is not set,
                            so a server given a secret never shows codes by accident.
-    PASSPORT_DB            The database file. Required outside demo mode, so the audit trail survives a restart.
-    PASSPORT_VAULT_ADDR, PASSPORT_VAULT_TOKEN, PASSPORT_VAULT_KEY, PASSPORT_VAULT_KEY_VERSION, PASSPORT_VAULT_RING_VERSION
+    FAYDASCORE_DB            The database file. Required outside demo mode, so the audit trail survives a restart.
+    FAYDASCORE_VAULT_ADDR, FAYDASCORE_VAULT_TOKEN, FAYDASCORE_VAULT_KEY, FAYDASCORE_VAULT_KEY_VERSION, FAYDASCORE_VAULT_RING_VERSION
                            Make fingerprints with a key held in HashiCorp Vault's Transit engine (or OpenBao),
                            so the key never sits in this service. It becomes the newest key version, and
-                           existing data moves to it lazily. PASSPORT_SECRET is still needed for sign-ins.
-    PASSPORT_LENDER_KEYS   Who may call the service: "key1:lender-a,key2:lender-a:officer,key3:service:operator".
+                           existing data moves to it lazily. FAYDASCORE_SECRET is still needed for sign-ins.
+    FAYDASCORE_LENDER_KEYS   Who may call the service: "key1:lender-a,key2:lender-a:officer,key3:service:operator".
                            Roles: manager (the default), officer, operator (the service's own staff).
-    PASSPORT_LENDERS       A JSON file listing the lenders that answer requests (see `load_lenders`).
-    PASSPORT_USSD_KEY      The key the telecom operator's menu gateway sends in X-Gateway-Key. Outside demo
+    FAYDASCORE_LENDERS       A JSON file listing the lenders that answer requests (see `load_lenders`).
+    FAYDASCORE_USSD_KEY      The key the telecom operator's menu gateway sends in X-Gateway-Key. Outside demo
                            mode the phone menu is switched off until this is set.
-    PASSPORT_IDENTITY      "mock" (default) or "fayda". With "fayda", the PASSPORT_FAYDA_* settings listed in
-                           passport/fayda.py (FaydaSettings.from_env) are needed. Untested against the real service.
-    PASSPORT_EXPLORE_SHARE, PASSPORT_EXPLORE_LENDERS
+    FAYDASCORE_IDENTITY      "mock" (default) or "fayda". With "fayda", the FAYDASCORE_FAYDA_* settings listed in
+                           faydascore/fayda.py (FaydaSettings.from_env) are needed. Untested against the real service.
+    FAYDASCORE_EXPLORE_SHARE, FAYDASCORE_EXPLORE_LENDERS
                            Learning approvals in the pilot (see pilot.py): a share from 0 to 0.10, and the
                            lenders that agreed to it in writing ("lender-a,lender-b"). Off unless both are set.
-    PASSPORT_CHALLENGER2, PASSPORT_CHALLENGER2_SHA256
+    FAYDASCORE_CHALLENGER2, FAYDASCORE_CHALLENGER2_SHA256
                            A second silent challenger: the 28-fact model file and its checksum (see boosted.py).
                            Off unless set. Needs scikit-learn.
-    PASSPORT_MODEL         The model lenders see (default v1).
-    PASSPORT_CHALLENGER    The model scored silently beside it (default v2; empty for none).
-    PASSPORT_AUDIT_KEEP_DAYS  Used by `python -m passport.jobs` only: remove audit entries older than this
+    FAYDASCORE_MODEL         The model lenders see (default v1).
+    FAYDASCORE_CHALLENGER    The model scored silently beside it (default v2; empty for none).
+    FAYDASCORE_AUDIT_KEEP_DAYS  Used by `python -m faydascore.jobs` only: remove audit entries older than this
                            many days. Not set = keep everything. Agree the period with a lawyer first.
 """
 from __future__ import annotations
@@ -62,7 +62,7 @@ def load_lenders(path: str | Path, env: Mapping[str, str] = os.environ) -> list[
     """Read the lenders that answer requests from a JSON file, for example:
 
         [{"id": "lender-a", "name": "Lender A", "kind": "http",
-          "base_url": "https://records.lender-a.et/passport", "api_key_env": "LENDER_A_API_KEY"},
+          "base_url": "https://records.lender-a.et/faydascore", "api_key_env": "LENDER_A_API_KEY"},
          {"id": "bank-b", "name": "Bank B", "kind": "file", "path": "/data/bank-b.csv"}]
 
     Keys are never written in the file. `api_key_env` names the environment variable that holds
@@ -116,68 +116,68 @@ class Settings:
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] = os.environ) -> "Settings":
-        versions = {1: env["PASSPORT_SECRET"]} if env.get("PASSPORT_SECRET") else {}
+        versions = {1: env["FAYDASCORE_SECRET"]} if env.get("FAYDASCORE_SECRET") else {}
         for name, value in env.items():
-            m = re.fullmatch(r"PASSPORT_SECRET_V(\d+)", name)
+            m = re.fullmatch(r"FAYDASCORE_SECRET_V(\d+)", name)
             if m and value and int(m.group(1)) >= 2:
                 versions[int(m.group(1))] = value
-        if env.get("PASSPORT_VAULT_ADDR"):
+        if env.get("FAYDASCORE_VAULT_ADDR"):
             if not versions:
-                raise RuntimeError("Set PASSPORT_SECRET too: sign-in sessions use a local secret.")
-            ring = env.get("PASSPORT_VAULT_RING_VERSION", "")
+                raise RuntimeError("Set FAYDASCORE_SECRET too: sign-in sessions use a local secret.")
+            ring = env.get("FAYDASCORE_VAULT_RING_VERSION", "")
             if not ring.isascii() or not ring.isdigit() or int(ring) < 2:
-                raise RuntimeError("Set PASSPORT_VAULT_RING_VERSION (2 or more): the key version the Vault key fills. "
+                raise RuntimeError("Set FAYDASCORE_VAULT_RING_VERSION (2 or more): the key version the Vault key fills. "
                                    "It must never change, or data written under it is lost.")
             if int(ring) in versions:
-                raise RuntimeError(f"Key version {ring} is already a local secret (PASSPORT_SECRET_V{ring}). Pick another.")
+                raise RuntimeError(f"Key version {ring} is already a local secret (FAYDASCORE_SECRET_V{ring}). Pick another.")
             versions[int(ring)] = VaultTransit(
-                env["PASSPORT_VAULT_ADDR"], env.get("PASSPORT_VAULT_TOKEN", ""),
-                env.get("PASSPORT_VAULT_KEY", "passport-fingerprints"), int(env.get("PASSPORT_VAULT_KEY_VERSION", "1")))
+                env["FAYDASCORE_VAULT_ADDR"], env.get("FAYDASCORE_VAULT_TOKEN", ""),
+                env.get("FAYDASCORE_VAULT_KEY", "faydascore-fingerprints"), int(env.get("FAYDASCORE_VAULT_KEY_VERSION", "1")))
         secret = versions or None
-        flag = env.get("PASSPORT_DEMO")
-        real_use = [k for k in ("PASSPORT_DB", "PASSPORT_LENDERS", "PASSPORT_LENDER_KEYS", "PASSPORT_USSD_KEY",
-                                "PASSPORT_IDENTITY", "PASSPORT_VAULT_ADDR") if env.get(k)]
+        flag = env.get("FAYDASCORE_DEMO")
+        real_use = [k for k in ("FAYDASCORE_DB", "FAYDASCORE_LENDERS", "FAYDASCORE_LENDER_KEYS", "FAYDASCORE_USSD_KEY",
+                                "FAYDASCORE_IDENTITY", "FAYDASCORE_VAULT_ADDR") if env.get(k)]
         if flag is None and secret is None and real_use:
-            raise RuntimeError(f"{', '.join(real_use)} set but no PASSPORT_SECRET. Set the secret for real use, "
-                               "or PASSPORT_DEMO=1 for the demo. Demo mode is never switched on by a missing secret.")
+            raise RuntimeError(f"{', '.join(real_use)} set but no FAYDASCORE_SECRET. Set the secret for real use, "
+                               "or FAYDASCORE_DEMO=1 for the demo. Demo mode is never switched on by a missing secret.")
         demo = flag == "1" if flag is not None else secret is None
-        db_path = env.get("PASSPORT_DB") or ":memory:"
+        db_path = env.get("FAYDASCORE_DB") or ":memory:"
         if not demo:
             if not secret:
-                raise RuntimeError("Set PASSPORT_SECRET to a long private value before running outside demo mode.")
+                raise RuntimeError("Set FAYDASCORE_SECRET to a long private value before running outside demo mode.")
             if db_path == ":memory:":
-                raise RuntimeError("Set PASSPORT_DB to a database file outside demo mode. "
+                raise RuntimeError("Set FAYDASCORE_DB to a database file outside demo mode. "
                                    "The audit trail and consents must survive a restart.")
-        keep = env.get("PASSPORT_AUDIT_KEEP_DAYS")
+        keep = env.get("FAYDASCORE_AUDIT_KEEP_DAYS")
         if keep and (not keep.isdigit() or int(keep) < MIN_AUDIT_KEEP_DAYS):
-            raise RuntimeError(f"PASSPORT_AUDIT_KEEP_DAYS must be a whole number of days, at least {MIN_AUDIT_KEEP_DAYS}.")
+            raise RuntimeError(f"FAYDASCORE_AUDIT_KEEP_DAYS must be a whole number of days, at least {MIN_AUDIT_KEEP_DAYS}.")
         return cls(
             demo=demo, secret=secret, db_path=db_path,
-            lender_keys=parse_keys(env.get("PASSPORT_LENDER_KEYS", "")),
-            lenders=load_lenders(env["PASSPORT_LENDERS"], env) if env.get("PASSPORT_LENDERS") else [],
-            model=env.get("PASSPORT_MODEL", "v1"),
-            challenger=env.get("PASSPORT_CHALLENGER", "v2") or None,
-            ussd_key=env.get("PASSPORT_USSD_KEY") or None,
+            lender_keys=parse_keys(env.get("FAYDASCORE_LENDER_KEYS", "")),
+            lenders=load_lenders(env["FAYDASCORE_LENDERS"], env) if env.get("FAYDASCORE_LENDERS") else [],
+            model=env.get("FAYDASCORE_MODEL", "v1"),
+            challenger=env.get("FAYDASCORE_CHALLENGER", "v2") or None,
+            ussd_key=env.get("FAYDASCORE_USSD_KEY") or None,
             audit_keep_days=int(keep) if keep else None,
             identity=_identity_from_env(env),
-            explore_share=float(env.get("PASSPORT_EXPLORE_SHARE") or 0),
-            explore_lenders=tuple(x.strip() for x in env.get("PASSPORT_EXPLORE_LENDERS", "").split(",") if x.strip()),
+            explore_share=float(env.get("FAYDASCORE_EXPLORE_SHARE") or 0),
+            explore_lenders=tuple(x.strip() for x in env.get("FAYDASCORE_EXPLORE_LENDERS", "").split(",") if x.strip()),
             challenger2=_challenger2_from_env(env),
         )
 
 
 def _challenger2_from_env(env: Mapping[str, str]):
-    if not env.get("PASSPORT_CHALLENGER2"):
+    if not env.get("FAYDASCORE_CHALLENGER2"):
         return None
     from .boosted import BoostedChallenger
-    return BoostedChallenger.from_file(env["PASSPORT_CHALLENGER2"], env.get("PASSPORT_CHALLENGER2_SHA256", ""))
+    return BoostedChallenger.from_file(env["FAYDASCORE_CHALLENGER2"], env.get("FAYDASCORE_CHALLENGER2_SHA256", ""))
 
 
 def _identity_from_env(env: Mapping[str, str]):
-    choice = env.get("PASSPORT_IDENTITY", "mock")
+    choice = env.get("FAYDASCORE_IDENTITY", "mock")
     if choice == "mock":
         return None
     if choice == "fayda":
         from .fayda import FaydaPlatform, FaydaSettings
         return FaydaPlatform(FaydaSettings.from_env(env))
-    raise RuntimeError("PASSPORT_IDENTITY is 'mock' or 'fayda'.")
+    raise RuntimeError("FAYDASCORE_IDENTITY is 'mock' or 'fayda'.")

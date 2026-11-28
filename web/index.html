@@ -220,7 +220,7 @@ $("mine").onclick = async () => {
   try {
     const otp = await call("POST", "/v1/me/otp", { fin: f }, plain);
     const s = await call("POST", "/v1/me/session", { fin: f, txn_id: otp.txn_id, code: otp.demo_code }, plain);
-    const p = await call("GET", "/v1/me/passport", null, { Authorization: "Bearer " + s.token });
+    const p = await call("GET", "/v1/me/record", null, { Authorization: "Bearer " + s.token });
     const rows = p.who_has_looked.map(h => `<li>${esc(h.shown)} · ${esc(h.lender_id)} · ${h.event === "check" ? "looked (" + esc(h.detail.purpose || "") + ")" : "was refused"}</li>`);
     const tips = p.how_to_improve.map(t => `<li style="color:var(--ink)">Tip: ${esc(t)}</li>`);
     $("hist").innerHTML = (rows.length ? rows.join("") : "<li>Nobody has looked at this record.</li>") + tips.join("");

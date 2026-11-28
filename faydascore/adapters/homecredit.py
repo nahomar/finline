@@ -2,11 +2,11 @@
 loans at OTHER lenders as reported to a credit bureau, and 27.3 million monthly repayment
 status records. Published by Home Credit Group for a 2018 competition.
 
-This is the closest public match to what the passport does: judging a new applicant from
+This is the closest public match to what FaydaScore does: judging a new applicant from
 their repayment history at other lenders. The files are not shipped with this project.
 
 Working at this size, the facts are computed for everyone at once with pandas instead of
-one Python object per loan. The definitions are the same as passport.score.facts.
+one Python object per loan. The definitions are the same as faydascore.score.facts.
 
 Monthly status codes: 0 = paid on time, 1 = up to 30 days late, 2 = 31-60, 3 = 61-90,
 4 = 91-120, 5 = over 120 days or written off, C = closed, X = unknown.

@@ -1,4 +1,4 @@
-"""The passport service: ties consent, lender connectors and the score together.
+"""The FaydaScore service: ties consent, lender connectors and the score together.
 
 Rules it enforces:
   1. No check without an active consent for that person and that lender.
@@ -29,7 +29,7 @@ from .monitor import amount_signal
 from .score import PointsTable, ScoreModel, ScoreResult
 
 
-class PassportError(Exception):
+class FaydaScoreError(Exception):
     def __init__(self, code: str, message: str) -> None:
         super().__init__(message)
         self.code, self.message = code, message
@@ -60,7 +60,7 @@ CREATE TABLE IF NOT EXISTS forbearance (
 """
 
 
-class PassportService:
+class FaydaScoreService:
     MAX_REQUESTS_PER_PERSON_PER_HOUR = 5   # stops a lender or a fraudster flooding someone's phone
     MAX_SIGN_INS_PER_PERSON_PER_HOUR = 5   # the same, for codes a person asks for to see their own record
     MAX_CHECKS_PER_LENDER_PER_HOUR = 2000
@@ -119,7 +119,7 @@ class PassportService:
 
     def _key(self, fin: str) -> str:
         if not valid_fin(fin):
-            raise PassportError("bad_fin", "A Fayda number is 12 digits.")
+            raise FaydaScoreError("bad_fin", "A Fayda number is 12 digits.")
         key = self.keyring.key(fin)
         if self.keyring.rotated and key not in self._fresh:
             self._move_to_newest_key(fin, key)
@@ -162,9 +162,9 @@ class PassportService:
         """A lender may declare a period only for its own loans. A period for every lender, or
         for other lenders, changes everyone's scores, so only the service's own staff may declare it."""
         if period.end < period.start:
-            raise PassportError("bad_dates", "The end is before the start.")
+            raise FaydaScoreError("bad_dates", "The end is before the start.")
         if not service_staff and period.lenders != (declared_by,):
-            raise PassportError("not_allowed", "A lender can declare a period only for its own loans.")
+            raise FaydaScoreError("not_allowed", "A lender can declare a period only for its own loans.")
         with self.store.db.transaction():
             self.store.db.execute(
                 "INSERT INTO forbearance (start_day, end_day, label, lenders, declared_by, declared_at) VALUES (?,?,?,?,?,?)",
@@ -177,7 +177,7 @@ class PassportService:
 
     def _require_member(self, lender_id: str) -> None:
         if lender_id not in self.lenders:
-            raise PassportError("not_a_member", "Only lenders that also answer requests may ask.")
+            raise FaydaScoreError("not_a_member", "Only lenders that also answer requests may ask.")
 
     # ---- consent -------------------------------------------------------------------
     def request_consent(self, fin: str, lender_id: str, purpose: str, days: int = 7, *,
@@ -186,7 +186,7 @@ class PassportService:
         key = self._key(fin)
         if self.store.is_frozen(key):
             self.store.log("consent_blocked_locked", fin_key=key, lender_id=lender_id)
-            raise PassportError("locked", "This person has locked their passport. They must unlock it first.")
+            raise FaydaScoreError("locked", "This person has locked their record. They must unlock it first.")
         self._within_limit("code_sent_for_consent", fin, self.MAX_REQUESTS_PER_PERSON_PER_HOUR,
                            "Too many requests for this person in the last hour. Try later.", lender_id=lender_id)
         self.network.observe(key, device_id=device_id, phone=phone)
@@ -194,19 +194,19 @@ class PassportService:
         try:
             return self.store.start(key, lender_id, purpose, txn_id, days)
         except ValueError as exc:
-            raise PassportError("bad_consent", str(exc)) from exc
+            raise FaydaScoreError("bad_consent", str(exc)) from exc
 
     def confirm_consent(self, consent_id: str, fin: str, code: str) -> Consent:
         keys = self._keys(fin)
         consent = self.store.get(consent_id)
         if consent is None or consent.fin_key not in keys:
-            raise PassportError("no_consent", "No such consent request for this person.")
+            raise FaydaScoreError("no_consent", "No such consent request for this person.")
         if consent.status != "pending":
-            raise PassportError("consent_state", f"This consent is already {consent.status}.")
+            raise FaydaScoreError("consent_state", f"This consent is already {consent.status}.")
         if not self._ask_fayda(self.identity.verify_otp, fin, consent.txn_id, code):
             self.store.log("consent_check_failed", fin_key=consent.fin_key, lender_id=consent.lender_id,
                            consent_id=consent.id)
-            raise PassportError("bad_code", "The code did not match.")
+            raise FaydaScoreError("bad_code", "The code did not match.")
         self.store.activate(consent)
         return self.store.get(consent_id)  # type: ignore[return-value]
 
@@ -214,7 +214,7 @@ class PassportService:
         keys = self._keys(fin)
         consent = self.store.get(consent_id)
         if consent is None or consent.fin_key not in keys:
-            raise PassportError("no_consent", "No such consent for this person.")
+            raise FaydaScoreError("no_consent", "No such consent for this person.")
         self.store.revoke(consent)
 
     # ---- the check -----------------------------------------------------------------
@@ -254,15 +254,15 @@ class PassportService:
         if consent is None or consent.fin_key not in self.keyring.all_keys(fin) or consent.lender_id != lender_id:
             self.store.log("check_refused", fin_key=key, lender_id=lender_id,
                            detail={"why": "no matching consent", "staff": staff})
-            raise PassportError("no_consent", "There is no consent from this person for this lender.")
+            raise FaydaScoreError("no_consent", "There is no consent from this person for this lender.")
         if not consent.is_active():
             self.store.log("check_refused", fin_key=key, lender_id=lender_id, consent_id=consent.id,
                            detail={"why": f"consent is {consent.status} or expired"})
-            raise PassportError("consent_inactive", "The consent is not active. Ask the person again.")
+            raise FaydaScoreError("consent_inactive", "The consent is not active. Ask the person again.")
 
         with self.store.db.transaction():   # reserve the check first, so checks sent together cannot pass the cap
             if self.store.count_recent("check_started", lender_id=lender_id) >= self.MAX_CHECKS_PER_LENDER_PER_HOUR:
-                raise PassportError("too_many", "This lender has reached its hourly limit of checks.")
+                raise FaydaScoreError("too_many", "This lender has reached its hourly limit of checks.")
             self.store.log("check_started", lender_id=lender_id, consent_id=consent.id)
 
         loans, asked, failed, oldest, not_asked = self._collect(fin, skip=lender_id)
@@ -306,14 +306,14 @@ class PassportService:
         sees the same in their own record."""
         consent = self.store.get(consent_id)
         if consent is None or consent.lender_id != lender_id:
-            raise PassportError("no_consent", "There is no consent from this person for this lender.")
+            raise FaydaScoreError("no_consent", "There is no consent from this person for this lender.")
         rows = self.store.db.execute("SELECT event, detail FROM audit WHERE consent_id = ? AND lender_id = ? "
                                      "AND event IN ('check', 'decision') ORDER BY seq", (consent_id, lender_id)).fetchall()
         checks = [json.loads(r["detail"]) for r in rows if r["event"] == "check"]
         if not checks:
-            raise PassportError("no_check", "Record a decision only after a check.")
+            raise FaydaScoreError("no_check", "Record a decision only after a check.")
         if any(r["event"] == "decision" for r in rows):
-            raise PassportError("already_decided", "A decision is already recorded for this consent.")
+            raise FaydaScoreError("already_decided", "A decision is already recorded for this consent.")
         lowered = [] if approved else [x["code"] for x in checks[-1].get("reasons", []) if x["points"] < 0]
         self.store.log("decision", fin_key=consent.fin_key, lender_id=lender_id, consent_id=consent_id,
                        detail={"approved": approved, "lowered_by": lowered})
@@ -332,7 +332,7 @@ class PassportService:
         keys = self._keys(fin)
         with self.store.db.transaction():
             if self.store.count_recent(event, fin_key=keys) >= limit:
-                raise PassportError("too_many", message)
+                raise FaydaScoreError("too_many", message)
             self.store.log(event, fin_key=keys[0], lender_id=lender_id)
 
     def verify_sign_in(self, fin: str, txn_id: str, code: str) -> bool:
@@ -344,9 +344,9 @@ class PassportService:
         try:
             return call(*args)
         except FaydaError as exc:
-            raise PassportError("identity_failed", "The Fayda check is not answering. Please try again shortly.") from exc
+            raise FaydaScoreError("identity_failed", "The Fayda check is not answering. Please try again shortly.") from exc
 
-    def my_passport(self, fin: str, as_of: date | None = None) -> tuple[ScoreResult, list[Loan], list[dict]]:
+    def my_record(self, fin: str, as_of: date | None = None) -> tuple[ScoreResult, list[Loan], list[dict]]:
         """The person's own view: their score, their loans, and who has looked. Caller must
         already have proved who they are with a Fayda check."""
         key = self._key(fin)
@@ -383,7 +383,7 @@ class PassportService:
     def report_fraud(self, fin: str, lender_id: str, reason: str) -> None:
         self._require_member(lender_id)
         if not reason.strip():
-            raise PassportError("bad_report", "Say what happened.")
+            raise FaydaScoreError("bad_report", "Say what happened.")
         key = self._key(fin)
         self.network.report_fraud(key, lender_id, reason)
         self.store.log("fraud_reported", fin_key=key, lender_id=lender_id)
@@ -402,7 +402,7 @@ class PassportService:
         """The phone menu asks for a Fayda code before it starts an unlock."""
         key = self._key(fin)
         if not self.store.is_frozen(key):
-            raise PassportError("not_locked", "The record is not locked.")
+            raise FaydaScoreError("not_locked", "The record is not locked.")
         self._within_limit("unlock_code_sent", fin, self.MAX_SIGN_INS_PER_PERSON_PER_HOUR,
                            "Too many codes asked for in the last hour. Try later.")
         txn_id = self._ask_fayda(self.identity.request_otp, fin)
@@ -414,10 +414,10 @@ class PassportService:
         txn_id = self.store.unlock_txn(key)
         if not txn_id or not self._ask_fayda(self.identity.verify_otp, fin, txn_id, code):
             self.store.log("unlock_code_failed", fin_key=key)
-            raise PassportError("bad_code", "The code did not match.")
+            raise FaydaScoreError("bad_code", "The code did not match.")
         at = self.store.schedule_unlock(key)
         if at is None:
-            raise PassportError("not_locked", "The record is not locked.")
+            raise FaydaScoreError("not_locked", "The record is not locked.")
         return at
 
     @staticmethod
@@ -446,14 +446,14 @@ class PassportService:
 
     def dispute(self, fin: str, lender_id: str, loan_id: str, message: str, reason: str = "other") -> str:
         if lender_id not in self.lenders:
-            raise PassportError("unknown_lender", "That lender is not connected.")
+            raise FaydaScoreError("unknown_lender", "That lender is not connected.")
         if not message.strip():
-            raise PassportError("bad_dispute", "Say what is wrong with the entry.")
+            raise FaydaScoreError("bad_dispute", "Say what is wrong with the entry.")
         key = self._key(fin)
         try:
             dispute_id = self.store.open_dispute(key, lender_id, loan_id, message, reason)
         except ValueError as exc:
-            raise PassportError("bad_dispute", str(exc)) from exc
+            raise FaydaScoreError("bad_dispute", str(exc)) from exc
         if reason == "identity_theft":   # as US law does: a claim of identity theft also warns every lender
             self.store.set_alert(key, True, reason="identity theft reported in a dispute")
         return dispute_id

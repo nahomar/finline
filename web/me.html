@@ -131,7 +131,7 @@ async function applyLabels() {
 }
 async function show() {
   const lang = $("lang").value, auth = { Authorization: "Bearer " + token };
-  const p = await call("GET", "/v1/me/passport?language=" + lang, null, auth);
+  const p = await call("GET", "/v1/me/record?language=" + lang, null, auth);
   locked = p.locked; unlocksAt = p.unlocks_at;
   $("card").hidden = false;
   const colour = p.band === "strong" ? "var(--accent)" : p.band === "fair" ? "var(--warn)" : "var(--bad)";

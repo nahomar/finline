@@ -4,7 +4,6 @@ A person's repayment record, carried to the next lender with their consent, veri
 
 Until 28 November 2026 it was called Repayment Passport. Fayda is the National ID Program's brand:
 ask the programme for permission before using this name in public.
-Inside the code the package is still `passport/` and settings still start with `PASSPORT_`.
 
 ## What a US lender would call it
 
@@ -40,18 +39,18 @@ Built for the KAMA / FaydaVerse challenge "A verified ID becomes a credit record
 
 ```bash
 pip install -r requirements.txt
-uvicorn passport.api:app --reload
+uvicorn faydascore.api:app --reload
 ```
 
-With no `PASSPORT_SECRET` set it starts in demo mode. Open http://127.0.0.1:8000 for the demo, /lender for the lender screen, /me for a person's own record and /connect for a lender connecting itself. It starts with two made-up lenders and five
+With no `FAYDASCORE_SECRET` set it starts in demo mode. Open http://127.0.0.1:8000 for the demo, /lender for the lender screen, /me for a person's own record and /connect for a lender connecting itself. It starts with two made-up lenders and five
 made-up applicants. Interactive API pages are at http://127.0.0.1:8000/docs.
 
 ```bash
 python -m pytest -q          # 151 automated tests
-python -m passport.backtest  # scoring check on made-up borrowers
-python -m passport.train --help   # fit a scorecard on a lender's real past loans
-python -m passport.bench     # speed: people scored per second
-python -m passport.study <folder> out.json   # the large real-data study
+python -m faydascore.backtest  # scoring check on made-up borrowers
+python -m faydascore.train --help   # fit a scorecard on a lender's real past loans
+python -m faydascore.bench     # speed: people scored per second
+python -m faydascore.study <folder> out.json   # the large real-data study
 ```
 
 ## One platform, three FaydaVerse challenges
@@ -85,20 +84,20 @@ people who defaulted 2.9 times as often as average.
 | Part | Status |
 | --- | --- |
 | Consent rules, audit trail, score, connectors, pilot measures, HTTP interface | Working and tested |
-| Fayda check | **Stand-in** (`MockFayda`) by default. The real connection is written (`passport/fayda.py`, `PASSPORT_IDENTITY=fayda`) to Fayda's published partner steps: client sign-in, a code sent to the person's phone, then the signed and encrypted check. **It is untested against the real service**, only against a fake Fayda in the tests. Six details to confirm in Fayda's test area are listed in the file |
-| Fingerprint key | Held by the service by default. It can be held in HashiCorp Vault or OpenBao instead (`PASSPORT_VAULT_*`), so a stolen copy of the service and database reveals no Fayda numbers. Do this before real people's data |
+| Fayda check | **Stand-in** (`MockFayda`) by default. The real connection is written (`faydascore/fayda.py`, `FAYDASCORE_IDENTITY=fayda`) to Fayda's published partner steps: client sign-in, a code sent to the person's phone, then the signed and encrypted check. **It is untested against the real service**, only against a fake Fayda in the tests. Six details to confirm in Fayda's test area are listed in the file |
+| Fingerprint key | Held by the service by default. It can be held in HashiCorp Vault or OpenBao instead (`FAYDASCORE_VAULT_*`), so a stolen copy of the service and database reveals no Fayda numbers. Do this before real people's data |
 | Lender data | **Made up.** Real lenders connect through `CsvLender` (daily file) or `HttpLender` (live) |
 | Text messages to phones | Not sent. In demo mode the code is shown on screen |
 | Score models | Points table (shown) and a scorecard fitted on real Nigerian loans (challenger). Neither is checked on Ethiopian loans yet. Each band says how people in it repaid when tested, and where that was measured (`GET /v1/models/odds`) |
-| Apps for people | Built. `GET /v1/me/summary` gives a signed-in person a short summary (no Fayda number, lender names, loan numbers or amounts) for an app such as EthioShare to show, and an assistant such as Tibeb to explain. EthioShare's side is a local draft (`ethioshare-ai/docs/credit-passport.md`) |
+| Apps for people | Built. `GET /v1/me/summary` gives a signed-in person a short summary (no Fayda number, lender names, loan numbers or amounts) for an app such as EthioShare to show, and an assistant such as Tibeb to explain. EthioShare's side is a local draft (`ethioshare-ai/docs/faydascore.md`) |
 | Refusal notice | Built. The lender records its decision and gets the notice text, in English and draft Amharic, to send by text message. The service does not hold phone numbers, so it cannot send it itself |
 | Lender connecting itself | Built. A lender passes conformance with a sample file, or by giving its live HTTPS address: the service asks it about the five test people and checks every answer. Addresses inside a private network are refused |
-| Second silent challenger | Built, off by default. A 28-fact gradient-boosted model (`passport/boosted.py`) runs beside the others and is compared, never shown. Needs scikit-learn and a model file you trained, checked by its SHA-256 |
+| Second silent challenger | Built, off by default. A 28-fact gradient-boosted model (`faydascore/boosted.py`) runs beside the others and is compared, never shown. Needs scikit-learn and a model file you trained, checked by its SHA-256 |
 | Learning approvals | Built, off by default. A lender that agrees in writing can let up to 10% of weak-band applicants in the FaydaScore group be marked "approve anyway for learning". The score is never changed |
-| Basic-phone menu | Working against the gateway request shape. It answers only a gateway that sends the key in `PASSPORT_USSD_KEY`. Not yet connected to a telecom operator |
+| Basic-phone menu | Working against the gateway request shape. It answers only a gateway that sends the key in `FAYDASCORE_USSD_KEY`. Not yet connected to a telecom operator |
 | Languages | English complete. Amharic is a draft that a native speaker must correct. Afaan Oromoo, Tigrinya and Somali are not written; `GET /v1/languages` shows what is missing. Score reasons, and every label on the person's page, are in draft Amharic. The lender screens stay in English |
 | Dates | Shown to people in the Ethiopian calendar |
-| Lender that was down | Remembered and retried by `python -m passport.jobs`, run on a timer |
+| Lender that was down | Remembered and retried by `python -m faydascore.jobs`, run on a timer |
 | Sign-ins | Kept in the database, so a restart does not sign people out. The Fayda number is not stored with them |
 | Database | One SQLite file, safe for one server with several threads. Not yet a managed database with backups |
 
@@ -138,35 +137,35 @@ people who defaulted 2.9 times as often as average.
 ## Files
 
 ```
-passport/models.py      the common record format (loans and instalments)
-passport/identity.py    the Fayda stand-in, and fingerprint keys (held here or in a vault)
-passport/fayda.py       the real Fayda connection, to Fayda's published steps (untested against the real service)
-passport/consent.py     consents, audit trail, disputes
-passport/connectors.py  how lenders answer: in memory, daily file, or live
-passport/score.py       both score models and the reasons
-passport/train.py       fit a scorecard on real past loans
-passport/adapters/      turn a lender's export into the common format
-passport/model_files/   fitted weights (no data)
-passport/service.py     the rules that tie it together
-passport/monitor.py     risk signals (stacking, many new loans) and drift measure
-passport/network.py     device and phone links: shared phones, fraud rings, new SIM
-passport/study.py       the large real-data study
-passport/bench.py       speed test
-passport/cases.py       one tracked case per problem, across phone menu, app, counter and call centre
-passport/onboarding.py  an institution connects itself: documents, test key, file or live-connection check, live
-passport/boosted.py     the 28 facts from the record format, and the 28-fact model as a second silent challenger
-passport/fairness.py    checks the score for unfair treatment of groups, on a consented research sample
-passport/i18n.py        words shown to people, by language, and the Ethiopian calendar
-passport/policy.py      forgetting after five years, forbearance periods, disputed entries left out
-passport/billing.py     price by loan size, and the share earned by lenders that answer
-passport/pilot.py       random assignment and the four pilot measures
-passport/synth.py       made-up borrowers for demos and tests
-passport/backtest.py    does the score separate repayers from non-repayers?
-passport/api.py         the HTTP interface
-passport/config.py      settings for real use, and the lenders file
-passport/db.py          one small storage interface (SQLite today), safe for many threads
-passport/sessions.py    sign-in sessions kept in the database, without the Fayda number
-passport/jobs.py        upkeep to run on a timer: retries, purges, full audit check
+faydascore/models.py      the common record format (loans and instalments)
+faydascore/identity.py    the Fayda stand-in, and fingerprint keys (held here or in a vault)
+faydascore/fayda.py       the real Fayda connection, to Fayda's published steps (untested against the real service)
+faydascore/consent.py     consents, audit trail, disputes
+faydascore/connectors.py  how lenders answer: in memory, daily file, or live
+faydascore/score.py       both score models and the reasons
+faydascore/train.py       fit a scorecard on real past loans
+faydascore/adapters/      turn a lender's export into the common format
+faydascore/model_files/   fitted weights (no data)
+faydascore/service.py     the rules that tie it together
+faydascore/monitor.py     risk signals (stacking, many new loans) and drift measure
+faydascore/network.py     device and phone links: shared phones, fraud rings, new SIM
+faydascore/study.py       the large real-data study
+faydascore/bench.py       speed test
+faydascore/cases.py       one tracked case per problem, across phone menu, app, counter and call centre
+faydascore/onboarding.py  an institution connects itself: documents, test key, file or live-connection check, live
+faydascore/boosted.py     the 28 facts from the record format, and the 28-fact model as a second silent challenger
+faydascore/fairness.py    checks the score for unfair treatment of groups, on a consented research sample
+faydascore/i18n.py        words shown to people, by language, and the Ethiopian calendar
+faydascore/policy.py      forgetting after five years, forbearance periods, disputed entries left out
+faydascore/billing.py     price by loan size, and the share earned by lenders that answer
+faydascore/pilot.py       random assignment and the four pilot measures
+faydascore/synth.py       made-up borrowers for demos and tests
+faydascore/backtest.py    does the score separate repayers from non-repayers?
+faydascore/api.py         the HTTP interface
+faydascore/config.py      settings for real use, and the lenders file
+faydascore/db.py          one small storage interface (SQLite today), safe for many threads
+faydascore/sessions.py    sign-in sessions kept in the database, without the Fayda number
+faydascore/jobs.py        upkeep to run on a timer: retries, purges, full audit check
 web/index.html          demo: one check from start to finish
 web/lender.html         lender screen: pilot measures, models, disputes, onboarding, and a panel to work cases
 web/me.html             a person's own record, in English or draft Amharic
@@ -209,29 +208,29 @@ A lender connected by daily file needs no list: its file already says who it hol
 2. Register with the Ethiopian Communications Authority under the data protection law.
 3. Host in Ethiopia, behind a proxy that gives HTTPS and limits request size. Set the settings below.
    Move from the single-file database to a managed one with backups before real volume.
-4. Switch to the real Fayda check (`PASSPORT_IDENTITY=fayda`) after testing it in Fayda's test area.
-5. Move the fingerprint key into a vault (`PASSPORT_VAULT_ADDR`).
+4. Switch to the real Fayda check (`FAYDASCORE_IDENTITY=fayda`) after testing it in Fayda's test area.
+5. Move the fingerprint key into a vault (`FAYDASCORE_VAULT_ADDR`).
 6. Give each lender its own key and a secure connection.
 7. Check the score on real past loans with names removed.
 
 ## Settings for real use
 
-Every setting is listed in `passport/config.py`. The main ones:
+Every setting is listed in `faydascore/config.py`. The main ones:
 
 | Setting | What it does |
 | --- | --- |
-| `PASSPORT_SECRET` | A long private value. Every fingerprint is made with it. Keep it in a vault |
-| `PASSPORT_CHALLENGER2`, `_SHA256` | The 28-fact model file and its checksum, as a second silent challenger |
-| `PASSPORT_EXPLORE_SHARE`, `PASSPORT_EXPLORE_LENDERS` | Learning approvals: a share up to 0.10, for the lenders listed. Only with their written agreement |
-| `PASSPORT_IDENTITY` | `fayda` for the real Fayda check, with the `PASSPORT_FAYDA_*` settings in `passport/fayda.py`. Default `mock` |
-| `PASSPORT_VAULT_ADDR`, `_TOKEN`, `_KEY`, `_KEY_VERSION` | Make fingerprints with a key held in Vault's Transit engine. It becomes the newest key version, and old data moves to it lazily |
-| `PASSPORT_SECRET_V2`, `_V3`, ... | A newer key version. Old data is still found, and moves to the newest version when the person is next seen. Remove an old version only when `python -m passport.jobs` reports `"records": 0` under `rows_on_old_keys` |
-| `PASSPORT_DB` | The database file. Real use will not start without it |
-| `PASSPORT_DEMO` | `0` for real use. If not set, demo mode is on only when there is no secret |
-| `PASSPORT_LENDER_KEYS` | Who may call: `key1:lender-a,key2:lender-a:officer,key3:service:operator` |
-| `PASSPORT_LENDERS` | A JSON file of the lenders that answer, live (`http`) or by daily file (`file`) |
-| `PASSPORT_USSD_KEY` | The key the telecom operator's menu gateway sends. Without it the menu is off |
-| `PASSPORT_AUDIT_KEEP_DAYS` | For the timer job only. Agree the period with a lawyer before setting it |
+| `FAYDASCORE_SECRET` | A long private value. Every fingerprint is made with it. Keep it in a vault |
+| `FAYDASCORE_CHALLENGER2`, `_SHA256` | The 28-fact model file and its checksum, as a second silent challenger |
+| `FAYDASCORE_EXPLORE_SHARE`, `FAYDASCORE_EXPLORE_LENDERS` | Learning approvals: a share up to 0.10, for the lenders listed. Only with their written agreement |
+| `FAYDASCORE_IDENTITY` | `fayda` for the real Fayda check, with the `FAYDASCORE_FAYDA_*` settings in `faydascore/fayda.py`. Default `mock` |
+| `FAYDASCORE_VAULT_ADDR`, `_TOKEN`, `_KEY`, `_KEY_VERSION` | Make fingerprints with a key held in Vault's Transit engine. It becomes the newest key version, and old data moves to it lazily |
+| `FAYDASCORE_SECRET_V2`, `_V3`, ... | A newer key version. Old data is still found, and moves to the newest version when the person is next seen. Remove an old version only when `python -m faydascore.jobs` reports `"records": 0` under `rows_on_old_keys` |
+| `FAYDASCORE_DB` | The database file. Real use will not start without it |
+| `FAYDASCORE_DEMO` | `0` for real use. If not set, demo mode is on only when there is no secret |
+| `FAYDASCORE_LENDER_KEYS` | Who may call: `key1:lender-a,key2:lender-a:officer,key3:service:operator` |
+| `FAYDASCORE_LENDERS` | A JSON file of the lenders that answer, live (`http`) or by daily file (`file`) |
+| `FAYDASCORE_USSD_KEY` | The key the telecom operator's menu gateway sends. Without it the menu is off |
+| `FAYDASCORE_AUDIT_KEEP_DAYS` | For the timer job only. Agree the period with a lawyer before setting it |
 
 Roles: a **manager** sees money and reports and declares forbearance for its own loans. An **officer**
 runs checks. An **operator** is the service's own staff: every case queue, retries and audit upkeep.
@@ -239,7 +238,7 @@ runs checks. An **operator** is the service's own staff: every case queue, retri
 Run the upkeep every hour against the same database:
 
 ```bash
-python -m passport.jobs      # retries, removes ended sign-ins and old phone links, checks the whole audit trail
+python -m faydascore.jobs      # retries, removes ended sign-ins and old phone links, checks the whole audit trail
 ```
 
 It exits with code 1 if the audit trail was changed, so the timer can raise an alarm.

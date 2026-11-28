@@ -32,7 +32,7 @@ worst. On 263,491 real applicants our scorecard reached 3 times and the larger m
 | Fingerprints fail for some people | FaydaVerse challenge 01 exists because checks fail: 30,000+ cases a day | Consent works by code as well as fingerprint | Built for code; fingerprint is Fayda's part |
 | Not everyone is registered. 52.4 million people have Fayda | Capital, Oct 2026 | Nothing: a person without Fayda cannot use FaydaScore | A real limit, mostly rural |
 | Lender systems are old and differ | Economics Association paper, 2025 | One file format. A daily file works where a live link is not possible | Built |
-| Power and internet go down | Common | One lender being unreachable does not block the answer from others; the result says who did not answer | Built, with a retry: `python -m passport.jobs` asks again the lenders that were down |
+| Power and internet go down | Common | One lender being unreachable does not block the answer from others; the result says who did not answer | Built, with a retry: `python -m faydascore.jobs` asks again the lenders that were down |
 | People borrow from several apps at once and no lender can see it | Central bank strategy; Economics Association paper | Shows loans open elsewhere; flags three or more new loans in 90 days. On real data those people defaulted 2.9 times as often | Built |
 | Fraud is rising. Banks lost 1.3 billion birr to fraud in 2023/24, at 28 of 31 banks | NBE report via stockmarket.et | Lenders can report fraud; anyone linked to a reported person is flagged | Built |
 | Each Fayda check now costs money: 5 to 10 cents per authentication since August 2026 | Capital, Oct 2026 | One Fayda check per consent, and a consent lasts up to 30 days, so repeat checks need no new authentication | Built |

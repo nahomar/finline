@@ -1,7 +1,7 @@
 """Case tracker: every problem becomes one tracked case, whatever channel it arrives on.
 
 Built for two uses:
-  - in the passport: a failed consent, a disputed record, a person wrongly flagged
+  - in FaydaScore: a failed consent, a disputed record, a person wrongly flagged
   - FaydaVerse challenge 01: a failed fingerprint, record or Fayda-number check that must be
     fixed fast, in the person's language, and followed under one case number across the phone
     menu, the app, the counter and the call centre
@@ -49,7 +49,7 @@ ROUTES = {
     "record_mismatch": ("record_correction", "Your details need correcting. Bring a supporting document to a service point, or upload it in the app."),
     "fin_not_found": ("fin_lookup", "We will look up your Fayda number from your registration details."),
     "code_not_received": ("phone_update", "The phone number on your record may be out of date. It can be updated at a service point."),
-    "consent_problem": ("passport_support", "We will check why your approval did not go through."),
+    "consent_problem": ("faydascore_support", "We will check why your approval did not go through."),
     "record_dispute": ("lender", "The lender that holds the record must answer within 30 days."),
     "wrongly_flagged": ("fraud_review", "A person will review the warning on your record."),
     # The EU's consumer credit rules (in force since 20 November 2026) and GDPR give a refused applicant the

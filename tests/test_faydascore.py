@@ -4,16 +4,16 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from passport.api import create_app
-from passport.backtest import auc, run
-from passport.connectors import CsvLender, InMemoryLender, LenderConnector
-from passport.consent import ConsentStore
-from passport.identity import MockFayda, fin_key, valid_fin
-from passport.models import Instalment, Loan
-from passport.pilot import PilotLog, assign_arm
-from passport.score import score
-from passport.service import PassportError, PassportService
-from passport.synth import demo_people
+from faydascore.api import create_app
+from faydascore.backtest import auc, run
+from faydascore.connectors import CsvLender, InMemoryLender, LenderConnector
+from faydascore.consent import ConsentStore
+from faydascore.identity import MockFayda, fin_key, valid_fin
+from faydascore.models import Instalment, Loan
+from faydascore.pilot import PilotLog, assign_arm
+from faydascore.score import score
+from faydascore.service import FaydaScoreError, FaydaScoreService
+from faydascore.synth import demo_people
 
 TODAY = date(2026, 11, 1)
 FIN = "100000000001"
@@ -113,7 +113,7 @@ def test_consent_needs_purpose_and_sensible_length():
 @pytest.fixture
 def svc():
     identity = MockFayda()
-    s = PassportService(ConsentStore(), identity, "secret")
+    s = FaydaScoreService(ConsentStore(), identity, "secret")
     s.register_lender(InMemoryLender("lender-a", "A", {FIN: [loan(f"L{i}", 100 + 90 * i) for i in range(4)]}))
     s.register_lender(InMemoryLender("lender-b", "B"))
     return s, identity
@@ -133,7 +133,7 @@ def test_check_works_with_consent(svc):
 
 def test_check_refused_without_consent(svc):
     s, _ = svc
-    with pytest.raises(PassportError) as e:
+    with pytest.raises(FaydaScoreError) as e:
         s.check(FIN, "lender-b", "missing")
     assert e.value.code == "no_consent"
 
@@ -141,7 +141,7 @@ def test_check_refused_without_consent(svc):
 def test_check_refused_until_code_confirmed(svc):
     s, _ = svc
     c = s.request_consent(FIN, "lender-b", "Loan application", 7)
-    with pytest.raises(PassportError) as e:
+    with pytest.raises(FaydaScoreError) as e:
         s.check(FIN, "lender-b", c.id)
     assert e.value.code == "consent_inactive"
 
@@ -150,7 +150,7 @@ def test_wrong_code_does_not_activate(svc):
     s, identity = svc
     c = s.request_consent(FIN, "lender-b", "Loan application", 7)
     wrong = "000000" if identity.peek_code(c.txn_id) != "000000" else "111111"
-    with pytest.raises(PassportError) as e:
+    with pytest.raises(FaydaScoreError) as e:
         s.confirm_consent(c.id, FIN, wrong)
     assert e.value.code == "bad_code" and s.store.get(c.id).status == "pending"
 
@@ -159,14 +159,14 @@ def test_consent_is_for_one_lender_only(svc):
     s, identity = svc
     s.register_lender(InMemoryLender("lender-c", "C"))
     c = give_consent(s, identity, "lender-b")
-    with pytest.raises(PassportError):
+    with pytest.raises(FaydaScoreError):
         s.check(FIN, "lender-c", c.id)
 
 
 def test_consent_is_for_one_person_only(svc):
     s, identity = svc
     c = give_consent(s, identity)
-    with pytest.raises(PassportError):
+    with pytest.raises(FaydaScoreError):
         s.check("100000000002", "lender-b", c.id)
 
 
@@ -174,7 +174,7 @@ def test_withdrawn_consent_stops_checks(svc):
     s, identity = svc
     c = give_consent(s, identity)
     s.withdraw_consent(c.id, FIN)
-    with pytest.raises(PassportError) as e:
+    with pytest.raises(FaydaScoreError) as e:
         s.check(FIN, "lender-b", c.id)
     assert e.value.code == "consent_inactive"
 
@@ -184,14 +184,14 @@ def test_expired_consent_stops_checks(svc):
     c = give_consent(s, identity)
     past = (datetime.now(timezone.utc) - timedelta(days=1)).isoformat()
     s.store.db.execute("UPDATE consents SET expires_at = ? WHERE id = ?", (past, c.id))
-    with pytest.raises(PassportError) as e:
+    with pytest.raises(FaydaScoreError) as e:
         s.check(FIN, "lender-b", c.id)
     assert e.value.code == "consent_inactive"
 
 
 def test_only_lenders_that_answer_may_ask(svc):
     s, _ = svc
-    with pytest.raises(PassportError) as e:
+    with pytest.raises(FaydaScoreError) as e:
         s.request_consent(FIN, "outsider", "Loan application", 7)
     assert e.value.code == "not_a_member"
 
@@ -226,7 +226,7 @@ def test_person_can_see_who_looked_and_dispute(svc):
     s, identity = svc
     c = give_consent(s, identity)
     s.check(FIN, "lender-b", c.id, as_of=TODAY)
-    result, loans, history = s.my_passport(FIN, as_of=TODAY)
+    result, loans, history = s.my_record(FIN, as_of=TODAY)
     assert result.usable and len(loans) == 4
     assert any(h["event"] == "check" and h["lender_id"] == "lender-b" for h in history)
     dispute_id = s.dispute(FIN, "lender-a", "L0", "I paid this on time.")
@@ -268,7 +268,7 @@ def test_loan_round_trips_through_the_wire_format():
 def test_assignment_is_stable_and_roughly_even():
     arms = [assign_arm(f"person-{i}", "salt") for i in range(2000)]
     assert assign_arm("person-1", "salt") == arms[1]
-    assert 0.45 < arms.count("passport") / len(arms) < 0.55
+    assert 0.45 < arms.count("faydascore") / len(arms) < 0.55
 
 
 def test_pilot_metrics():
@@ -276,17 +276,17 @@ def test_pilot_metrics():
     t0 = datetime(2026, 3, 1, 9, tzinfo=timezone.utc)
     for i in range(40):
         app_id, arm = log.open_application(f"p{i}", "lender-b", has_bureau_record=False, applied_at=t0.isoformat())
-        passport = arm == "passport"
-        log.record(app_id, consent_started=passport, consent_completed=passport, usable_score=passport,
-                   decided_at=(t0 + timedelta(hours=2 if passport else 48)).isoformat(),
-                   approved=passport or i % 4 == 0)
-        if passport or i % 4 == 0:
+        in_group = arm == "faydascore"
+        log.record(app_id, consent_started=in_group, consent_completed=in_group, usable_score=in_group,
+                   decided_at=(t0 + timedelta(hours=2 if in_group else 48)).isoformat(),
+                   approved=in_group or i % 4 == 0)
+        if in_group or i % 4 == 0:
             log.record(app_id, first_instalment_on_time=True)
     m = log.metrics()
-    assert m["passport"]["approval_rate"] == 1.0 and m["control"]["approval_rate"] < 1.0
-    assert m["passport"]["median_hours_to_decision"] == 2.0 and m["control"]["median_hours_to_decision"] == 48.0
-    assert m["passport"]["consent_completion_rate"] == 1.0
-    assert m["passport"]["no_record_with_usable_score"] == m["passport"]["applicants"]
+    assert m["faydascore"]["approval_rate"] == 1.0 and m["control"]["approval_rate"] < 1.0
+    assert m["faydascore"]["median_hours_to_decision"] == 2.0 and m["control"]["median_hours_to_decision"] == 48.0
+    assert m["faydascore"]["consent_completion_rate"] == 1.0
+    assert m["faydascore"]["no_record_with_usable_score"] == m["faydascore"]["applicants"]
     with pytest.raises(ValueError):
         log.record(app_id, made_up_field=1)
 
@@ -333,14 +333,14 @@ def test_http_refuses_unknown_lender_and_bad_input(client):
 
 
 def test_http_person_view_needs_fayda_check(client):
-    assert client.get("/v1/me/passport").status_code == 401
+    assert client.get("/v1/me/record").status_code == 401
     otp = client.post("/v1/me/otp", json={"fin": FIN}).json()
     assert client.post("/v1/me/session", json={"fin": FIN, "txn_id": otp["txn_id"], "code": "wrong"}).status_code == 422
     other = "111111" if otp["demo_code"] != "111111" else "222222"
     assert client.post("/v1/me/session", json={"fin": FIN, "txn_id": otp["txn_id"], "code": other}).status_code == 401
     otp = client.post("/v1/me/otp", json={"fin": FIN}).json()
     token = client.post("/v1/me/session", json={"fin": FIN, "txn_id": otp["txn_id"], "code": otp["demo_code"]}).json()["token"]
-    me = client.get("/v1/me/passport", headers={"Authorization": f"Bearer {token}"}).json()
+    me = client.get("/v1/me/record", headers={"Authorization": f"Bearer {token}"}).json()
     assert me["usable"] and len(me["loans"]) == 6
     d = client.post("/v1/me/disputes", headers={"Authorization": f"Bearer {token}"},
                     json={"lender_id": "lender-a", "loan_id": "A0", "message": "Paid on time"})
@@ -350,7 +350,7 @@ def test_http_person_view_needs_fayda_check(client):
 
 def test_http_pilot(client):
     r = client.post("/v1/pilot/applications", headers=B, json={"fin": FIN, "has_bureau_record": False}).json()
-    assert r["arm"] in ("passport", "control")
+    assert r["arm"] in ("faydascore", "control")
     again = client.post("/v1/pilot/applications", headers=B, json={"fin": FIN, "has_bureau_record": False}).json()
     assert again["arm"] == r["arm"]  # same person, same group
     assert client.patch(f"/v1/pilot/applications/{r['application_id']}", headers=B, json={"approved": True}).status_code == 200
@@ -370,8 +370,8 @@ def test_demo_cases_cover_the_range():
 
 
 # ================================================================ added with version 0.2
-from passport.adapters import superlender
-from passport.score import FittedScorecard, PointsTable, load_model
+from faydascore.adapters import superlender
+from faydascore.score import FittedScorecard, PointsTable, load_model
 
 
 def test_fitted_scorecard_scores_thin_files_and_orders_people():
@@ -425,14 +425,14 @@ def test_challenger_is_logged_but_never_shown(svc):
     assert json.loads(row["detail"])["challenger"]["model"] == "scorecard-v2-reference"
 
 
-def test_locked_passport_blocks_requests(svc, monkeypatch):
+def test_locked_record_blocks_requests(svc, monkeypatch):
     s, identity = svc
     s.lock(FIN, True)
-    with pytest.raises(PassportError) as e:
+    with pytest.raises(FaydaScoreError) as e:
         s.request_consent(FIN, "lender-b", "Loan application", 7)
     assert e.value.code == "locked"
     assert s.lock(FIN, False) and s.is_locked(FIN)          # unlocking only starts a 24-hour wait
-    import passport.consent as cm
+    import faydascore.consent as cm
     real_now = cm.now
     monkeypatch.setattr(cm, "now", lambda: real_now() + timedelta(hours=25))
     assert not s.is_locked(FIN)
@@ -443,18 +443,18 @@ def test_requests_to_one_person_are_limited(svc):
     s, _ = svc
     for _ in range(s.MAX_REQUESTS_PER_PERSON_PER_HOUR):
         s.request_consent(FIN, "lender-b", "Loan application", 7)
-    with pytest.raises(PassportError) as e:
+    with pytest.raises(FaydaScoreError) as e:
         s.request_consent(FIN, "lender-b", "Loan application", 7)
     assert e.value.code == "too_many"
 
 
 def test_tips_match_the_record():
     weak = PointsTable().score([loan("L0", 400)] + [loan(f"O{i}", 120, n=3, late=(0, 0, 0), paid_upto=1) for i in range(3)], TODAY)
-    tips = " ".join(PassportService.tips(weak))
+    tips = " ".join(FaydaScoreService.tips(weak))
     assert "overdue" in tips and "Finish one loan" in tips
-    assert "starts your record" in PassportService.tips(PointsTable().score([], TODAY))[0]
+    assert "starts your record" in FaydaScoreService.tips(PointsTable().score([], TODAY))[0]
     strong = PointsTable().score([loan(f"L{i}", 100 + 60 * i) for i in range(5)], TODAY)
-    assert PassportService.tips(strong) == ["Keep paying on time. Your record is in good shape."]
+    assert FaydaScoreService.tips(strong) == ["Keep paying on time. Your record is in good shape."]
 
 
 def test_dispute_can_be_answered_by_the_lender_only(client):
@@ -476,7 +476,7 @@ def test_person_can_lock_over_http_and_sees_tips(client):
     otp = client.post("/v1/me/otp", json={"fin": FIN}).json()
     token = client.post("/v1/me/session", json={"fin": FIN, "txn_id": otp["txn_id"], "code": otp["demo_code"]}).json()["token"]
     auth = {"Authorization": f"Bearer {token}"}
-    me = client.get("/v1/me/passport", headers=auth).json()
+    me = client.get("/v1/me/record", headers=auth).json()
     assert me["how_to_improve"] and me["locked"] is False and me["model"] == "points-table-v1"
     assert client.post("/v1/me/lock", headers=auth, json={"locked": True}).json()["locked"] is True
     assert client.post("/v1/consents", headers=B, json={"fin": FIN, "purpose": "Loan application"}).status_code == 403
@@ -513,7 +513,7 @@ def test_model_comparison_and_health(client):
 
 
 def test_refuses_to_start_without_a_secret_outside_demo(monkeypatch):
-    monkeypatch.delenv("PASSPORT_SECRET", raising=False)
+    monkeypatch.delenv("FAYDASCORE_SECRET", raising=False)
     with pytest.raises(RuntimeError):
         create_app(demo=False)
 
@@ -527,7 +527,7 @@ def test_real_lender_keys_are_stored_only_as_hashes():
 
 
 # ================================================================ added with version 0.3
-from passport.monitor import drift_status, psi, record_signals, request_signals
+from faydascore.monitor import drift_status, psi, record_signals, request_signals
 
 
 def test_psi_is_near_zero_for_same_spread_and_large_for_a_shift():
@@ -568,7 +568,7 @@ def test_wrong_codes_are_flagged(svc):
     for _ in range(3):
         c = s.request_consent(FIN, "lender-b", "Loan application", 7)
         wrong = "000000" if identity.peek_code(c.txn_id) != "000000" else "111111"
-        with pytest.raises(PassportError):
+        with pytest.raises(FaydaScoreError):
             s.confirm_consent(c.id, FIN, wrong)
     assert "FAILED_CODES" in [x.code for x in request_signals(s.store, fin_key(FIN, "secret"))]
 
@@ -592,7 +592,7 @@ def test_large_study_report_is_present_and_consistent():
 
 
 # ================================================================ added with version 0.4
-from passport.network import HOUSEHOLD, RING_SIZE, Network
+from faydascore.network import HOUSEHOLD, RING_SIZE, Network
 
 
 def _net():
@@ -682,8 +682,8 @@ def test_network_signals_reach_the_check_over_http(client):
 
 
 # ================================================================ added with version 0.5
-from passport.cases import CaseTracker
-from passport.onboarding import Onboarding, check_file
+from faydascore.cases import CaseTracker
+from faydascore.onboarding import Onboarding, check_file
 
 GOOD_FILE = ("fin,loan_id,principal,opened,due,amount,paid\n"
              "100000000001,X1,3000,2026-05-01,2026-05-31,1500,2026-05-30\n"
@@ -777,7 +777,7 @@ def test_cases_and_onboarding_over_http(client):
 
 
 # ================================================================ added with version 0.6
-from passport import i18n
+from faydascore import i18n
 
 
 def test_ethiopian_calendar_conversion():
@@ -812,7 +812,7 @@ def test_menu_and_tips_in_amharic(client):
     assert done.startswith("END ተስማምተዋል") and "ዓ.ም" in done
     otp = client.post("/v1/me/otp", json={"fin": FIN}).json()
     token = client.post("/v1/me/session", json={"fin": FIN, "txn_id": otp["txn_id"], "code": otp["demo_code"]}).json()["token"]
-    me = client.get("/v1/me/passport?language=am", headers={"Authorization": f"Bearer {token}"}).json()
+    me = client.get("/v1/me/record?language=am", headers={"Authorization": f"Bearer {token}"}).json()
     assert me["how_to_improve"] == [i18n.t("tip.good", "am")]
     langs = client.get("/v1/languages").json()
     assert langs["still_to_translate"]["am"] == 0 and langs["still_to_translate"]["ti"] > 0
@@ -845,7 +845,7 @@ def test_balance_and_limit_travel_with_the_record(tmp_path):
     l = Loan("L1", "lender-a", 5000.0, TODAY - timedelta(days=40),
              (Instalment(TODAY + timedelta(days=20), 5000.0, None),), balance=3200.0, limit=8000.0)
     assert Loan.from_dict(l.to_dict()) == l
-    from passport.score import facts
+    from faydascore.score import facts
     f = facts([l], TODAY)
     assert f["debt_now"] == 3200.0 and f["debt_to_limit"] == 0.4
     assert facts([loan("L2", 100)], TODAY)["debt_now"] is None
@@ -857,9 +857,9 @@ def test_balance_and_limit_travel_with_the_record(tmp_path):
 
 
 # ================================================================ added with version 0.7 (national scale)
-from passport import policy
-from passport.billing import price_for, statement
-from passport.monitor import amount_signal, lender_quality, staff_review
+from faydascore import policy
+from faydascore.billing import price_for, statement
+from faydascore.monitor import amount_signal, lender_quality, staff_review
 
 
 def test_old_closed_loans_are_forgotten_but_recent_ones_count():
@@ -883,7 +883,7 @@ def test_forbearance_period_does_not_count_against_people():
 
 
 def facts_of(loans):
-    from passport.score import facts
+    from faydascore.score import facts
     return facts(loans, TODAY)
 
 
@@ -984,9 +984,9 @@ def test_lender_with_many_corrected_disputes_is_flagged():
 def test_staff_who_keep_looking_without_consent_are_listed(svc):
     s, _ = svc
     for _ in range(5):
-        with pytest.raises(PassportError):
+        with pytest.raises(FaydaScoreError):
             s.check(FIN, "lender-b", "none", staff="officer-17")
-    with pytest.raises(PassportError):
+    with pytest.raises(FaydaScoreError):
         s.check(FIN, "lender-b", "none", staff="officer-3")
     assert staff_review(s.store) == [{"lender_id": "lender-b", "staff": "officer-17", "refused_checks": 5}]
 
@@ -1015,10 +1015,10 @@ import json
 import threading
 import time
 
-from passport.config import Settings, load_lenders
-from passport.connectors import HttpLender
-from passport.db import Database
-from passport.sessions import Sessions
+from faydascore.config import Settings, load_lenders
+from faydascore.connectors import HttpLender
+from faydascore.db import Database
+from faydascore.sessions import Sessions
 
 A = {"X-Lender-Key": "demo-key-a"}
 OPS = {"X-Lender-Key": "demo-key-ops"}
@@ -1053,7 +1053,7 @@ def test_sign_in_codes_are_limited_per_person(svc, client):
     s, _ = svc
     for _ in range(s.MAX_SIGN_INS_PER_PERSON_PER_HOUR):
         s.request_sign_in(FIN)
-    with pytest.raises(PassportError) as err:
+    with pytest.raises(FaydaScoreError) as err:
         s.request_sign_in(FIN)
     assert err.value.code == "too_many"
     codes = [client.post("/v1/me/otp", json={"fin": FIN}).status_code for _ in range(31)]
@@ -1101,10 +1101,10 @@ def test_sign_in_survives_a_restart_and_keeps_no_fayda_number(tmp_path):
     token = first.post("/v1/me/session", json={"fin": FIN, "txn_id": otp["txn_id"], "code": otp["demo_code"]}).json()["token"]
     restarted = create_app(demo=True, db_path=db, secret="s")
     second, auth = TestClient(restarted), {"Authorization": f"Bearer {token}"}
-    assert second.get("/v1/me/passport", headers=auth).status_code == 200
+    assert second.get("/v1/me/record", headers=auth).status_code == 200
     assert FIN not in "\n".join(restarted.state.service.store.db.iterdump())
     assert second.delete("/v1/me/session", headers=auth).json()["signed_out"]
-    assert second.get("/v1/me/passport", headers=auth).status_code == 401
+    assert second.get("/v1/me/record", headers=auth).status_code == 401
 
 
 def test_a_session_token_cannot_be_read_without_the_service_secret():
@@ -1133,7 +1133,7 @@ def test_audit_chain_stays_whole_when_many_requests_write_at_once(tmp_path):
 
 
 def test_old_audit_entries_can_be_removed_and_the_chain_still_checks(monkeypatch):
-    import passport.consent as consent_module
+    import faydascore.consent as consent_module
     store = ConsentStore()
     long_ago = datetime.now(timezone.utc) - timedelta(days=400)
     monkeypatch.setattr(consent_module, "now", lambda: long_ago)
@@ -1212,16 +1212,16 @@ def test_live_lender_must_use_https_and_speaks_only_for_itself(monkeypatch):
 def test_settings_choose_the_safe_mode():
     assert Settings.from_env({}).demo is True
     with pytest.raises(RuntimeError):
-        Settings.from_env({"PASSPORT_SECRET": "s"})                      # a secret means real use: needs a database file
-    assert Settings.from_env({"PASSPORT_SECRET": "s", "PASSPORT_DB": "p.db"}).demo is False
-    assert Settings.from_env({"PASSPORT_SECRET": "s", "PASSPORT_DEMO": "1"}).demo is True
+        Settings.from_env({"FAYDASCORE_SECRET": "s"})                      # a secret means real use: needs a database file
+    assert Settings.from_env({"FAYDASCORE_SECRET": "s", "FAYDASCORE_DB": "p.db"}).demo is False
+    assert Settings.from_env({"FAYDASCORE_SECRET": "s", "FAYDASCORE_DEMO": "1"}).demo is True
     with pytest.raises(RuntimeError):
-        Settings.from_env({"PASSPORT_DEMO": "0", "PASSPORT_DB": "p.db"})  # real use needs a secret
+        Settings.from_env({"FAYDASCORE_DEMO": "0", "FAYDASCORE_DB": "p.db"})  # real use needs a secret
     with pytest.raises(ValueError):
         create_app(demo=True, secret="s", lender_keys={"k": "lender-a:boss"})
     with pytest.raises(RuntimeError):
-        Settings.from_env({"PASSPORT_AUDIT_KEEP_DAYS": "7"})             # the audit trail is never cut that short
-    assert Settings.from_env({"PASSPORT_AUDIT_KEEP_DAYS": "1825"}).audit_keep_days == 1825
+        Settings.from_env({"FAYDASCORE_AUDIT_KEEP_DAYS": "7"})             # the audit trail is never cut that short
+    assert Settings.from_env({"FAYDASCORE_AUDIT_KEEP_DAYS": "1825"}).audit_keep_days == 1825
 
 
 def test_lenders_file_connects_lenders_for_real_use(tmp_path):
@@ -1261,7 +1261,7 @@ def test_person_sees_who_looked_but_not_the_silent_model(client):
     client.post("/v1/checks", headers={**B, "X-Staff-Id": "officer-4"}, json={"fin": FIN, "consent_id": r["consent_id"]})
     otp = client.post("/v1/me/otp", json={"fin": FIN}).json()
     token = client.post("/v1/me/session", json={"fin": FIN, "txn_id": otp["txn_id"], "code": otp["demo_code"]}).json()["token"]
-    looked = client.get("/v1/me/passport", headers={"Authorization": f"Bearer {token}"}).json()["who_has_looked"]
+    looked = client.get("/v1/me/record", headers={"Authorization": f"Bearer {token}"}).json()["who_has_looked"]
     assert looked and all(h["detail"] == {"purpose": "Loan application"} for h in looked)
 
 
@@ -1273,18 +1273,18 @@ def test_safety_headers(client):
 
 
 def test_jobs_timer_runs_the_upkeep(tmp_path, monkeypatch, capsys):
-    from passport import jobs
+    from faydascore import jobs
     db = str(tmp_path / "p.db")
     c = TestClient(create_app(demo=True, db_path=db, secret="s"))
     otp = c.post("/v1/me/otp", json={"fin": FIN}).json()
     c.post("/v1/me/session", json={"fin": FIN, "txn_id": otp["txn_id"], "code": otp["demo_code"]})
-    for name in ("PASSPORT_LENDERS", "PASSPORT_AUDIT_KEEP_DAYS"):
+    for name in ("FAYDASCORE_LENDERS", "FAYDASCORE_AUDIT_KEEP_DAYS"):
         monkeypatch.delenv(name, raising=False)
-    monkeypatch.setenv("PASSPORT_DEMO", "1")
+    monkeypatch.setenv("FAYDASCORE_DEMO", "1")
     assert jobs.main() == 2                                               # never against the demo
-    monkeypatch.setenv("PASSPORT_DEMO", "0")
-    monkeypatch.setenv("PASSPORT_SECRET", "s")
-    monkeypatch.setenv("PASSPORT_DB", db)
+    monkeypatch.setenv("FAYDASCORE_DEMO", "0")
+    monkeypatch.setenv("FAYDASCORE_SECRET", "s")
+    monkeypatch.setenv("FAYDASCORE_DB", db)
     capsys.readouterr()
     assert jobs.main() == 0
     out = json.loads(capsys.readouterr().out)
@@ -1294,7 +1294,7 @@ def test_jobs_timer_runs_the_upkeep(tmp_path, monkeypatch, capsys):
 # ================================================================ added with version 0.9: closer to US practice
 from dataclasses import replace as _replace
 
-from passport.models import STATUSES
+from faydascore.models import STATUSES
 
 
 def history_with(status):
@@ -1312,7 +1312,7 @@ def test_a_restructured_or_settled_loan_no_longer_looks_spotless():
 
 
 def test_statuses_change_what_counts_as_repaid_and_open():
-    from passport.score import facts
+    from faydascore.score import facts
     assert facts(history_with("settled"), TODAY)["loans_repaid"] == 3          # closed, but not repaid in full
     f = facts(history_with("written_off"), TODAY)
     assert f["loans_repaid"] == 3 and f["loans_open_now"] == 1                 # still owed
@@ -1328,7 +1328,7 @@ def test_a_written_off_loan_is_forgotten_after_five_years():
 
 
 def test_status_travels_in_the_file_the_wire_and_the_conformance_check(tmp_path):
-    from passport.onboarding import check_file
+    from faydascore.onboarding import check_file
     text = GOOD_FILE.replace("paid\n", "paid,status\n").replace("2026-05-30\n", "2026-05-30,restructured\n").replace(",\n", ",,restructured\n")
     path = tmp_path / "f.csv"
     path.write_text(text)
@@ -1356,7 +1356,7 @@ def test_each_band_says_how_people_in_it_repaid_and_where_that_was_measured(clie
 
 
 def test_a_refused_applicant_is_told_why_in_their_language(client):
-    from passport.i18n import refusal_notice
+    from faydascore.i18n import refusal_notice
     late = "100000000004"                                   # a made-up person with late payments
     r = client.post("/v1/consents", headers=B, json={"fin": late, "purpose": "Loan application"}).json()
     assert client.post(f"/v1/consents/{r['consent_id']}/decision", headers=B, json={"approved": False}).status_code == 400
@@ -1369,7 +1369,7 @@ def test_a_refused_applicant_is_told_why_in_their_language(client):
     assert client.post(f"/v1/consents/{r['consent_id']}/decision", headers=B, json={"approved": True}).status_code == 409
     otp = client.post("/v1/me/otp", json={"fin": late}).json()
     token = client.post("/v1/me/session", json={"fin": late, "txn_id": otp["txn_id"], "code": otp["demo_code"]}).json()["token"]
-    me = client.get("/v1/me/passport?language=am", headers={"Authorization": f"Bearer {token}"}).json()
+    me = client.get("/v1/me/record?language=am", headers={"Authorization": f"Bearer {token}"}).json()
     assert me["decisions"][0]["approved"] is False and all(x["plain"] for x in me["reasons"])
     assert "nothing in it lowered" in refusal_notice("Bank B", [], "en")
     assert refusal_notice("Bank B", ["ON_TIME_SHARE", "CURRENTLY_OVERDUE"]).count(";") == 1
@@ -1383,11 +1383,11 @@ def test_an_approval_sends_no_notice(client):
 
 
 def test_data_written_under_key_version_1_still_matches_after_version_2_is_added(tmp_path):
-    from passport.identity import KeyRing
+    from faydascore.identity import KeyRing
     db, identity, other = str(tmp_path / "p.db"), MockFayda(), "100000000002"
 
     def service(secrets):
-        s = PassportService(ConsentStore(db), identity, secrets)
+        s = FaydaScoreService(ConsentStore(db), identity, secrets)
         s.register_lender(InMemoryLender("lender-a", "A", {FIN: [loan(f"L{i}", 100 + 90 * i) for i in range(4)]}))
         s.register_lender(InMemoryLender("lender-b", "B"))
         return s
@@ -1414,15 +1414,15 @@ def test_data_written_under_key_version_1_still_matches_after_version_2_is_added
 
 
 def test_new_key_versions_come_from_the_environment():
-    s = Settings.from_env({"PASSPORT_SECRET": "a", "PASSPORT_SECRET_V2": "b", "PASSPORT_DB": "p.db"})
+    s = Settings.from_env({"FAYDASCORE_SECRET": "a", "FAYDASCORE_SECRET_V2": "b", "FAYDASCORE_DB": "p.db"})
     assert s.secret == {1: "a", 2: "b"} and s.demo is False
-    assert Settings.from_env({"PASSPORT_SECRET_V3": "c", "PASSPORT_DB": "p.db"}).secret == {3: "c"}
+    assert Settings.from_env({"FAYDASCORE_SECRET_V3": "c", "FAYDASCORE_DB": "p.db"}).secret == {3: "c"}
     app = create_app(demo=True, secret={1: "a", 2: "b"})
     assert app.state.service.keyring.key(FIN).startswith("v2:")
 
 
 def test_a_short_summary_for_apps_and_assistants_holds_nothing_identifying(client):
-    from passport.i18n import reason_phrase
+    from faydascore.i18n import reason_phrase
     late = "100000000004"
     r = client.post("/v1/consents", headers=B, json={"fin": late, "purpose": "Loan application"}).json()
     client.post(f"/v1/consents/{r['consent_id']}/confirm", json={"fin": late, "code": r["demo_code"]})
@@ -1461,13 +1461,13 @@ def test_the_lender_screen_can_work_a_case_from_start_to_finish(client):
 
 
 def test_reasons_and_page_labels_are_shown_in_amharic(client):
-    from passport.i18n import TEXT, labels
+    from faydascore.i18n import TEXT, labels
     late = "100000000004"
     otp = client.post("/v1/me/otp", json={"fin": late}).json()
     token = client.post("/v1/me/session", json={"fin": late, "txn_id": otp["txn_id"], "code": otp["demo_code"]}).json()["token"]
     auth = {"Authorization": f"Bearer {token}"}
-    am = client.get("/v1/me/passport?language=am", headers=auth).json()
-    en = client.get("/v1/me/passport?language=en", headers=auth).json()
+    am = client.get("/v1/me/record?language=am", headers=auth).json()
+    en = client.get("/v1/me/record?language=en", headers=auth).json()
     assert [r["code"] for r in am["reasons"]] == [r["code"] for r in en["reasons"]]
     for r in am["reasons"]:
         assert not any("a" <= ch.lower() <= "z" for ch in r["text"]), r["text"]     # no English left in the Amharic reasons
@@ -1475,7 +1475,7 @@ def test_reasons_and_page_labels_are_shown_in_amharic(client):
     nobody = "100000000005"
     otp = client.post("/v1/me/otp", json={"fin": nobody}).json()
     t2 = client.post("/v1/me/session", json={"fin": nobody, "txn_id": otp["txn_id"], "code": otp["demo_code"]}).json()["token"]
-    assert "ገና" in client.get("/v1/me/passport?language=am", headers={"Authorization": f"Bearer {t2}"}).json()["note"]
+    assert "ገና" in client.get("/v1/me/record?language=am", headers={"Authorization": f"Bearer {t2}"}).json()["note"]
     page = labels("me", "am")
     assert page["title"] == TEXT["me.title"]["am"] and page["status.written_off"] == TEXT["status.written_off"]["am"]
     assert client.get("/v1/labels?page=me&language=am").json() == page
@@ -1488,8 +1488,8 @@ def test_reasons_and_page_labels_are_shown_in_amharic(client):
 
 def test_every_reason_the_models_can_give_has_amharic():
     import re
-    from passport import score as score_module
-    from passport.i18n import TEXT
+    from faydascore import score as score_module
+    from faydascore.i18n import TEXT
     used = set(re.findall(r'"(why\.[a-z_]+)"', Path(score_module.__file__).read_text()))
     used |= {f"why.status_{s}" for s in STATUSES if s != "normal"}
     assert used and all(k in TEXT and "am" in TEXT[k] for k in used), sorted(k for k in used if k not in TEXT)
@@ -1512,7 +1512,7 @@ def fake_vault(key: bytes = b"vault-only-key", calls: list | None = None):
 
 
 def test_a_vault_held_key_takes_over_and_old_data_still_matches(tmp_path):
-    from passport.identity import KeyRing, VaultTransit
+    from faydascore.identity import KeyRing, VaultTransit
     calls: list = []
     vault = VaultTransit("https://vault.example.et", "t", "fp", 1, transport=fake_vault(calls=calls))
     import hashlib, hmac as _hmac
@@ -1520,10 +1520,10 @@ def test_a_vault_held_key_takes_over_and_old_data_still_matches(tmp_path):
     with pytest.raises(ValueError):
         VaultTransit("http://vault.example.et", "t", "fp", 1)                  # never in the clear
     db, identity = str(tmp_path / "p.db"), MockFayda()
-    before = PassportService(ConsentStore(db), identity, "local-secret")
+    before = FaydaScoreService(ConsentStore(db), identity, "local-secret")
     before.register_lender(InMemoryLender("lender-b", "B"))
     before.lock(FIN, True)
-    after = PassportService(ConsentStore(db), identity, KeyRing({1: "local-secret", 2: vault}))
+    after = FaydaScoreService(ConsentStore(db), identity, KeyRing({1: "local-secret", 2: vault}))
     assert after.keyring.in_vault and after.keyring.secret == "local-secret"
     assert after.is_locked(FIN)                                                # found under the old key, then moved
     assert after.rows_on_old_keys()["records"] == 0
@@ -1538,18 +1538,18 @@ def test_a_vault_held_key_takes_over_and_old_data_still_matches(tmp_path):
 
 
 def test_vault_settings_and_health(tmp_path):
-    from passport.identity import VaultTransit
-    env = {"PASSPORT_SECRET": "s", "PASSPORT_DB": str(tmp_path / "p.db"), "PASSPORT_VAULT_ADDR": "https://vault.example.et",
-           "PASSPORT_VAULT_TOKEN": "t", "PASSPORT_VAULT_KEY": "fp", "PASSPORT_VAULT_KEY_VERSION": "3",
-           "PASSPORT_VAULT_RING_VERSION": "2"}
+    from faydascore.identity import VaultTransit
+    env = {"FAYDASCORE_SECRET": "s", "FAYDASCORE_DB": str(tmp_path / "p.db"), "FAYDASCORE_VAULT_ADDR": "https://vault.example.et",
+           "FAYDASCORE_VAULT_TOKEN": "t", "FAYDASCORE_VAULT_KEY": "fp", "FAYDASCORE_VAULT_KEY_VERSION": "3",
+           "FAYDASCORE_VAULT_RING_VERSION": "2"}
     s = Settings.from_env(env)
     assert s.secret[1] == "s" and isinstance(s.secret[2], VaultTransit) and s.secret[2].key_version == 3
     with pytest.raises(RuntimeError):
-        Settings.from_env({k: v for k, v in env.items() if k != "PASSPORT_SECRET"} | {"PASSPORT_DEMO": "0"})
+        Settings.from_env({k: v for k, v in env.items() if k != "FAYDASCORE_SECRET"} | {"FAYDASCORE_DEMO": "0"})
     with pytest.raises(RuntimeError):
-        Settings.from_env({k: v for k, v in env.items() if k != "PASSPORT_VAULT_RING_VERSION"})   # must be explicit
+        Settings.from_env({k: v for k, v in env.items() if k != "FAYDASCORE_VAULT_RING_VERSION"})   # must be explicit
     with pytest.raises(RuntimeError):
-        Settings.from_env(env | {"PASSPORT_SECRET_V2": "x"})                    # cannot share a version with a local secret
+        Settings.from_env(env | {"FAYDASCORE_SECRET_V2": "x"})                    # cannot share a version with a local secret
     vault = VaultTransit("https://vault.example.et", "t", "fp", 1, transport=fake_vault())
     app = create_app(demo=True, secret={1: "s", 2: vault})
     assert TestClient(app).get("/health").json()["fingerprint_key"] == "vault"
@@ -1589,7 +1589,7 @@ class FakeFayda:
         from cryptography.hazmat.primitives import hashes, serialization
         from cryptography.hazmat.primitives.asymmetric import padding
         from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-        from passport.fayda import b64url_decode
+        from faydascore.fayda import b64url_decode
         if self.down:
             raise httpx.ConnectError("down")
         path = request.url.path
@@ -1626,8 +1626,8 @@ class FakeFayda:
 
 
 def fayda_platform(fake):
-    from passport.fayda import FaydaPlatform, FaydaSettings
-    _, key_pem, _, cert_pem = _cert("passport")
+    from faydascore.fayda import FaydaPlatform, FaydaSettings
+    _, key_pem, _, cert_pem = _cert("faydascore")
     settings = FaydaSettings(base_url="https://fayda.example.et", client_id="cid", secret_key="csecret", app_id="app",
                              licence_key="LIC", partner_id="partner-1", partner_api_key="api-key-1",
                              partner_private_key_pem=key_pem, partner_certificate_pem=cert_pem,
@@ -1648,8 +1648,8 @@ def test_the_fayda_connection_signs_encrypts_and_checks_a_code():
     assert fayda.verify_otp(FIN, txn, "246810") is True and fake.client_logins == 1   # signs in again after a 401
 
 
-def test_the_passport_runs_on_the_fayda_connection_and_survives_an_outage():
-    from passport.fayda import FaydaPlatform, FaydaSettings
+def test_the_service_runs_on_the_fayda_connection_and_survives_an_outage():
+    from faydascore.fayda import FaydaPlatform, FaydaSettings
     fake = FakeFayda()
     app = create_app(demo=True, secret="s", identity=fayda_platform(fake))
     c = TestClient(app)
@@ -1664,7 +1664,7 @@ def test_the_passport_runs_on_the_fayda_connection_and_survives_an_outage():
     with pytest.raises(ValueError):
         FaydaPlatform(FaydaSettings(**{**fayda_platform(FakeFayda()).s.__dict__, "base_url": "http://fayda.example.et"}))
     with pytest.raises(RuntimeError):
-        FaydaSettings.from_env({"PASSPORT_FAYDA_BASE_URL": "https://x"})
+        FaydaSettings.from_env({"FAYDASCORE_FAYDA_BASE_URL": "https://x"})
 
 
 # ---------------------------------------------------------------- checking a lender's live connection
@@ -1677,10 +1677,10 @@ def lender_answers(answer):
 
 
 def test_a_live_connection_that_answers_in_the_record_format_passes():
-    from passport.onboarding import TEST_FINS, check_live
+    from faydascore.onboarding import TEST_FINS, check_live
     import httpx
     good = lender_answers(lambda fin, r: httpx.Response(200, json={"loans": [loan("L1").to_dict()] if fin == FIN else []}))
-    report = check_live("https://records.bank.example.et/passport", "k", transport=good, resolve=PUBLIC)
+    report = check_live("https://records.bank.example.et/faydascore", "k", transport=good, resolve=PUBLIC)
     assert report["passed"] and report["people"] == len(TEST_FINS) == 5
     bad = lender_answers(lambda fin, r: httpx.Response(200, json={"loans": [{"loan_id": "X"}]}))
     assert "does not match the record format" in check_live("https://records.bank.example.et", "k", transport=bad, resolve=PUBLIC)["problems"][0]
@@ -1691,7 +1691,7 @@ def test_a_live_connection_that_answers_in_the_record_format_passes():
 
 
 def test_the_live_check_cannot_be_pointed_inside_the_network():
-    from passport.onboarding import check_live
+    from faydascore.onboarding import check_live
     for ip in ("10.0.0.5", "127.0.0.1", "169.254.169.254", "192.168.1.2", "::1"):
         inside = lambda *a, ip=ip, **k: [(2, 1, 6, "", (ip, 443))]
         assert "private network" in check_live("https://looks-public.example.et", "k", resolve=inside)["problems"][0], ip
@@ -1702,7 +1702,7 @@ def test_the_live_check_cannot_be_pointed_inside_the_network():
 
 def test_a_lender_goes_live_through_its_live_connection_in_the_demo(client, monkeypatch):
     import httpx
-    from passport import onboarding as onb
+    from faydascore import onboarding as onb
     via_app = httpx.MockTransport(lambda r: httpx.Response(
         (resp := client.post(r.url.path, content=r.content, headers=dict(r.headers))).status_code, content=resp.content))
     real = onb.check_live
@@ -1734,34 +1734,34 @@ def test_learning_approvals_are_off_by_default_opt_in_and_capped():
         on.open_application(p, "lender-b", False)
         picked += on.pick_for_learning(p, "lender-b", "c")
         assert on.pick_for_learning(p, "lender-a", "c") is False                  # a lender that did not agree
-    in_passport = sum(1 for r in on.db.execute("SELECT arm FROM applications") if r["arm"] == "passport")
-    assert 0.06 < picked / in_passport < 0.14                                     # about one in ten, by chance
+    in_faydascore = sum(1 for r in on.db.execute("SELECT arm FROM applications") if r["arm"] == "faydascore")
+    assert 0.06 < picked / in_faydascore < 0.14                                     # about one in ten, by chance
     explored = [r["id"] for r in on.db.execute("SELECT id FROM applications WHERE explored = 1")]
     for a in explored[:20]:
         on.record(a, approved=True, decided_at="2027-03-02T10:00:00+00:00", first_instalment_on_time=True)
-    m = on.metrics()["passport"]
+    m = on.metrics()["faydascore"]
     assert m["learning_approvals"] == picked and m["learning_first_instalment_on_time_rate"] == 1.0
-    assert on.metrics()["control"]["learning_approvals"] == 0                     # only the passport group
+    assert on.metrics()["control"]["learning_approvals"] == 0                     # only the FaydaScore group
 
 
 def test_a_weak_check_can_carry_a_learning_approval_when_the_lender_agreed():
-    from passport.identity import KeyRing
+    from faydascore.identity import KeyRing
     late = "100000000004"
 
     def picked_under(secret):
         key = KeyRing(secret).key(late)
         log = PilotLog(salt=secret, explore_share=0.10, explore_lenders=("lender-b",))
         log.open_application(key, "lender-b", False)
-        return assign_arm(key, secret) == "passport" and log.pick_for_learning(key, "lender-b", "c")
+        return assign_arm(key, secret) == "faydascore" and log.pick_for_learning(key, "lender-b", "c")
 
     yes = next(f"s{i}" for i in range(2000) if picked_under(f"s{i}"))
-    no = next(f"s{i}" for i in range(2000) if assign_arm(fin_key(late, f"s{i}"), f"s{i}") == "passport" and not picked_under(f"s{i}"))
+    no = next(f"s{i}" for i in range(2000) if assign_arm(fin_key(late, f"s{i}"), f"s{i}") == "faydascore" and not picked_under(f"s{i}"))
     for secret, expected in ((yes, True), (no, False)):
         app = create_app(demo=True, secret=secret, explore_share=0.10, explore_lenders=("lender-b",))
         c = TestClient(app)
         seen = set()
         for i in range(4):                                   # new applications and consents never re-roll the pick
-            assert c.post("/v1/pilot/applications", headers=B, json={"fin": late, "has_bureau_record": False}).json()["arm"] == "passport"
+            assert c.post("/v1/pilot/applications", headers=B, json={"fin": late, "has_bureau_record": False}).json()["arm"] == "faydascore"
             r = c.post("/v1/consents", headers=B, json={"fin": late, "purpose": f"Loan {i}"}).json()
             c.post(f"/v1/consents/{r['consent_id']}/confirm", json={"fin": late, "code": r["demo_code"]})
             out = c.post("/v1/checks", headers=B, json={"fin": late, "consent_id": r["consent_id"]}).json()
@@ -1776,8 +1776,8 @@ def test_a_weak_check_can_carry_a_learning_approval_when_the_lender_agreed():
 
 # ---------------------------------------------------------------- the 28-fact model as a second silent challenger
 def test_the_28_facts_match_the_large_study_and_come_from_the_record_format():
-    from passport.adapters.homecredit import BASE as HC_BASE, EXTRA as HC_EXTRA
-    from passport.boosted import ALL_FACTS, all_facts, extra_facts
+    from faydascore.adapters.homecredit import BASE as HC_BASE, EXTRA as HC_EXTRA
+    from faydascore.boosted import ALL_FACTS, all_facts, extra_facts
     assert ALL_FACTS == tuple(HC_BASE) + tuple(HC_EXTRA) and len(ALL_FACTS) == 28
     card = _replace(loan("C1", 60, n=2, paid_upto=0), limit=5000.0, balance=4000.0)        # a credit line, unpaid
     old = _replace(loan("O1", 700, n=3, late=(0, 40, 0)), status="restructured")
@@ -1793,8 +1793,8 @@ def test_a_28_fact_model_runs_silently_beside_the_others(tmp_path):
     pytest.importorskip("sklearn")
     import pickle
     from sklearn.ensemble import HistGradientBoostingClassifier
-    from passport.boosted import ALL_FACTS, BoostedChallenger, checksum, vector
-    from passport.synth import make_people
+    from faydascore.boosted import ALL_FACTS, BoostedChallenger, checksum, vector
+    from faydascore.synth import make_people
     people = make_people(400, TODAY, seed=3)
     x = [vector(list(p.loans), TODAY) for p in people if p.loans]
     y = [int(p.repays_next_loan) for p in people if p.loans]
@@ -1838,14 +1838,14 @@ def test_a_failing_silent_model_never_blocks_a_check(svc):
 def test_only_the_storage_layer_speaks_sqlite():
     import re
     sqlite_only = re.compile(r"INSERT OR|UPDATE OR|REPLACE INTO|sqlite_master|PRAGMA|SUM\([a-z_]+ = ")
-    package = Path(__file__).resolve().parent.parent / "passport"
+    package = Path(__file__).resolve().parent.parent / "faydascore"
     offenders = [f"{p.name}:{n}" for p in package.glob("*.py") if p.name != "db.py"
                  for n, line in enumerate(p.read_text().splitlines(), 1) if sqlite_only.search(line)]
     assert offenders == []
 
 
 def test_keys_move_without_clashing(tmp_path):
-    from passport.db import Database
+    from faydascore.db import Database
     db = Database(str(tmp_path / "m.db"))
     db.executescript("CREATE TABLE f (fin_key TEXT PRIMARY KEY, since TEXT)")
     db.executemany("INSERT INTO f VALUES (?, ?)", [("old1", "a"), ("old2", "b"), ("new", "c")])
@@ -1857,8 +1857,8 @@ def test_keys_move_without_clashing(tmp_path):
 
 def test_the_live_check_is_bounded_in_time_and_pinned_to_the_checked_address(monkeypatch):
     import httpx
-    from passport import onboarding as onb
-    from passport.onboarding import Busy, check_live
+    from faydascore import onboarding as onb
+    from faydascore.onboarding import Busy, check_live
 
     seen = []
 
@@ -1891,7 +1891,7 @@ def test_the_live_check_is_bounded_in_time_and_pinned_to_the_checked_address(mon
 
 
 def test_new_partner_requests_are_capped(client, monkeypatch):
-    from passport import onboarding as onb
+    from faydascore import onboarding as onb
     monkeypatch.setattr(onb, "NEW_PARTNERS_PER_HOUR", 3)
     codes = [client.post("/v1/partners", json={"name": f"Bank {i}", "kind": "bank"}).status_code for i in range(4)]
     assert codes == [200, 200, 200, 429]
@@ -1899,7 +1899,7 @@ def test_new_partner_requests_are_capped(client, monkeypatch):
 
 # ---------------------------------------------------------------- fixes from the security review
 def test_only_plain_digits_make_a_fayda_number(client):
-    from passport.identity import valid_code
+    from faydascore.identity import valid_code
     for variant in ("１００００００００００１", "١٠٠٠٠٠٠٠٠٠٠١", "፩00000000001", "100000000001 ", " 100000000001", "10000000000१"):
         assert not valid_fin(variant), variant
         assert client.post("/v1/consents", headers=B, json={"fin": variant, "purpose": "Loan"}).status_code in (400, 422)
@@ -1915,7 +1915,7 @@ def test_requests_sent_at_the_same_moment_cannot_beat_the_limit():
             time.sleep(0.05)
             return super().request_otp(fin)
 
-    s = PassportService(ConsentStore(), SlowFayda(), "secret")
+    s = FaydaScoreService(ConsentStore(), SlowFayda(), "secret")
     s.register_lender(InMemoryLender("lender-b", "B"))
     results = []
 
@@ -1923,7 +1923,7 @@ def test_requests_sent_at_the_same_moment_cannot_beat_the_limit():
         try:
             s.request_consent(FIN, "lender-b", "Loan", 7)
             results.append("sent")
-        except PassportError as exc:
+        except FaydaScoreError as exc:
             results.append(exc.code)
 
     threads = [threading.Thread(target=ask) for _ in range(20)]
@@ -1968,8 +1968,8 @@ def test_a_pilot_decision_time_must_be_a_real_date(client):
 
 def test_demo_mode_is_never_switched_on_by_a_missing_secret():
     with pytest.raises(RuntimeError):
-        Settings.from_env({"PASSPORT_LENDER_KEYS": "k:lender-a", "PASSPORT_DB": "p.db"})
-    assert Settings.from_env({"PASSPORT_DEMO": "1", "PASSPORT_LENDER_KEYS": "k:lender-a"}).demo is True
+        Settings.from_env({"FAYDASCORE_LENDER_KEYS": "k:lender-a", "FAYDASCORE_DB": "p.db"})
+    assert Settings.from_env({"FAYDASCORE_DEMO": "1", "FAYDASCORE_LENDER_KEYS": "k:lender-a"}).demo is True
     assert Settings.from_env({}).demo is True                                  # a bare local run is still the demo
 
 
@@ -1997,7 +1997,7 @@ def test_a_fraud_alert_warns_every_lender_without_changing_the_score(client):
     _, before = consented_check(client, FIN)
     me = signed_in(client, FIN)
     until = client.post("/v1/me/fraud-alert", headers=me, json={"on": True}).json()["fraud_alert_until"]
-    assert until and client.get("/v1/me/passport", headers=me).json()["fraud_alert_until"] == until
+    assert until and client.get("/v1/me/record", headers=me).json()["fraud_alert_until"] == until
     _, after = consented_check(client, FIN)                                    # lenders can still ask (not a lock)
     assert "FRAUD_ALERT" in [s["code"] for s in after["signals"]] and after["score"] == before["score"]
     client.post("/v1/me/fraud-alert", headers=me, json={"on": False})
@@ -2024,7 +2024,7 @@ def test_a_refused_person_can_ask_for_a_human_review(client):
     d = client.post(f"/v1/consents/{cid}/decision", headers=B, json={"approved": False}).json()
     assert "ask for a person at the lender" in d["notice"]["en"] and "በድጋሚ" in d["notice"]["am"]
     me = signed_in(client, late)
-    decision = client.get("/v1/me/passport", headers=me).json()["decisions"][0]
+    decision = client.get("/v1/me/record", headers=me).json()["decisions"][0]
     assert decision["consent_id"] == cid
     review = client.post(f"/v1/me/decisions/{cid}/review", headers=me, json={"note": "My income has grown"}).json()
     assert "30 days" in review["next_step"]
@@ -2052,8 +2052,8 @@ def test_a_person_sees_every_consent_can_withdraw_one_and_sees_who_holds_records
 
 def test_the_fairness_check_flags_a_score_that_treats_one_group_worse():
     import random
-    from passport.backtest import auc as pair_auc
-    from passport.fairness import auc, report
+    from faydascore.backtest import auc as pair_auc
+    from faydascore.fairness import auc, report
     rng = random.Random(4)
     fair_rows, unfair_rows = [], []
     for group in ("north", "south"):
@@ -2082,7 +2082,7 @@ def test_a_lenders_hourly_cap_holds_when_checks_arrive_together(svc):
         try:
             s.check(FIN, "lender-b", consent.id, as_of=TODAY)
             outcomes.append("ok")
-        except PassportError as exc:
+        except FaydaScoreError as exc:
             outcomes.append(exc.code)
 
     threads = [threading.Thread(target=run) for _ in range(10)]
@@ -2105,11 +2105,11 @@ def test_the_full_audit_check_works_in_batches(monkeypatch):
 
 
 def test_the_person_sees_dates_in_the_ethiopian_calendar(client):
-    from passport.i18n import show_when
+    from faydascore.i18n import show_when
     assert show_when("2026-11-27T22:30:00+00:00", "am") == "ኅዳር 19 ቀን 2019 ዓ.ም"     # already the next day in Addis Ababa
     _, _ = consented_check(client, FIN)
     me = signed_in(client, FIN)
-    p = client.get("/v1/me/passport?language=am", headers=me).json()
+    p = client.get("/v1/me/record?language=am", headers=me).json()
     assert "ዓ.ም" in p["who_has_looked"][0]["shown"]
     assert "E.C." in client.get("/v1/me/consents?language=en", headers=me).json()[0]["until_shown"]
     assert "new Date(" not in client.get("/me").text            # no Western dates on the page
@@ -2164,7 +2164,7 @@ def test_unlocking_on_the_phone_needs_a_code_and_waits_a_day():
 
 
 def test_a_lifted_lock_warns_lenders_for_a_week(svc, monkeypatch):
-    import passport.consent as cm
+    import faydascore.consent as cm
     s, identity = svc
     s.lock(FIN, True)
     at = s.lock(FIN, False)

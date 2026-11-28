@@ -1,6 +1,6 @@
 """Fit a scorecard on real past loans and write it to a small JSON file.
 
-    python -m passport.train <folder with the lender's files> <output.json> [--name NAME]
+    python -m faydascore.train <folder with the lender's files> <output.json> [--name NAME]
 
 Needs numpy and scikit-learn (only for fitting; the service itself does not). The report it
 prints is honest by construction: accuracy is measured on loans the model did not see

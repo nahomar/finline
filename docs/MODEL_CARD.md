@@ -74,7 +74,7 @@ lender's back-test as soon as it exists.
 ## Fairness
 
 The score uses no gender, ethnicity, religion or region. Other facts can still stand in for them, so
-`python -m passport.fairness sample.csv --group <column>` compares, across groups of a consented research
+`python -m faydascore.fairness sample.csv --group <column>` compares, across groups of a consented research
 sample: approval share at the cut-off (flagged under 0.8 of the highest group), approval of people who did
 repay, repayment within each band, and AUC. It follows the idea of Singapore's Veritas method and the EU AI
 Act's bias checks. It has not been run on real data yet: the pilot needs a consented sample with group labels,
@@ -100,8 +100,8 @@ that ended badly is forgotten after five years without activity, like a repaid o
 ## Refitting
 
     pip install -r requirements-train.txt
-    python -m passport.train <folder with the lender's files> my_model.json --name my-model
-    PASSPORT_CHALLENGER=my_model.json uvicorn passport.api:app
+    python -m faydascore.train <folder with the lender's files> my_model.json --name my-model
+    FAYDASCORE_CHALLENGER=my_model.json uvicorn faydascore.api:app
 
 The dataset itself is not included in this project. Only the fitted weights are.
 

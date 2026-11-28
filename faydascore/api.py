@@ -3,11 +3,11 @@
 Lenders call it with their own key (header X-Lender-Key). People act for themselves after a
 Fayda check. Run it locally with:
 
-    uvicorn passport.api:app --reload
+    uvicorn faydascore.api:app --reload
 
-In demo mode (the default when run this way without PASSPORT_SECRET) it starts with made-up
+In demo mode (the default when run this way without FAYDASCORE_SECRET) it starts with made-up
 lenders and people, and shows the one-time code on screen instead of sending it to a phone.
-Settings for real use are listed in `passport/config.py`.
+Settings for real use are listed in `faydascore/config.py`.
 """
 from __future__ import annotations
 
@@ -30,7 +30,7 @@ from .identity import IdentityProvider, KeyRing, MockFayda
 from .onboarding import Onboarding
 from .pilot import PilotLog
 from .score import band_evidence, load_model
-from .service import CheckResult, PassportError, PassportService
+from .service import CheckResult, FaydaScoreError, FaydaScoreService
 from .sessions import Sessions
 from .synth import demo_people
 
@@ -39,7 +39,7 @@ SESSION_MINUTES = 10
 DEMO_SIGN_INS_PER_HOUR = 30   # the demo screens sign in on every click; real use keeps the stricter limit
 PAGE_POLICY = ("default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; "
                "img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
-log = logging.getLogger("passport")
+log = logging.getLogger("faydascore")
 
 
 class ConsentRequest(BaseModel):
@@ -228,13 +228,13 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
     ussd_key is the key the telecom operator's menu gateway must send."""
     if not secret:
         if not demo:
-            raise RuntimeError("Set PASSPORT_SECRET to a long private value before running outside demo mode.")
+            raise RuntimeError("Set FAYDASCORE_SECRET to a long private value before running outside demo mode.")
         secret = secrets.token_hex(32)
     keyring = KeyRing(secret)
     store = ConsentStore(db_path, chain_key=keyring.audit_key())
     identity = identity or MockFayda()   # FaydaPlatform once FaydaVerse issues partner credentials
     peek = getattr(identity, "peek_code", None)   # only the stand-in can show a code on screen
-    service = PassportService(store, identity, keyring, model=load_model(model),
+    service = FaydaScoreService(store, identity, keyring, model=load_model(model),
                               challenger=load_model(challenger) if challenger else None, challenger2=challenger2)
     pilot = PilotLog(store.db, salt=keyring.secret, explore_share=explore_share, explore_lenders=explore_lenders)
     sessions = Sessions(store.db, keyring, SESSION_MINUTES)
@@ -261,14 +261,14 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
     else:
         if isinstance(identity, MockFayda):
             log.warning("The Fayda check is still the stand-in (MockFayda). Nobody can approve a request "
-                        "until identity.FaydaPlatform is connected (PASSPORT_IDENTITY=fayda).")
+                        "until identity.FaydaPlatform is connected (FAYDASCORE_IDENTITY=fayda).")
         if not keyring.in_vault:
-            log.warning("The fingerprint key is held by this service. Move it to a vault (PASSPORT_VAULT_ADDR) "
+            log.warning("The fingerprint key is held by this service. Move it to a vault (FAYDASCORE_VAULT_ADDR) "
                         "before real people's data: a stolen key and database would reveal Fayda numbers.")
         if not service.lenders:
-            log.warning("No lenders are connected. Set PASSPORT_LENDERS to a lenders file.")
+            log.warning("No lenders are connected. Set FAYDASCORE_LENDERS to a lenders file.")
         if gateway is None:
-            log.warning("The phone menu is off. Set PASSPORT_USSD_KEY to switch it on.")
+            log.warning("The phone menu is off. Set FAYDASCORE_USSD_KEY to switch it on.")
 
     app = FastAPI(title="FaydaScore", version="0.10.0")
     app.state.service, app.state.pilot, app.state.identity, app.state.demo = service, pilot, identity, demo
@@ -287,7 +287,7 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
             response.headers.setdefault("Content-Security-Policy", PAGE_POLICY)
         return response
 
-    def fail(exc: PassportError) -> HTTPException:
+    def fail(exc: FaydaScoreError) -> HTTPException:
         status = {"no_consent": 403, "consent_inactive": 403, "not_a_member": 403, "locked": 403,
                   "not_allowed": 403, "bad_code": 401, "too_many": 429, "already_decided": 409,
                   "identity_failed": 503, "not_locked": 409}.get(exc.code, 400)
@@ -387,7 +387,7 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
         try:
             c = service.request_consent(body.fin, lender_id, body.purpose, body.days,
                                         device_id=body.device_id, phone=body.phone)
-        except PassportError as exc:
+        except FaydaScoreError as exc:
             raise fail(exc)
         from .i18n import t
         out = {"consent_id": c.id, "status": c.status, "expires_at": c.expires_at.isoformat(),
@@ -406,7 +406,7 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
                                             sim_changed_days=body.sim_changed_days,
                                             amount_requested=body.amount_requested, staff=x_staff_id or None),
                               service.model)
-        except PassportError as exc:
+        except FaydaScoreError as exc:
             raise fail(exc)
         out["learning_approval"] = None
         if out["band"] == "weak" and pilot.pick_for_learning(service._key(body.fin), lender_id, body.consent_id):
@@ -421,7 +421,7 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
         from .i18n import refusal_notice
         try:
             d = service.record_decision(consent_id, lender_id, body.approved)
-        except PassportError as exc:
+        except FaydaScoreError as exc:
             raise fail(exc)
         out = {"consent_id": consent_id, "approved": d["approved"], "notice": None}
         if not d["approved"]:
@@ -459,7 +459,7 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
             raise HTTPException(400, {"code": "bad_dates", "message": "Dates must look like 2026-05-31."})
         try:
             periods = service.declare_forbearance(f, lender_id, service_staff=staff)
-        except PassportError as exc:
+        except FaydaScoreError as exc:
             raise fail(exc)
         return {"periods": periods, "applies_to": list(covers) or "every lender"}
 
@@ -483,7 +483,7 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
     def fraud_report(body: FraudReport, lender_id: str = Depends(lender)) -> dict:
         try:
             service.report_fraud(body.fin, lender_id, body.reason)
-        except PassportError as exc:
+        except FaydaScoreError as exc:
             raise fail(exc)
         return {"reported": True}
 
@@ -577,7 +577,7 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
                                       "or their own signed-in page. A lender's system cannot send the code."})
         try:
             c = service.confirm_consent(consent_id, body.fin, body.code)
-        except PassportError as exc:
+        except FaydaScoreError as exc:
             raise fail(exc)
         return {"consent_id": c.id, "status": c.status, "expires_at": c.expires_at.isoformat()}
 
@@ -585,7 +585,7 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
     def me_otp(body: OtpRequest) -> dict:
         try:
             txn_id = service.request_sign_in(body.fin)
-        except PassportError as exc:
+        except FaydaScoreError as exc:
             raise fail(exc)
         out = {"txn_id": txn_id}
         if demo and peek:
@@ -596,7 +596,7 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
     def me_session(body: SessionRequest) -> dict:
         try:
             ok = service.verify_sign_in(body.fin, body.txn_id, body.code)
-        except PassportError as exc:
+        except FaydaScoreError as exc:
             raise fail(exc)
         if not ok:
             raise HTTPException(401, {"code": "bad_code", "message": "The code did not match."})
@@ -607,10 +607,10 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
         sessions.end(authorization.removeprefix("Bearer ").strip())
         return {"signed_out": True}
 
-    @app.get("/v1/me/passport")
-    def me_passport(fin: str = Depends(person), language: str = "en") -> dict:
+    @app.get("/v1/me/record")
+    def me_record(fin: str = Depends(person), language: str = "en") -> dict:
         from .i18n import reason_phrase, show_when, t
-        result, loans, history = service.my_passport(fin)
+        result, loans, history = service.my_record(fin)
         decisions = [{"when": h["when"], "shown": show_when(h["when"], language), "lender_id": h["lender_id"],
                       "consent_id": h["consent_id"],
                       "approved": h["detail"].get("approved"),
@@ -644,7 +644,7 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
         show it and for an assistant (such as Tibeb) to explain it. It holds no Fayda number, no
         lender names, no loan numbers, no amounts and no dates."""
         from .i18n import reason_phrase
-        result, _, history = service.my_passport(fin)
+        result, _, history = service.my_record(fin)
         since = (datetime.now(timezone.utc) - timedelta(days=90)).isoformat()
         recent = [h for h in history if h["when"] >= since]
         return {
@@ -662,14 +662,14 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
         try:
             return {"dispute_id": service.dispute(fin, body.lender_id, body.loan_id, body.message, body.reason),
                     "fraud_alert_until": service.fraud_alert(fin)}
-        except PassportError as exc:
+        except FaydaScoreError as exc:
             raise fail(exc)
 
     @app.post("/v1/me/consents/{consent_id}/withdraw")
     def me_withdraw(consent_id: str, fin: str = Depends(person)) -> dict:
         try:
             service.withdraw_consent(consent_id, fin)
-        except PassportError as exc:
+        except FaydaScoreError as exc:
             raise fail(exc)
         return {"consent_id": consent_id, "status": "revoked"}
 
@@ -678,7 +678,7 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
         """The person, signed in on their own page or app, agrees to a lender's request with the Fayda code."""
         try:
             c = service.confirm_consent(consent_id, fin, body.code)
-        except PassportError as exc:
+        except FaydaScoreError as exc:
             raise fail(exc)
         return {"consent_id": c.id, "status": c.status, "expires_at": c.expires_at.isoformat()}
 
@@ -727,7 +727,7 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
 
         Only the telecom operator's gateway may call this: it must send X-Gateway-Key, and on
         every request the Fayda number it matched to the caller's phone. Outside demo mode the
-        menu stays off until PASSPORT_USSD_KEY is set. Nothing about the session is kept here."""
+        menu stays off until FAYDASCORE_USSD_KEY is set. Nothing about the session is kept here."""
         from .i18n import show_date, show_when, t
         if gateway is None and not demo:
             raise HTTPException(503, {"code": "menu_off", "message": "The phone menu is not connected to a telecom operator."})
@@ -740,7 +740,7 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
         name = lambda lender_id: getattr(service.lenders.get(lender_id), "name", lender_id)
         try:
             key = service._key(fin)
-        except PassportError:
+        except FaydaScoreError:
             return {"reply": "END " + t("menu.no_match", lang)}
         pending = store.pending_for(key)
         steps = [x for x in body.text.split("*") if x != ""]
@@ -766,7 +766,7 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
                     service.request_unlock_code(fin)
                     return {"reply": "CON " + t("menu.enter_code", lang)}
                 at = service.unlock_with_code(fin, steps[1])
-            except PassportError as exc:
+            except FaydaScoreError as exc:
                 key = {"identity_failed": "menu.try_later", "too_many": "menu.too_many"}.get(exc.code, "menu.bad_code")
                 return {"reply": "END " + t(key, lang)}
             return {"reply": "END " + t("menu.unlock_wait", lang, when=show_when(at, lang))}
@@ -781,7 +781,7 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
                 return {"reply": "CON " + t("menu.enter_code", lang)}
             try:
                 service.confirm_consent(c.id, fin, steps[1])
-            except PassportError as exc:
+            except FaydaScoreError as exc:
                 return {"reply": "END " + t("menu.try_later" if exc.code == "identity_failed" else "menu.bad_code", lang)}
             return {"reply": "END " + t("menu.agreed", lang, lender=name(c.lender_id),
                                         date=show_date(c.expires_at.date(), lang))}
@@ -793,7 +793,7 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
         try:
             return cases.open(service._key(body.fin), body.kind, body.channel, body.language, body.note,
                               opened_by=case_scope(who))
-        except PassportError as exc:
+        except FaydaScoreError as exc:
             raise fail(exc)
         except ValueError as exc:
             raise HTTPException(400, {"code": "bad_case", "message": str(exc)})
@@ -887,7 +887,7 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
     def pilot_open(body: ApplicationRequest, lender_id: str = Depends(lender)) -> dict:
         try:
             key = service._key(body.fin)
-        except PassportError as exc:
+        except FaydaScoreError as exc:
             raise fail(exc)
         app_id, arm = pilot.open_application(key, lender_id, body.has_bureau_record)
         return {"application_id": app_id, "arm": arm}

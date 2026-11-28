@@ -1,6 +1,6 @@
 """Speed test: how many people can one processor core score per second?
 
-    python -m passport.bench [people]
+    python -m faydascore.bench [people]
 
 Uses made-up people, so it measures speed only.
 """

@@ -1,12 +1,12 @@
 """Pilot tooling: random assignment and the four measures in the FaydaVerse brief.
 
-Each eligible applicant is placed in the passport group or the control group by a keyed
+Each eligible applicant is placed in the FaydaScore group or the control group by a keyed
 hash of their identity. The split is as good as random, cannot be chosen by staff, and puts
 the same person in the same group every time they apply.
 
 Learning approvals (off by default). A score trained only on people lenders approved never
 learns whether the people it advised against would have repaid. A lender that agrees can let a
-small random share of weak-band applicants in the passport group be marked "approve anyway for
+small random share of weak-band applicants in the FaydaScore group be marked "approve anyway for
 learning". The pick is a keyed hash, so staff cannot choose who gets it. It never changes the
 score, never forces an approval, and is capped at 10%. Lenders must agree to it in writing first.
 
@@ -31,7 +31,7 @@ CREATE TABLE IF NOT EXISTS applications (
     id TEXT PRIMARY KEY,
     fin_key TEXT NOT NULL,
     lender_id TEXT NOT NULL,
-    arm TEXT NOT NULL CHECK (arm IN ('passport', 'control')),
+    arm TEXT NOT NULL CHECK (arm IN ('faydascore', 'control')),
     has_bureau_record INTEGER NOT NULL,
     applied_at TEXT NOT NULL,
     consent_started INTEGER NOT NULL DEFAULT 0,
@@ -46,7 +46,7 @@ CREATE INDEX IF NOT EXISTS applications_by_arm ON applications (arm);
 CREATE INDEX IF NOT EXISTS applications_by_person ON applications (fin_key);
 """
 
-ARMS = ("passport", "control")
+ARMS = ("faydascore", "control")
 
 
 def assign_arm(fin_key: str, salt: str) -> str:
@@ -86,10 +86,10 @@ class PilotLog:
 
     def pick_for_learning(self, fin_key: str, lender_id: str, token: str) -> bool:
         """For a weak-band check: should this applicant be marked "approve anyway for learning"?
-        Only for lenders that agreed, only in the passport group, and only by the keyed hash."""
+        Only for lenders that agreed, only in the FaydaScore group, and only by the keyed hash."""
         if self.explore_share <= 0 or lender_id not in self.explore_lenders:
             return False
-        row = self.db.execute("SELECT id, explored FROM applications WHERE fin_key = ? AND lender_id = ? AND arm = 'passport' "
+        row = self.db.execute("SELECT id, explored FROM applications WHERE fin_key = ? AND lender_id = ? AND arm = 'faydascore' "
                               "ORDER BY applied_at DESC LIMIT 1", (fin_key, lender_id)).fetchone()
         if row is None:
             return False

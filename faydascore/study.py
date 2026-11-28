@@ -1,7 +1,7 @@
 """Large-data study: how well do the score models, a gradient-boosted model and the fraud and
 anomaly signals work on a real file of several hundred thousand applicants?
 
-    python -m passport.study <folder with the Home Credit files> <report.json>
+    python -m faydascore.study <folder with the Home Credit files> <report.json>
 
 Everything is measured on people the model did not learn from (five-fold cross-validation).
 Needs pandas, pyarrow, numpy and scikit-learn (see requirements-train.txt).

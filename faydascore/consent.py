@@ -311,7 +311,7 @@ class ConsentStore:
         self.db.commit()
         self.log("dispute_answered", fin_key=r["fin_key"], lender_id=lender_id, detail={"outcome": outcome})
 
-    # ---- freeze: a person can lock their passport so nobody can even ask ---------------
+    # ---- freeze: a person can lock their record so nobody can even ask ---------------
     def _freeze(self, fin_key: str):
         return self.db.execute("SELECT since, unlock_at, unlock_txn FROM freezes WHERE fin_key = ?", (fin_key,)).fetchone()
 
@@ -327,7 +327,7 @@ class ConsentStore:
                 self.db.execute("DELETE FROM freezes WHERE fin_key = ?", (fin_key,))
             self.db.execute("INSERT INTO freezes (fin_key, since) VALUES (?, ?) ON CONFLICT (fin_key) DO UPDATE SET "
                             "unlock_at = NULL, unlock_txn = NULL", (fin_key, now().isoformat()))
-            self.log("passport_locked", fin_key=fin_key, detail={"cancelled_unlock": True} if waiting else {})
+            self.log("record_locked", fin_key=fin_key, detail={"cancelled_unlock": True} if waiting else {})
         return None
 
     def schedule_unlock(self, fin_key: str) -> str | None:

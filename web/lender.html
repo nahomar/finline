@@ -127,7 +127,7 @@ async function load() {
   const rows = [["Applicants", "applicants"], ["No bureau record, given a usable score", "no_record_with_usable_score"], ["Approval rate", "approval_rate", pct],
                 ["First instalment paid on time", "first_instalment_on_time_rate", pct], ["Hours to decision (median)", "median_hours_to_decision"], ["Consents completed", "consent_completion_rate", pct]];
   $("pilot").innerHTML = "<tr><th>Measure</th><th>FaydaScore group</th><th>Control group</th></tr>" +
-    rows.map(([label, k, f]) => `<tr><td>${label}</td><td>${esc(f ? f(m.passport[k]) : m.passport[k] ?? "–")}</td><td>${esc(f ? f(m.control[k]) : m.control[k] ?? "–")}</td></tr>`).join("");
+    rows.map(([label, k, f]) => `<tr><td>${label}</td><td>${esc(f ? f(m.faydascore[k]) : m.faydascore[k] ?? "–")}</td><td>${esc(f ? f(m.control[k]) : m.control[k] ?? "–")}</td></tr>`).join("");
   const h = await get("/health"), c = await get("/v1/models/comparison"), d = await get("/v1/models/drift");
   $("models").innerHTML = tile("Shown to lenders", h.model) + tile("Challenger", h.challenger) + tile("Checks, last 90 days", c.checks) + tile("Score drift", d.status);
   const pairs = Object.entries(c["shown_band / challenger_band"]);
@@ -144,7 +144,7 @@ $("seed").onclick = async () => {
   for (let i = 0; i < 40; i++) {
     const fin = String(300000000000 + Math.floor(Math.random() * 1e9)).padStart(12, "0");
     const a = await post("/v1/pilot/applications", { fin, has_bureau_record: false });
-    const pass = a.arm === "passport", ok = pass ? Math.random() < 0.6 : Math.random() < 0.3;
+    const pass = a.arm === "faydascore", ok = pass ? Math.random() < 0.6 : Math.random() < 0.3;
     const body = { consent_started: pass, consent_completed: pass && Math.random() < 0.9, usable_score: pass && Math.random() < 0.8,
                    decided_at: new Date(Date.now() + (pass ? 2 : 30) * 36e5).toISOString(), approved: ok };
     if (ok) body.first_instalment_on_time = Math.random() < (pass ? 0.9 : 0.85);

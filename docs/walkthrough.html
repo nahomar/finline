@@ -418,7 +418,7 @@ html { scroll-behavior: smooth; }
     <h3>Who to ask</h3>
     <p>Each lender sends its customer list: the Fayda numbers it holds loans for, turned into fingerprints on arrival, never what is in the loans. A check goes only to lenders whose list names the person, so no lender ever sees the Fayda number of someone who is not its customer. A lender that has sent no list is not asked, and the answer says so. The asking lender is skipped because it already knows its own customers.</p>
     <h3>Asking</h3>
-    <p>All holders are asked at the same time with one shared 8-second limit, so a slow lender delays the answer by at most 8 seconds however many lenders there are. A lender that is down or slow is listed in the answer as not reached, and an hourly job (<code>python -m passport.jobs</code>) asks it again. Lenders answer over a live HTTPS link, or from a daily file where their systems cannot offer one. Ethiopian lender systems are old and differ, so both are supported.</p>
+    <p>All holders are asked at the same time with one shared 8-second limit, so a slow lender delays the answer by at most 8 seconds however many lenders there are. A lender that is down or slow is listed in the answer as not reached, and an hourly job (<code>python -m faydascore.jobs</code>) asks it again. Lenders answer over a live HTTPS link, or from a daily file where their systems cannot offer one. Ethiopian lender systems are old and differ, so both are supported.</p>
   </div>
 </section>
 
@@ -495,7 +495,7 @@ html { scroll-behavior: smooth; }
       <li><strong>The score only advises.</strong> The lender’s own staff decide.</li>
       <li><strong>Repayment facts only.</strong> No gender, religion, ethnicity, region, contacts or messages.</li>
       <li><strong>Two more models score every check silently.</strong> One is a scorecard fitted on real Nigerian loans that can score from a single payment. The other, optional, is a 28-fact model. Their answers go only to the audit trail, so a change of model can be judged on real checks before anyone sees it.</li>
-      <li><strong>A fairness check</strong> (<code>python -m passport.fairness</code>) compares approval rates, calibration and accuracy across groups on a consented research sample. It follows Singapore’s Veritas method.</li>
+      <li><strong>A fairness check</strong> (<code>python -m faydascore.fairness</code>) compares approval rates, calibration and accuracy across groups on a consented research sample. It follows Singapore’s Veritas method.</li>
     </ul>
   </div>
 </section>

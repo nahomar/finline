@@ -63,7 +63,7 @@ TEXT: dict[str, dict[str, str]] = {
     "tip.old": {"en": "Your record is more than a year old. A recent loan repaid on time refreshes it.",
                 "am": "መዝገብዎ ከአንድ ዓመት በላይ ሆኖታል። በጊዜው የተከፈለ አዲስ ብድር ያድሰዋል።"},
     "tip.good": {"en": "Keep paying on time. Your record is in good shape.", "am": "በጊዜው መክፈልዎን ይቀጥሉ። መዝገብዎ ጥሩ ነው።"},
-    # Sent when a lender refuses after using the passport (as US law requires of lenders there).
+    # Sent when a lender refuses after using FaydaScore (as US law requires of lenders there).
     "notice.refused": {
         "en": ("{lender} did not approve your loan application. The lender's own staff decided. "
                "Your repayment record was used and may be one of the reasons. What lowered your score: {reasons}. "

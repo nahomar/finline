@@ -39,7 +39,7 @@ moments things go wrong: a stolen identity, a refusal, a forgotten consent, a bi
 | SGFinDex consent lasts a year and renews with use ([OCBC](https://www.ocbc.com/personal-banking/digital-banking/financialoneview-faqs)) | Ours lasts at most 30 days. Stricter; a longer consent would be needed for portfolio alerts (roadmap) |
 | Since 2016, anyone who applies for credit may get a free bureau report within 30 days, approved or not, signing in with Singpass ([Association of Banks in Singapore](https://www.abs.org.sg/docs/library/abs-media-release_201603217653a29f299c69658b7dff00006ed795.pdf)) | Built: the self-view is always free. The refusal notice points to it |
 | Credit bureaus are licensed by the central bank under the Credit Bureau Act, in force since 31 May 2021 ([Singapore Statutes](https://sso.agc.gov.sg/Act/CBA2016), [Allen & Gledhill](https://www.allenandgledhill.com/sg/publication/articles/18866/credit-bureau-act-2016-in-operation-from-31-may-2021-mas-issues-notices-for-licensed-credit-bureaus)) | The National Bank question in README is the same question |
-| Veritas: an industry method, led by the central bank, to test credit scores for unfair treatment of groups ([MAS Veritas](https://www.mas.gov.sg/schemes-and-initiatives/veritas), [Veritas methodology](https://www.mas.gov.sg/-/media/MAS/News/Media-Releases/2021/%20Veritas-Document-1-FEAT-Fairness-Principles-Assessment-Methodology.pdf)) | **Taken in 0.9:** `python -m passport.fairness`, run on a consented research sample with group labels kept apart from the service |
+| Veritas: an industry method, led by the central bank, to test credit scores for unfair treatment of groups ([MAS Veritas](https://www.mas.gov.sg/schemes-and-initiatives/veritas), [Veritas methodology](https://www.mas.gov.sg/-/media/MAS/News/Media-Releases/2021/%20Veritas-Document-1-FEAT-Fairness-Principles-Assessment-Methodology.pdf)) | **Taken in 0.9:** `python -m faydascore.fairness`, run on a consented research sample with group labels kept apart from the service |
 
 ## Where we were lacking, and what changed
 
@@ -49,7 +49,7 @@ moments things go wrong: a stolen identity, a refusal, a forgotten consent, a bi
 | Disputes were free text | US standard dispute codes | Seven reasons; identity theft also sets an alert |
 | A refused person could not ask for a human | EU consumer credit rules | `POST /v1/me/decisions/{consent}/review` → a case for the deciding lender |
 | A person could not see or withdraw an active consent (the security review found this too) | Singapore SGFinDex | `GET /v1/me/consents` with a withdraw button; `GET /v1/me/holders` |
-| No bias test of the score | Singapore Veritas, EU AI Act | `passport/fairness.py` |
+| No bias test of the score | Singapore Veritas, EU AI Act | `faydascore/fairness.py` |
 
 ## Not taken yet
 

@@ -8,19 +8,19 @@ lender-facing model is a decision for after the pilot, on Ethiopian loans.
 
 It is OFF by default and needs scikit-learn (requirements-train.txt). To run it:
 
-    python -m passport.boosted train <folder with the Home Credit files> boosted.pkl
-    PASSPORT_CHALLENGER2=boosted.pkl PASSPORT_CHALLENGER2_SHA256=<the printed checksum> uvicorn passport.api:app
+    python -m faydascore.boosted train <folder with the Home Credit files> boosted.pkl
+    FAYDASCORE_CHALLENGER2=boosted.pkl FAYDASCORE_CHALLENGER2_SHA256=<the printed checksum> uvicorn faydascore.api:app
 
 A model file is a Python pickle, and loading a pickle runs code. The service loads only a file
-whose SHA-256 matches PASSPORT_CHALLENGER2_SHA256, so use only files you trained yourself.
+whose SHA-256 matches FAYDASCORE_CHALLENGER2_SHA256, so use only files you trained yourself.
 
-The 28 facts are the study's (adapters/homecredit.py), computed here from the passport's own loan
+The 28 facts are the study's (adapters/homecredit.py), computed here from FaydaScore's own loan
 records. Four are approximations, because lenders do not send what the bureau file had:
   months_of_history       months from each loan's opening to its last due date, added up
   max_overdue_amount_ever the largest amount a loan ever had overdue: its late or unpaid instalments
   times_extended          loans marked "restructured"
   kinds_of_credit         1, or 2 when the person has both instalment loans and credit lines
-unknown_status_share is always 0: the passport has no unknown months.
+unknown_status_share is always 0: FaydaScore has no unknown months.
 """
 from __future__ import annotations
 
@@ -46,7 +46,7 @@ def _share(late: int, due: int) -> float:
 
 
 def extra_facts(loans: list[Loan], as_of: date) -> dict:
-    """The 21 extra facts of the large study, from the passport's record format."""
+    """The 21 extra facts of the large study, from FaydaScore's record format."""
     loans = [l for l in loans if l.opened <= as_of]
     due = [(l, i) for l in loans for i in l.instalments if i.is_due(as_of)]
     late = lambda i: not i.on_time(as_of)
@@ -121,7 +121,7 @@ class BoostedChallenger:
             raise RuntimeError("The 28-fact challenger needs scikit-learn: pip install -r requirements-train.txt") from exc
         raw = Path(path).read_bytes()
         if not sha256 or hashlib.sha256(raw).hexdigest() != sha256.lower():
-            raise ValueError("The model file's SHA-256 does not match PASSPORT_CHALLENGER2_SHA256. Not loaded.")
+            raise ValueError("The model file's SHA-256 does not match FAYDASCORE_CHALLENGER2_SHA256. Not loaded.")
         return cls(pickle.loads(raw))   # noqa: S301 - checked against the expected checksum above
 
     def score(self, loans: list[Loan], as_of: date) -> ScoreResult:
@@ -160,4 +160,4 @@ if __name__ == "__main__":
     if len(sys.argv) == 4 and sys.argv[1] == "train":
         print(train(sys.argv[2], sys.argv[3]))
     else:
-        print("python -m passport.boosted train <folder with the Home Credit files> <out.pkl>")
+        print("python -m faydascore.boosted train <folder with the Home Credit files> <out.pkl>")

@@ -12,7 +12,7 @@ Why a wrapper: the web server answers requests on several threads at once. A bar
 connection shared by threads can mix two writes, and the audit trail, where each entry carries
 the hash of the one before, must never be written by two threads at once. Every call here holds
 one lock, and results are read in full before the lock is released. `transaction()` also takes
-SQLite's write lock, so a second process (for example `python -m passport.jobs`) waits its turn.
+SQLite's write lock, so a second process (for example `python -m faydascore.jobs`) waits its turn.
 """
 from __future__ import annotations
 

@@ -7,7 +7,7 @@ Three ideas borrowed from how large lenders and payment companies watch for trou
      Stability Index (PSI): under 0.1 is stable, 0.1 to 0.25 deserves a look, over 0.25 is an alarm.
 
   2. Stacking. A person asked about by several lenders within days is probably applying
-     everywhere at once. Each lender alone cannot see it; the passport can.
+     everywhere at once. Each lender alone cannot see it; FaydaScore can.
 
   3. Unusual borrowing patterns. Rules for the known patterns (many new loans at once, loans open at many lenders) plus an unsupervised anomaly score for the unknown ones.
 

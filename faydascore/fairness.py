@@ -9,7 +9,7 @@ It needs a research sample of people who agreed to give a group label (for examp
 gender) for this test only. The labels are kept apart from the service and never used in the
 score. Each row has the person's score, whether they repaid, and their group:
 
-    python -m passport.fairness sample.csv --group region --cutoff 55
+    python -m faydascore.fairness sample.csv --group region --cutoff 55
 
 What it compares across groups:
   approval share       share at or above the cut-off. Flagged when the lowest group's share is under
@@ -117,7 +117,7 @@ def read(path: str | Path, group: str) -> list[dict]:
 if __name__ == "__main__":
     args = sys.argv[1:]
     if not args or "--group" not in args:
-        print("python -m passport.fairness sample.csv --group <column> [--cutoff 55]")
+        print("python -m faydascore.fairness sample.csv --group <column> [--cutoff 55]")
         sys.exit(2)
     cutoff = float(args[args.index("--cutoff") + 1]) if "--cutoff" in args else 55
     print(json.dumps(report(read(args[0], args[args.index("--group") + 1]), cutoff), indent=1))

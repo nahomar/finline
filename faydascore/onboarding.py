@@ -1,7 +1,7 @@
 """Self-serve onboarding: an institution connects itself, in days.
 
 Built for two uses:
-  - in the passport: connecting a new lender
+  - in FaydaScore: connecting a new lender
   - FaydaVerse challenge 02: connecting a bank or company to Fayda takes about 14 days today;
     the aim is a guided path from request to go-live, with a test area and answers in one
     place, so that staff handle only the exceptions
@@ -177,7 +177,7 @@ def check_live(url: str, api_key: str, *, allow_local: bool = False, transport=N
     address = urlparse(url)
     local = address.hostname in ("localhost", "127.0.0.1", "::1")
     if not address.hostname or address.username or address.password:
-        return {"passed": False, "people": 0, "problems": ["Give an address like https://records.yourbank.et/passport"]}
+        return {"passed": False, "people": 0, "problems": ["Give an address like https://records.yourbank.et/faydascore"]}
     if address.scheme != "https" and not (allow_local and local and address.scheme == "http"):
         return {"passed": False, "people": 0, "problems": ["The address must start with https://"]}
     base, pin = url.rstrip("/"), {}

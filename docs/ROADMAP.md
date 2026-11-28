@@ -7,7 +7,7 @@ order from the start. Dates are from general knowledge and are approximate.
 | US step | What it solved | In this product |
 | --- | --- | --- |
 | Local credit bureaus merge into national ones (1960s to 1970s) | A lender in one city could not see loans made in another | **Built.** Connectors let any lender answer for its own records |
-| Fair Credit Reporting Act (1970) | Files were secret and often wrong. People gained the right to see their file and dispute errors | **Built.** A person can see their passport, see who looked, and dispute an entry. The lender has 30 days to answer |
+| Fair Credit Reporting Act (1970) | Files were secret and often wrong. People gained the right to see their file and dispute errors | **Built.** A person can see their record, see who looked, and dispute an entry. The lender has 30 days to answer |
 | Equal Credit Opportunity Act (1974) | Lenders used sex, race and marital status. The law banned that and required reasons for refusals | **Built.** Repayment facts only, and every score carries its reasons |
 | One reporting format for all lenders (Metro, later Metro 2) | Every lender sent data in a different shape | **Built.** One common record format, live or by daily file |
 | FICO score (1989) | Each lender judged files by hand, slowly and unevenly | **Built.** Points table v1, then a scorecard fitted on real loans (v2) |
