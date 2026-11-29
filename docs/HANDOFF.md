@@ -9,7 +9,18 @@ at one lender is shown to the next lender as a score with reasons. Records stay 
 The application answers challenge 03. The same code also carries the measures for challenge 02
 (institutions connect in days) and challenge 01 (failed checks resolved), which is the selling point.
 
-## State today (version 0.18)
+## State today (version 0.19)
+
+Added in 0.19: the product screens (198 tests). `/app` is the borrower app, phone first (Home, Requests, Activity,
+Loans, More), every word from the translation tables (64 new `app.*` keys, English and draft Amharic); requests show
+what the lender would see and which Fayda details it asks for. `/console` is the lender console: staff sign in with
+their own accounts (`finline/staff.py`: scrypt-hashed passwords, 5 wrong tries lock 15 minutes, 8-hour sessions,
+officer and manager roles, a lender keeps at least one manager, switched-off staff are signed out at once); a new
+check waits live for the applicant; one decision screen; requests, disputes and team. Every check records which
+staff member ran it; the console never keeps a Fayda number. Also: Fayda sign-in now returns to the page it started
+from (`/me` or `/app` only), loan and signed-copy dates come in the Ethiopian calendar too, and in the demo a waiting
+request carries its code so the app can show it. Not yet: password reset, two-factor sign-in, testing with real
+borrowers and loan officers.
 
 Added in 0.18: wider data and several servers (195 tests). Payment providers (utilities, Equb platforms, SACCOs,
 schools, landlords: `finline/payments.py`) answer, never ask, when a consent includes regular payments; the lender

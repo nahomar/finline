@@ -42,11 +42,11 @@ pip install -r requirements.txt
 uvicorn finline.api:app --reload
 ```
 
-With no `FINLINE_SECRET` set it starts in demo mode. Open http://127.0.0.1:8000 for the demo, /lender for the lender screen, /me for a person's own record and /connect for a lender connecting itself. It starts with two made-up lenders and five
+With no `FINLINE_SECRET` set it starts in demo mode. Open http://127.0.0.1:8000 for the demo, /app for the borrower app, /console for the lender console (made-up staff accounts are shown on its sign-in page), /lender for the lender screen, /me for a person's own record and /connect for a lender connecting itself. It starts with two made-up lenders and five
 made-up applicants. Interactive API pages are at http://127.0.0.1:8000/docs.
 
 ```bash
-python -m pytest -q          # 195 automated tests
+python -m pytest -q          # 198 automated tests
 python -m finline.backtest  # scoring check on made-up borrowers
 python -m finline.train --help   # fit a scorecard on a lender's real past loans
 python -m finline.bench     # speed: people scored per second
@@ -105,6 +105,8 @@ people who defaulted 2.9 times as often as average.
 | Forms filled from Fayda | Built (0.17), the way Singapore's Myinfo works. In the demo the details are made up. The real route asks Fayda's own sign-in page (eSignet) for exactly the details a consent names; it is written to eSignet's published claims and tested against a fake eSignet only |
 | Wider data: regular payments | Built (0.18): utilities, Equb platforms, SACCOs, schools and landlords can answer as payment providers (`finline/payments.py`) under a consent that includes regular payments; the lender sees months covered and payments on time, late and unpaid, per kind, beside the score. Two made-up providers in the demo; no real provider connected and no HTTP provider connector yet |
 | Several servers | Measured (0.18): several server processes sharing one PostgreSQL never fork the audit trail; 4 processes on one MacBook made about 450 full checks a second. All sign-in state, including Fayda's released details, is in the database. Beyond about 4 servers the one database-wide write lock is the limit (`docs/AT_SCALE.md`) |
+| Borrower app | Built (0.19, `/app`): phone first, with Home (score and reasons), Requests (each request with what the lender would see and which Fayda details it asks for; agree with the code or decline), Activity, Loans and More (language, how to improve, signed copy, complaint). Every word comes from the translation tables (English, draft Amharic). Meant to live inside an app such as EthioShare or telebirr; not yet tested with borrowers |
+| Lender console | Built (0.19, `/console`): staff sign-in with roles, a new check that waits for the applicant live, one decision screen (score, reasons, default rate, suggested limit, regular payments, the Fayda form, warnings, approve or decline with the notice), requests, disputes and team. The demo accounts are made up. No password reset, two-factor sign-in or single sign-on with a bank's own staff system yet |
 | Dates | Shown to people in the Ethiopian calendar |
 | Lender that was down | Remembered and retried by `python -m finline.jobs`, run on a timer |
 | Sign-ins | Kept in the database, so a restart does not sign people out. The Fayda number is not stored with them |
@@ -138,6 +140,10 @@ people who defaulted 2.9 times as often as average.
   every alert check. An alert consent can never be used for a check, nor an application consent for alerts.
   Alerts are for looking after the loan, never for unsolicited offers of credit (FCP/01/2020 Art. 5.3.8).
 - A lender can ask only if it also answers.
+- People at a lender sign in to the console with their own accounts (officer or manager), never a shared key.
+  Passwords are kept only as scrypt hashes; five wrong tries lock an account for 15 minutes; a person who is switched
+  off is signed out at once; a lender keeps at least one manager. Every check records which staff member ran it.
+  The console never keeps a Fayda number: staff type it from the application each time.
 - The Fayda number is never stored, only a keyed fingerprint of it.
 - Loan details are fetched, scored and discarded. No copy of anyone's loan history is kept. In real use the
   service will not hold a lender's daily file: a lender with only a file runs the connector in its own building.

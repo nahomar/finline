@@ -40,7 +40,21 @@ from .service import CheckResult, FinlineError, FinlineService
 from .sessions import Sessions
 from .identity_share import from_esignet
 from .payments import InMemoryProvider
+from .staff import Staff, StaffError
 from .synth import DEMO_DETAILS, demo_payments, demo_people
+
+# Made-up lender console accounts for the demo only (Bank B). Never used outside demo mode.
+DEMO_STAFF = [("officer@bankb", "Hanna (made-up loan officer)", "officer", "demo-officer-pass"),
+              ("manager@bankb", "Yonas (made-up branch manager)", "manager", "demo-manager-pass")]
+_DEMO_HASHES: dict[str, str] = {}
+
+
+def _demo_hash(password: str) -> str:
+    """scrypt is slow on purpose; the made-up demo passwords are hashed once per process."""
+    if password not in _DEMO_HASHES:
+        from .staff import hash_password
+        _DEMO_HASHES[password] = hash_password(password)
+    return _DEMO_HASHES[password]
 
 WEB = Path(__file__).resolve().parent.parent / "web"
 SESSION_MINUTES = 10
@@ -83,6 +97,22 @@ class DirectoryRequest(BaseModel):
 
 class DecisionRequest(BaseModel):
     approved: bool
+
+
+class StaffLogin(BaseModel):
+    username: str = Field(min_length=1, max_length=80)
+    password: str = Field(min_length=1, max_length=200)
+
+
+class StaffAdd(BaseModel):
+    username: str = Field(min_length=1, max_length=80)
+    name: str = Field(min_length=1, max_length=120)
+    role: str = Field(pattern="^(officer|manager)$")
+    password: str = Field(min_length=10, max_length=200)
+
+
+class StaffActive(BaseModel):
+    active: bool
 
 
 class CheckRequest(BaseModel):
@@ -347,6 +377,7 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
     deadlines.configure(holidays or "")
     pilot = PilotLog(store.db, salt=keyring.secret, explore_share=explore_share, explore_lenders=explore_lenders)
     sessions = Sessions(store.db, keyring, SESSION_MINUTES)
+    staff = Staff(store.db)   # lender console accounts (staff.py)
     tickets = Sessions(store.db, keyring, 2, table="login_tickets")           # the hop back from Fayda's sign-in page
     offers = Sessions(store.db, keyring, 10, table="credential_offers")       # a wallet's one-use code
     vc_tokens = Sessions(store.db, keyring, 5, table="credential_tokens")     # a wallet's short access token
@@ -372,6 +403,9 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
         service.register_lender(InMemoryLender(
             "lender-a", "Digital Lender A", {fin: p["loans"] for fin, p in people.items()}))
         service.register_lender(InMemoryLender("lender-b", "Bank B"))
+        for username, name, role, password in DEMO_STAFF:   # made-up console accounts for Bank B
+            if not store.db.execute("SELECT 1 FROM staff WHERE username = ?", (username,)).fetchone():
+                staff.add("lender-b", username, name, role, password, pw_hash=_demo_hash(password))
         for provider_id, made_up in demo_payments(date.today()).items():   # wider data: made-up payment providers
             service.register_provider(InMemoryProvider(provider_id, made_up["name"], made_up["accounts"]))
         keys.update({_hash_key("demo-key-a"): "lender-a", _hash_key("demo-key-b"): "lender-b",
@@ -392,9 +426,10 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
         if not issuer_pem:
             log.warning("Signed records use a key derived from the secret. Set FINLINE_ISSUER_KEY to an Ed25519 key.")
 
-    app = FastAPI(title="FINline", version="0.18.0")
+    app = FastAPI(title="FINline", version="0.19.0")
     app.state.service, app.state.pilot, app.state.identity, app.state.demo = service, pilot, identity, demo
     app.state.cases, app.state.onboarding, app.state.sessions = cases, onboarding, sessions
+    app.state.staff = staff
     app.state.records, app.state.calibrations, app.state.sign_ins = records, calibrations, sign_ins
 
     @app.middleware("http")
@@ -425,15 +460,28 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
         lender_id, _, role = entry.partition(":")
         return lender_id, role or "manager"
 
-    def caller(x_lender_key: str = Header(default="")) -> tuple[str, str]:
-        return _who(x_lender_key)
+    def console_staff(authorization: str = Header(default="")) -> dict | None:
+        """The staff member signed in to the lender console, if the call carries their session."""
+        return staff.who(authorization[7:]) if authorization.startswith("Bearer ") else None
 
-    def lender(x_lender_key: str = Header(default="")) -> str:
-        return _who(x_lender_key)[0]
+    def _who_any(x_lender_key: str, authorization: str) -> tuple[str, str]:
+        """A lender's system sends its key; a person at the lender sends their console session."""
+        if x_lender_key:
+            return _who(x_lender_key)
+        member = console_staff(authorization)
+        if member is None:
+            raise HTTPException(401, {"code": "bad_key", "message": "Sign in to the console, or send a lender key."})
+        return member["lender_id"], member["role"]
 
-    def manager(x_lender_key: str = Header(default="")) -> str:
+    def caller(x_lender_key: str = Header(default=""), authorization: str = Header(default="")) -> tuple[str, str]:
+        return _who_any(x_lender_key, authorization)
+
+    def lender(x_lender_key: str = Header(default=""), authorization: str = Header(default="")) -> str:
+        return _who_any(x_lender_key, authorization)[0]
+
+    def manager(x_lender_key: str = Header(default=""), authorization: str = Header(default="")) -> str:
         """Officers run checks. Only managers see money, quality reports and declare forbearance."""
-        lender_id, role = _who(x_lender_key)
+        lender_id, role = _who_any(x_lender_key, authorization)
         if role != "manager":
             raise HTTPException(403, {"code": "role", "message": "This needs a manager's key."})
         return lender_id
@@ -493,12 +541,21 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
     def person_screen():
         return FileResponse(WEB / "me.html")
 
+    @app.get("/app")
+    def borrower_app():
+        """The borrower app: phone first, the way a person would use FINline inside EthioShare or telebirr."""
+        if not (WEB / "app.html").exists():
+            raise HTTPException(404, {"code": "no_page", "message": "The app is not built yet."})
+        return FileResponse(WEB / "app.html")
+
     @app.get("/v1/labels")
     def page_labels(page: str = "me", language: str = "en") -> dict:
         """Every label a page shows, in one language. Lines not yet written fall back to English."""
         from .i18n import labels
-        if page not in ("me",):
+        if page not in ("me", "app"):
             raise HTTPException(404, {"code": "no_page", "message": "No labels for that page."})
+        if page == "app":   # the borrower app (/app) uses the person's-page labels and its own
+            return {**labels("me", language), **labels("app", language)}
         return labels(page, language)
 
     @app.get("/v1/languages")
@@ -547,10 +604,12 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
         return out
 
     @app.post("/v1/checks")
-    def run_check(body: CheckRequest, lender_id: str = Depends(lender), x_staff_id: str = Header(default="")) -> dict:
+    def run_check(body: CheckRequest, lender_id: str = Depends(lender), x_staff_id: str = Header(default=""),
+                  member: dict | None = Depends(console_staff)) -> dict:
         try:
             c = service.check(body.fin, lender_id, body.consent_id, sim_changed_days=body.sim_changed_days,
-                              amount_requested=body.amount_requested, staff=x_staff_id or None)
+                              amount_requested=body.amount_requested,
+                              staff=(member or {}).get("staff_id") or x_staff_id or None)
         except FinlineError as exc:
             raise fail(exc)
         used_model = service.thin_file_model if c.thin_file else service.model
@@ -789,7 +848,7 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
             "note": "" if result.usable else t("me.no_history", language),
             "reasons": [{"code": x.code, "points": x.points, "text": x.text_in(language),
                          "plain": reason_phrase(x.code, language, x.points)} for x in result.reasons],
-            "loans": [l.to_dict() for l in loans],
+            "loans": [{**l.to_dict(), "opened_shown": show_when(l.opened.isoformat(), language)} for l in loans],
             "decisions": decisions,
             "model": result.model,
             "how_to_improve": service.tips(result, language),
@@ -862,9 +921,14 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
     def me_consents(fin: str = Depends(person), language: str = "en") -> list[dict]:
         """Every lender allowed to see the record, for what and until when, with a withdraw for each."""
         from .i18n import show_when
-        return [{**c, "until_shown": show_when(c["expires_at"], language),
-                 "scope_shown": scope_text(service.store.get(c["consent_id"]), language, "me")}
-                for c in service.my_consents(fin)]
+        out = []
+        for c in service.my_consents(fin):
+            consent = service.store.get(c["consent_id"])
+            row = {**c, "until_shown": show_when(c["expires_at"], language), "scope_shown": scope_text(consent, language, "me")}
+            if demo and peek and c["status"] == "pending":   # demo only: in real use the code arrives by text message
+                row["demo_code"] = peek(consent.txn_id)
+            out.append(row)
+        return out
 
     # ---- the consent as a standard, signed record (consent_record.py, docs/CONSENT.md) ---------------
     def consent_record_json(consent) -> dict:
@@ -874,6 +938,85 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
         return {"record": record, "signed": consent_record.sign(record, records.key, records.kid),
                 "status": consent_record.status(consent), "checks_used": service.checks_used(consent),
                 "check_key_at": f"{issuer_url}/.well-known/jwt-vc-issuer"}
+
+    # ---- the lender console: staff accounts (staff.py) -----------------------------------------------
+    def staff_fail(exc: StaffError) -> HTTPException:
+        status = {"bad_login": 401, "locked": 429, "taken": 409, "no_staff": 404, "last_manager": 409}.get(exc.code, 400)
+        return HTTPException(status, {"code": exc.code, "message": exc.message})
+
+    @app.post("/v1/console/login")
+    def console_login(body: StaffLogin) -> dict:
+        try:
+            got = staff.login(body.username, body.password)
+        except StaffError as exc:
+            raise staff_fail(exc)
+        store.log("staff_signed_in", lender_id=got["lender_id"], detail={"staff": got["staff_id"]})
+        return {**got, "lender": getattr(service.lenders.get(got["lender_id"]), "name", got["lender_id"])}
+
+    @app.post("/v1/console/logout")
+    def console_logout(authorization: str = Header(default="")) -> dict:
+        if authorization.startswith("Bearer "):
+            staff.logout(authorization[7:])
+        return {"signed_out": True}
+
+    @app.get("/v1/console/me")
+    def console_me(member: dict | None = Depends(console_staff)) -> dict:
+        if member is None:
+            raise HTTPException(401, {"code": "no_session", "message": "Sign in to the console."})
+        return {**member, "lender": getattr(service.lenders.get(member["lender_id"]), "name", member["lender_id"])}
+
+    @app.get("/v1/console/team")
+    def console_team(lender_id: str = Depends(manager)) -> list[dict]:
+        return staff.team(lender_id)
+
+    @app.post("/v1/console/team")
+    def console_add(body: StaffAdd, lender_id: str = Depends(manager), member: dict | None = Depends(console_staff)) -> dict:
+        try:
+            staff_id = staff.add(lender_id, body.username, body.name, body.role, body.password)
+        except StaffError as exc:
+            raise staff_fail(exc)
+        store.log("staff_added", lender_id=lender_id, detail={"staff": staff_id, "role": body.role,
+                                                               "by": (member or {}).get("staff_id")})
+        return {"staff_id": staff_id}
+
+    @app.post("/v1/console/team/{staff_id}/active")
+    def console_active(staff_id: str, body: StaffActive, lender_id: str = Depends(manager),
+                       member: dict | None = Depends(console_staff)) -> dict:
+        try:
+            staff.set_active(lender_id, staff_id, body.active)
+        except StaffError as exc:
+            raise staff_fail(exc)
+        store.log("staff_active" if body.active else "staff_switched_off", lender_id=lender_id,
+                  detail={"staff": staff_id, "by": (member or {}).get("staff_id")})
+        return {"staff_id": staff_id, "active": body.active}
+
+    @app.get("/v1/lender/requests")
+    def lender_requests(lender_id: str = Depends(lender), limit: int = 50) -> list[dict]:
+        """This lender's recent consent requests and where each stands. No Fayda numbers: FINline never keeps
+        them, so to run a check the lender's staff type the applicant's number again from the application."""
+        rows = store.db.execute("SELECT id FROM consents WHERE lender_id = ? ORDER BY created_at DESC LIMIT ?",
+                                (lender_id, max(1, min(limit, 200)))).fetchall()
+        out = []
+        for r in rows:
+            c = store.get(r["id"])
+            decided = store.db.execute("SELECT detail FROM audit WHERE event = 'decision' AND consent_id = ? "
+                                       "ORDER BY seq DESC LIMIT 1", (c.id,)).fetchone()
+            out.append({"consent_id": c.id, "purpose": c.purpose, "kind": c.kind, "status": consent_record.status(c),
+                        "requested_at": c.created_at.isoformat(), "valid_until": c.expires_at.isoformat(),
+                        "checks_used": service.checks_used(c), "max_checks": c.max_checks,
+                        "decision": (json.loads(decided["detail"]).get("approved") if decided else None),
+                        "identity_fields": list(c.identity_fields), "regular_payments": "regular_payments" in c.extra_data})
+        return out
+
+    @app.get("/demo/console-accounts")
+    def demo_console_accounts() -> list[dict]:
+        if not demo:
+            raise HTTPException(404)
+        return [{"username": u, "password": pw, "role": role, "lender": "Bank B"} for u, _, role, pw in DEMO_STAFF]
+
+    @app.get("/console")
+    def console_page():
+        return FileResponse(WEB / "console.html")
 
     @app.get("/v1/consents/{consent_id}/identity")
     def lender_identity(consent_id: str, lender_id: str = Depends(lender)) -> dict:
@@ -1222,8 +1365,9 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
         return {**out, "check_key_at": f"{issuer_url}/.well-known/jwt-vc-issuer"}
 
     @app.get("/v1/me/credentials")
-    def me_credentials(fin: str = Depends(person)) -> list[dict]:
-        return records.list_for(service._keys(fin))
+    def me_credentials(fin: str = Depends(person), language: str = "en") -> list[dict]:
+        from .i18n import show_when
+        return [{**r, "issued_shown": show_when(r["issued_at"], language)} for r in records.list_for(service._keys(fin))]
 
     @app.post("/v1/me/credentials/{record_id}/stop")
     def me_stop_credential(record_id: str, fin: str = Depends(person)) -> dict:
@@ -1327,14 +1471,15 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
 
     # ---- Sign in with Fayda (eSignet) --------------------------------------------------------
     @app.get("/v1/me/fayda/start")
-    def fayda_start(language: str = "am", consent: str = ""):
+    def fayda_start(language: str = "am", consent: str = "", back: str = "/me"):
         """consent: start the sign-in to agree to this request. If it asks Fayda for details for the lender's form,
         Fayda's page asks the person for exactly those, as Singpass does for Myinfo."""
         if esignet is None:
             raise HTTPException(404, {"code": "fayda_sign_in_off", "message": "Sign in with Fayda is not connected yet."})
         wanted = service.store.get(consent) if consent else None
         extra = wanted.identity_fields if wanted is not None and wanted.status == "pending" else ()
-        state, nonce, verifier = sign_ins.start(consent_id=wanted.id if wanted is not None else None)
+        back = back if back in ("/me", "/app") else "/me"   # only FINline's own pages: never an open redirect
+        state, nonce, verifier = sign_ins.start(consent_id=wanted.id if wanted is not None else None, return_to=back)
         try:
             url = esignet.authorize_url(state, nonce, verifier, ui_locales=f"{language if language in ('am', 'en') else 'am'} en",
                                         extra_claims=extra)
@@ -1349,13 +1494,13 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
         found = sign_ins.take(state) if state else None
         if error or not code or found is None:
             return RedirectResponse("/me#fayda=failed", status_code=302)
-        nonce, verifier, for_consent = found
+        nonce, verifier, for_consent, back = found
         try:
             claims = esignet.exchange(code, verifier, nonce)
             fin = esignet.fin(claims)
         except ESignetError as exc:
             log.warning("Sign in with Fayda failed: %s", exc)
-            return RedirectResponse("/me#fayda=failed", status_code=302)
+            return RedirectResponse(f"{back}#fayda=failed", status_code=302)
         store.log("fayda_sign_in", fin_key=service._key(fin))
         agree = ""
         if for_consent:
@@ -1365,7 +1510,7 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
             agree = f"&agree={for_consent}"
         # A short one-use ticket in the page address (after #, so it is never sent to a server);
         # the page swaps it at once for a session.
-        return RedirectResponse(f"/me#ticket={tickets.start(fin, method='fayda_sign_in')}{agree}", status_code=302)
+        return RedirectResponse(f"{back}#ticket={tickets.start(fin, method='fayda_sign_in')}{agree}", status_code=302)
 
     @app.post("/v1/me/session/ticket")
     def me_session_ticket(body: TicketRequest) -> dict:

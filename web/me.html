@@ -22,7 +22,7 @@
 <body>
 <header class="topbar"><div class="shell">
   <a class="brand" href="/" aria-label="FINline"><svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#0b6e4f"/><path d="M7 21.5 12.5 16.5 17.5 19.5 24.5 11" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="24.5" cy="11" r="2.7" fill="#f2c14e"/></svg><span>FIN<b>line</b></span></a>
-  <nav class="nav" aria-label="Screens"><a href="/">Demo: one check</a><a href="/lender">Lender screen</a><a href="/me" aria-current="page">My record</a><a href="/connect">Connect a lender</a></nav>
+  <nav class="nav" aria-label="Screens"><a href="/">Demo: one check</a><a href="/lender">Lender screen</a><a href="/me" aria-current="page">My record</a><a href="/connect">Connect a lender</a><a href="/app">Borrower app</a><a href="/console">Lender console</a></nav>
 </div></header>
 
 <div class="shell page-head">
@@ -129,7 +129,7 @@ async function show() {
       p.loans.map(l => {
         const paid = l.instalments.filter(i => i.paid).length, total = l.instalments.length || 1;
         return `<tr><td data-th="${esc(W.col_lender)}">${esc(name(l.lender_id))}</td><td class="muted" data-th="${esc(W.col_loan)}">${esc(l.loan_id)}</td>
-          <td class="n" data-th="${esc(W.col_amount)}">${Number(l.principal).toLocaleString()}</td><td data-th="${esc(W.col_opened)}">${esc(l.opened)}</td>
+          <td class="n" data-th="${esc(W.col_amount)}">${Number(l.principal).toLocaleString()}</td><td data-th="${esc(W.col_opened)}">${esc(l.opened_shown || l.opened)}</td>
           <td data-th="${esc(W.col_payments)}"><div>${esc(fmt(W.paid_of, { paid, total: l.instalments.length }))}<span class="prog"><i style="width:${Math.round(100 * paid / total)}%"></i></span></div></td>
           <td data-th="${esc(W.col_status)}"><div><span class="badge ${STATUS[l.status] ?? ""}">${esc(W["status." + l.status] || l.status)}</span>${l.role === "guarantor" ? " " + esc(W.guarantor) : ""}${l.group_id ? " " + esc(W.group) : ""}</div></td></tr>`;
       }).join("")
@@ -215,8 +215,8 @@ const FACTS = ["score", "band", "reasons", "loans_repaid", "on_time_percent", "l
 const factName = d => { try { return JSON.parse(atob(d.replace(/-/g, "+").replace(/_/g, "/")))[1]; } catch { return ""; } };
 let record = null;
 async function showRecords() {
-  const list = await call("GET", "/v1/me/credentials", null, { Authorization: "Bearer " + token });
-  $("records").innerHTML = list.map(r => `<li>${esc(r.issued_at.slice(0, 10))} · <span class="muted">${esc(r.jti.slice(0, 8))}</span>${r.stopped ? " · " + esc(W.wallet_stopped) : ""}${
+  const list = await call("GET", "/v1/me/credentials?language=" + $("lang").value, null, { Authorization: "Bearer " + token });
+  $("records").innerHTML = list.map(r => `<li>${esc(r.issued_shown || r.issued_at.slice(0, 10))} · <span class="muted">${esc(r.jti.slice(0, 8))}</span>${r.stopped ? " · " + esc(W.wallet_stopped) : ""}${
     r.working ? ` <button class="plain sm" data-stop="${esc(r.jti)}">${esc(W.wallet_stop)}</button>` : ""}</li>`).join("");
 }
 function sharedText() {

@@ -1,0 +1,348 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lender console · FINline</title>
+<link rel="icon" href="/assets/mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/assets/finline.css">
+<style>
+  body { background: var(--bg); }
+  .shell-c { display: grid; grid-template-columns: 248px minmax(0, 1fr); min-height: 100vh; }
+  .side { background: var(--surface); border-right: 1px solid var(--line); padding: 18px 14px; display: flex; flex-direction: column; gap: 6px;
+    position: sticky; top: 0; height: 100vh; }
+  .side .brand { margin: 2px 6px 16px; }
+  .side .who-is { font-size: .78rem; color: var(--quiet); margin: 0 8px 14px; line-height: 1.4; }
+  .side .who-is b { display: block; color: var(--ink); font-size: .9rem; }
+  .side a.nav-i { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 10px; color: var(--ink-2); text-decoration: none;
+    font-weight: 550; font-size: .92rem; }
+  .side a.nav-i svg { width: 18px; height: 18px; flex: none; }
+  .side a.nav-i:hover { background: var(--surface-2); }
+  .side a.nav-i[aria-current="page"] { background: var(--brand-soft); color: var(--brand); }
+  .side .foot-i { margin-top: auto; border-top: 1px solid var(--line); padding-top: 12px; }
+  .main-c { padding: 28px 32px 60px; max-width: 1080px; width: 100%; }
+  .main-c h1 { font-size: 1.55rem; margin: 6px 0 4px; letter-spacing: -.015em; }
+  .main-c .lead { color: var(--quiet); margin: 0 0 22px; }
+  .login-wrap { min-height: 100vh; display: grid; place-items: center; padding: 20px; }
+  .login { width: 100%; max-width: 400px; }
+  .login .brand { justify-content: center; margin-bottom: 18px; font-size: 1.3rem; }
+  .applicant { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+  .applicant .fin { font: 600 1.05rem var(--mono); letter-spacing: .06em; }
+  .spinner { width: 18px; height: 18px; border-radius: 50%; border: 2.5px solid var(--line-2); border-top-color: var(--brand); animation: spin 0.9s linear infinite; flex: none; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .waiting { display: flex; gap: 12px; align-items: center; font-weight: 550; }
+  .decide { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 18px; padding-top: 18px; border-top: 1px solid var(--line); }
+  .decide button { margin: 0; }
+  .kpis { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); margin: 14px 0 0; }
+  .menu-btn { display: none; }
+  @media (max-width: 860px) {
+    .shell-c { grid-template-columns: 1fr; }
+    .side { position: static; height: auto; flex-direction: row; flex-wrap: wrap; align-items: center; padding: 10px 12px; border-right: 0; border-bottom: 1px solid var(--line); }
+    .side .brand { margin: 0 8px 0 0; } .side .who-is { display: none; } .side .foot-i { margin: 0 0 0 auto; border: 0; padding: 0; }
+    .side a.nav-i { padding: 8px 10px; font-size: .85rem; } .side a.nav-i span { display: none; } .side a.nav-i[aria-current="page"] span { display: inline; }
+    .main-c { padding: 20px 14px 50px; }
+  }
+</style>
+</head>
+<body>
+<div id="loginView" class="login-wrap" hidden>
+  <section class="card login">
+    <a class="brand" href="/" aria-label="FINline"><svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#0b6e4f"/><path d="M7 21.5 12.5 16.5 17.5 19.5 24.5 11" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="24.5" cy="11" r="2.7" fill="#f2c14e"/></svg><span>FIN<b>line</b> console</span></a>
+    <h2 style="text-align:center">Sign in</h2>
+    <p class="sub" style="text-align:center;margin-bottom:20px">For staff of a connected lender.</p>
+    <form id="loginForm">
+      <div class="field"><label for="u">User name</label><input id="u" autocomplete="username" required></div>
+      <div class="field"><label for="p">Password</label><input id="p" type="password" autocomplete="current-password" required></div>
+      <button class="block" type="submit">Sign in</button>
+    </form>
+    <div id="loginMsg"></div>
+    <div id="demoAccounts"></div>
+  </section>
+</div>
+
+<div id="appView" class="shell-c" hidden>
+  <aside class="side">
+    <a class="brand" href="/console" aria-label="FINline console"><svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#0b6e4f"/><path d="M7 21.5 12.5 16.5 17.5 19.5 24.5 11" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="24.5" cy="11" r="2.7" fill="#f2c14e"/></svg><span>FIN<b>line</b></span></a>
+    <div class="who-is" id="whoIs"></div>
+    <a class="nav-i" href="#new" data-view="new"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5M11 8v6M8 11h6"/></svg><span>New check</span></a>
+    <a class="nav-i" href="#requests" data-view="requests"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg><span>Requests</span></a>
+    <a class="nav-i" href="#disputes" data-view="disputes"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg><span>Disputes</span></a>
+    <a class="nav-i" href="#team" data-view="team" id="teamLink" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0M16 3.5a4 4 0 0 1 0 8M22 21a7 7 0 0 0-4-6.3"/></svg><span>Team</span></a>
+    <div class="foot-i"><button id="signOut" class="ghost sm">Sign out</button></div>
+  </aside>
+
+  <main class="main-c" id="main"></main>
+</div>
+
+<script src="/assets/finline.js"></script>
+<script>
+// The lender console. Staff sign in with their own account; the session token lives in this tab only.
+// Fayda numbers are typed by staff from the application and kept only in this page's memory: FINline never stores them.
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const FIELDS = { name: "Full name", birthdate: "Date of birth", gender: "Sex", address: "Address", phone_number: "Phone number" };
+let token = sessionStorage.getItem("finline.console") || null, me = null, demo = false, poll = null;
+const work = {};   // consent id -> {fin, demoCode, fields}: this tab only
+
+async function call(method, path, body) {
+  const headers = { "Content-Type": "application/json" };
+  if (token) headers.Authorization = "Bearer " + token;
+  const r = await fetch(path, { method, headers, body: body ? JSON.stringify(body) : undefined });
+  const d = await r.json().catch(() => ({}));
+  if (r.status === 401 && path !== "/v1/console/login") { signedOut(); throw new Error("Your session has ended. Sign in again."); }
+  if (!r.ok) throw new Error(d.detail?.message || "Something went wrong.");
+  return d;
+}
+const msg = (text, kind = "ok") => `<div class="msg ${kind}">${esc(text)}</div>`;
+const masked = fin => "•••• •••• " + String(fin).slice(-4);
+const when = iso => esc(String(iso || "").slice(0, 16).replace("T", " "));
+const badge = (text, kind) => `<span class="badge ${kind}">${esc(text)}</span>`;
+const statusBadge = s => badge(s, s === "active" ? "good" : s === "pending" ? "fair" : "bad");
+
+function signedOut() {
+  token = null; me = null; sessionStorage.removeItem("finline.console"); clearInterval(poll);
+  $("appView").hidden = true; $("loginView").hidden = false;
+}
+
+// ---- sign in ---------------------------------------------------------------------------------
+$("loginForm").onsubmit = async ev => {
+  ev.preventDefault();
+  try {
+    const r = await call("POST", "/v1/console/login", { username: $("u").value, password: $("p").value });
+    token = r.token; sessionStorage.setItem("finline.console", token); $("p").value = "";
+    await start();
+  } catch (e) { $("loginMsg").innerHTML = msg(e.message, "err"); }
+};
+$("signOut").onclick = async () => { await call("POST", "/v1/console/logout").catch(() => {}); signedOut(); };
+
+async function start() {
+  try { me = await call("GET", "/v1/console/me"); } catch { return signedOut(); }
+  $("loginView").hidden = true; $("appView").hidden = false;
+  $("whoIs").innerHTML = `<b>${esc(me.name)}</b>${esc(me.lender)} · ${esc(me.role)}`;
+  $("teamLink").hidden = me.role !== "manager";
+  route();
+}
+window.onhashchange = () => route();
+function route() {
+  if (!me) return;
+  clearInterval(poll);
+  const [view, arg] = (location.hash.slice(1) || "new").split("/");
+  const here = view === "check" ? "new" : view;
+  document.querySelectorAll(".side a.nav-i").forEach(a => a.dataset.view === here ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current"));
+  ({ new: viewNew, requests: viewRequests, disputes: viewDisputes, team: viewTeam, check: viewCheck }[view] || viewNew)(arg);
+}
+
+// ---- new check -------------------------------------------------------------------------------
+function viewNew() {
+  $("main").innerHTML = `<span class="tag">${demo ? "Demo: every person and loan here is made up" : "Live"}</span>
+    <h1>New check</h1><p class="lead">Ask the applicant for consent. They agree on their own phone; nothing reaches you before that.</p>
+    <section class="card"><form id="ask">
+      <div class="row"><div class="grow"><label for="fin">Applicant's Fayda number</label><input id="fin" inputmode="numeric" maxlength="12" pattern="[0-9]{12}" required placeholder="12 digits"></div>
+        <div class="grow"><label for="why">Purpose the applicant will see</label><input id="why" value="Loan application at ${esc(me.lender)}" maxlength="200" required></div></div>
+      <div class="row" style="margin-top:14px"><div class="grow"><label for="months">History to see</label><select id="months"><option value="12">Last 12 months</option><option value="24">Last 24 months</option><option value="36" selected>Last 36 months</option><option value="60">Last 60 months</option></select></div>
+        <div class="grow"><label for="checks">Checks this consent allows</label><select id="checks"><option>1</option><option>2</option><option selected>3</option></select></div></div>
+      <fieldset><legend>Fill the application form from Fayda</legend><div class="checks">${Object.entries(FIELDS).map(([k, v]) =>
+        `<label><input type="checkbox" data-field="${k}" ${["name", "birthdate", "address"].includes(k) ? "checked" : ""}> ${v}</label>`).join("")}</div></fieldset>
+      <fieldset><legend>Wider data, shown beside the score and never in it</legend><div class="checks"><label><input type="checkbox" id="pay" checked> Regular payments: bills, rent, Equb, savings</label></div></fieldset>
+      <button type="submit">Send the request to the applicant</button></form><div id="askOut"></div></section>
+    ${demo ? `<p class="fine">Demo applicants: ${["100000000001 steady repayer", "100000000002 one loan open", "100000000003 often late", "100000000004 overdue", "100000000005 no loans"].join(" · ")}</p>` : ""}`;
+  $("ask").onsubmit = async ev => {
+    ev.preventDefault();
+    const fin = $("fin").value.trim(), fields = [...document.querySelectorAll("[data-field]:checked")].map(i => i.dataset.field);
+    try {
+      const r = await call("POST", "/v1/consents", { fin, purpose: $("why").value, days: 7, history_months: Number($("months").value),
+                                                    max_checks: Number($("checks").value), identity_fields: fields, regular_payments: $("pay").checked });
+      work[r.consent_id] = { fin, demoCode: r.demo_code, fields: r.identity_fields };
+      location.hash = "check/" + r.consent_id;
+    } catch (e) { $("askOut").innerHTML = msg(e.message, "err"); }
+  };
+}
+
+// ---- one applicant: wait, check, decide ---------------------------------------------------------
+async function viewCheck(id) {
+  const w = work[id];
+  if (!w) {   // came from the list: the number is typed again, since FINline does not keep it
+    $("main").innerHTML = `<h1>Continue a request</h1><p class="lead">FINline does not keep Fayda numbers. Type the applicant's number from the application.</p>
+      <section class="card"><form id="again" class="row"><div class="grow"><label for="fin2">Applicant's Fayda number</label><input id="fin2" inputmode="numeric" maxlength="12" pattern="[0-9]{12}" required></div><button type="submit">Continue</button></form></section>`;
+    $("again").onsubmit = ev => { ev.preventDefault(); work[id] = { fin: $("fin2").value.trim(), fields: null }; viewCheck(id); };
+    return;
+  }
+  $("main").innerHTML = `<h1>Applicant</h1><div class="applicant"><span class="fin">${masked(w.fin)}</span><span id="st"></span></div>
+    <div class="stack" style="margin-top:18px"><section class="card" id="consentCard"></section><div id="result"></div></div>`;
+  const refresh = async () => {
+    const r = await call("GET", `/v1/consents/${id}/record`);
+    const rec = r.record;
+    w.fields = rec.data.identity_fields;
+    $("st").innerHTML = statusBadge(r.status);
+    $("consentCard").innerHTML = `<div class="card-head"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6z"/><path d="M9 12l2 2 4-4"/></svg></div>
+        <div><h2>Consent</h2><p class="sub">${esc(rec.purpose.text)}</p></div></div>
+      <dl class="kv"><dt>History</dt><dd>Last ${rec.data.history_months} months</dd><dt>Checks</dt><dd id="checksUsed">${r.checks_used} of ${rec.use.max_checks} used</dd>
+        <dt>Valid until</dt><dd>${when(rec.valid_until)}</dd><dt>Data</dt><dd>${rec.data.categories.map(esc).join(", ")}${rec.data.identity_fields.length ? "; from Fayda: " + rec.data.identity_fields.map(f => FIELDS[f]).join(", ") : ""}</dd>
+        <dt>Agreed</dt><dd>${rec.consent_given ? when(rec.consent_given.at) + " · " + esc(rec.consent_given.method.replaceAll("_", " ")) : "not yet"}</dd></dl>
+      <details class="raw"><summary>Signed consent record</summary><pre class="json">${esc(JSON.stringify(rec, null, 2))}</pre></details>
+      <div id="waitBox"></div>`;
+    if (r.status === "pending") {
+      $("waitBox").innerHTML = `<div class="form-box"><div class="waiting"><span class="spinner"></span>Waiting for the applicant to agree on their own phone…</div>
+        ${w.demoCode ? `<p class="fine">Demo only: the applicant's code is <b>${esc(w.demoCode)}</b>. <button id="playPhone" class="plain sm">Play the applicant's phone</button> or open <a href="/app" target="_blank">the borrower app</a>.</p>` : ""}</div>`;
+      if ($("playPhone")) $("playPhone").onclick = async () => {
+        await fetch("/ussd", { method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ sessionId: "console-" + id, phoneNumber: "demo", fin: w.fin, text: "1*" + w.demoCode, language: "en" }) });
+        refresh();
+      };
+    } else if (r.status === "active") {
+      clearInterval(poll);
+      $("waitBox").innerHTML = `<div class="row" style="margin-top:14px">${w.fields?.length ? '<button id="fill" class="plain">Fill the form from Fayda</button>' : ""}
+        <button id="run" ${r.checks_used >= rec.use.max_checks ? "disabled" : ""}>Run the check</button></div><div id="formOut"></div>`;
+      $("run").onclick = () => runCheck(id, w);
+      if ($("fill")) $("fill").onclick = () => fill(id, w);
+    } else {
+      clearInterval(poll);
+      $("waitBox").innerHTML = msg(`This consent is ${r.status}. Ask the applicant again with a new check.`, "warn");
+    }
+    return r.status;
+  };
+  try {
+    if (await refresh() === "pending") poll = setInterval(() => refresh().catch(() => clearInterval(poll)), 3000);
+  } catch (e) { $("consentCard").innerHTML = msg(e.message, "err"); }
+}
+
+async function fill(id, w) {
+  try {
+    const d = await call("GET", `/v1/consents/${id}/identity`);
+    $("formOut").innerHTML = `<div class="form-box"><b>Application form</b><div class="grid2">${w.fields.map(f =>
+      `<div><label>${FIELDS[f]}</label><input readonly value="${esc(d.details[f] ?? "")}" placeholder="Not given">${d.details[f] ? '<span class="verified">Verified by Fayda</span>' : ""}</div>`).join("")}</div>
+      <p class="fine">${esc(d.note)}</p></div>`;
+    $("fill").disabled = true;
+  } catch (e) { $("formOut").innerHTML = msg(e.message, "err"); }
+}
+
+function paymentsView(p) {
+  if (!p) return "";
+  const rows = p.kinds.length ? p.kinds.map(k => {
+    const share = k.due ? k.on_time / k.due : 0, up = share >= 0.9;
+    return `<li class="${up ? "up" : "down"}"><span>${esc(k.text)} <span class="muted">· ${k.providers.map(esc).join(", ")}</span></span>
+      <span class="pts ${up ? "up" : "down"}">${Math.round(100 * share)}%</span><span class="bar"><i style="width:${Math.round(100 * share)}%"></i></span></li>`;
+  }).join("") : `<li><span class="muted">No regular payments found at the connected providers.</span></li>`;
+  return `<section class="card"><div class="card-head"><div class="ico gold"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="5" width="18" height="15" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg></div>
+    <div><h2>Regular payments</h2><p class="sub">Since ${esc(p.from)}. ${esc(p.note)}</p></div></div><ul class="reasons">${rows}</ul></section>`;
+}
+
+async function runCheck(id, w) {
+  $("run").disabled = true;
+  try {
+    const r = await call("POST", "/v1/checks", { fin: w.fin, consent_id: id });
+    const dr = r.default_rate, lim = r.suggested_limit;
+    $("result").innerHTML = `<section class="card">
+      ${r.usable ? `<div class="score">${FIN.gauge(r.score, r.band, `Score ${Number(r.score)} out of 100`, "out of 100")}
+        <div class="score-text"><span class="badge ${esc(r.band)}">${esc(r.band)}</span><p class="sub">Repayment facts only, with the points each reason added or took away.</p>${FIN.reasons(r.reasons, esc)}</div></div>`
+        : msg(r.note, "warn")}
+      <div class="kpis">
+        ${dr ? `<div class="tile"><b>${Math.round(100 * dr.default_rate)}%</b><span>Likely not to repay (${Math.round(100 * dr.low)}–${Math.round(100 * dr.high)}%)${dr.checked_in_ethiopia ? "" : ", not yet checked on Ethiopian loans"}</span></div>` : ""}
+        ${lim && lim.amount ? `<div class="tile"><b>${Number(lim.amount).toLocaleString()} birr</b><span>Suggested first limit</span></div>` : ""}
+        <div class="tile"><b>${r.loans_open_elsewhere}</b><span>Loans open elsewhere</span></div>
+        <div class="tile"><b>${r.lenders_answered} of ${r.lenders_asked}</b><span>Lenders that answered</span></div>
+        <div class="tile"><b>${r.consent.checks_used} of ${r.consent.max_checks}</b><span>Checks on this consent</span></div>
+      </div>
+      ${r.signals.map(x => msg("Check before lending: " + x.text, "warn")).join("")}
+      ${lim && lim.basis ? `<p class="fine">${esc(lim.basis.join(" "))} ${esc(lim.note)}</p>` : ""}
+      ${dr ? `<p class="fine">${esc(dr.measured_on)}</p>` : ""}
+      <p class="fine">${esc(r.advice_only)}</p>
+      <div class="decide"><button id="approve">Approve</button><button id="decline" class="plain">Decline and send the notice</button></div><div id="decideOut"></div>
+    </section>${paymentsView(r.regular_payments)}`;
+    if ($("checksUsed")) $("checksUsed").textContent = `${r.consent.checks_used} of ${r.consent.max_checks} used`;
+    $("approve").onclick = () => decide(id, true);
+    $("decline").onclick = () => decide(id, false);
+  } catch (e) { $("result").innerHTML = msg(e.message, "err"); $("run").disabled = false; }
+}
+
+async function decide(id, approved) {
+  try {
+    const d = await call("POST", `/v1/consents/${id}/decision`, { approved });
+    $("approve").disabled = $("decline").disabled = true;
+    $("decideOut").innerHTML = approved ? msg("Approved. Recorded in the applicant's own record.")
+      : msg("Declined. This notice goes to the applicant by text message, in their language:") +
+        `<div class="form-box">${esc(d.notice_for_the_person?.text || d.notice?.en || "")}</div>
+         <p class="fine">The applicant can ask for a person at ${esc(me.lender)} to review the decision; it arrives as a case.</p>`;
+  } catch (e) { $("decideOut").innerHTML = msg(e.message, "err"); }
+}
+
+// ---- lists -----------------------------------------------------------------------------------
+async function viewRequests() {
+  $("main").innerHTML = `<h1>Requests</h1><p class="lead">Your consent requests and where each stands. Fayda numbers are not kept: continuing a request asks for the number again.</p>
+    <section class="card"><div class="scroll"><table id="reqs" class="cards-sm"></table></div></section>`;
+  try {
+    const rows = await call("GET", "/v1/lender/requests");
+    $("reqs").innerHTML = rows.length ? `<tr><th>Requested</th><th>Purpose</th><th>Status</th><th>Checks</th><th>Decision</th><th></th></tr>` + rows.map(r =>
+      `<tr><td data-th="Requested">${when(r.requested_at)}</td><td data-th="Purpose">${esc(r.purpose)}${r.identity_fields.length ? ' <span class="muted">· Fayda details</span>' : ""}${r.regular_payments ? ' <span class="muted">· payments</span>' : ""}</td>
+        <td data-th="Status">${statusBadge(r.status)}</td><td data-th="Checks">${r.checks_used} of ${r.max_checks}</td>
+        <td data-th="Decision">${r.decision === null ? "–" : badge(r.decision ? "approved" : "declined", r.decision ? "good" : "bad")}</td>
+        <td data-th="">${r.status === "active" || r.status === "pending" ? `<a class="btn sm plain" href="#check/${esc(r.consent_id)}" style="text-decoration:none">Open</a>` : ""}</td></tr>`).join("")
+      : `<tr><td class="muted">No requests yet. Start one under New check.</td></tr>`;
+  } catch (e) { $("reqs").innerHTML = `<tr><td>${esc(e.message)}</td></tr>`; }
+}
+
+async function viewDisputes() {
+  $("main").innerHTML = `<h1>Disputes</h1><p class="lead">A person says an entry you hold about them is wrong. Answer within 5 working days (National Bank rule CRB/02/2019 Art. 9.2); the loan is left out of every score until you do.</p>
+    <section class="card"><div class="scroll"><table id="ds"></table></div><div id="dsOut"></div></section>`;
+  try {
+    const ds = await call("GET", "/v1/lender/disputes");
+    $("ds").innerHTML = ds.length ? `<tr><th>Loan</th><th>What the person says</th><th>Answer due</th><th>Status</th><th>Answer</th></tr>` + ds.map(x =>
+      `<tr><td>${esc(x.loan_id)}</td><td>${esc(x.message)}</td><td>${esc(x.answer_due)}${x.overdue ? " " + badge("overdue", "bad") : ""}</td><td>${badge(x.status, x.status === "open" ? "fair" : "good")}</td>
+       <td style="min-width:240px">${x.status === "open" ? `<input data-ans="${esc(x.id)}" placeholder="What you found" maxlength="500">
+         <div class="row" style="margin-top:8px"><button class="sm" data-out="corrected" data-id="${esc(x.id)}">Corrected</button><button class="sm plain" data-out="upheld" data-id="${esc(x.id)}">Record stands</button></div>` : "–"}</td></tr>`).join("")
+      : `<tr><td class="muted">No disputes.</td></tr>`;
+    $("ds").onclick = async ev => {
+      const b = ev.target.closest("button[data-out]");
+      if (!b) return;
+      try {
+        await call("POST", `/v1/lender/disputes/${encodeURIComponent(b.dataset.id)}/answer`,
+                   { outcome: b.dataset.out, answer: document.querySelector(`input[data-ans="${CSS.escape(b.dataset.id)}"]`).value || "Checked against our records." });
+        viewDisputes();
+      } catch (e) { $("dsOut").innerHTML = msg(e.message, "err"); }
+    };
+  } catch (e) { $("ds").innerHTML = `<tr><td>${esc(e.message)}</td></tr>`; }
+}
+
+async function viewTeam() {
+  if (me.role !== "manager") { $("main").innerHTML = msg("Only a manager manages the team.", "warn"); return; }
+  $("main").innerHTML = `<h1>Team</h1><p class="lead">Everyone at ${esc(me.lender)} who can use the console. Officers ask for consent, run checks and decide; managers also manage the team and see the reports.</p>
+    <div class="with-side"><section class="card"><div class="scroll"><table id="team"></table></div><div id="teamOut"></div></section>
+    <section class="card"><h2>Add a person</h2><form id="add">
+      <div class="field"><label for="an">Full name</label><input id="an" required maxlength="120"></div>
+      <div class="field"><label for="au">User name</label><input id="au" required maxlength="80" autocomplete="off"></div>
+      <div class="field"><label for="ar">Role</label><select id="ar"><option value="officer">Officer</option><option value="manager">Manager</option></select></div>
+      <div class="field"><label for="ap">First password (10 characters or more)</label><input id="ap" type="password" minlength="10" required autocomplete="new-password"></div>
+      <button type="submit">Add</button></form><div id="addOut"></div></section></div>`;
+  const load = async () => {
+    const t = await call("GET", "/v1/console/team");
+    $("team").innerHTML = `<tr><th>Name</th><th>User name</th><th>Role</th><th>Status</th><th></th></tr>` + t.map(s =>
+      `<tr><td>${esc(s.name)}</td><td>${esc(s.username)}</td><td>${esc(s.role)}</td><td>${badge(s.active ? "active" : "switched off", s.active ? "good" : "bad")}</td>
+       <td>${s.staff_id === me.staff_id ? '<span class="muted">you</span>' : `<button class="sm plain" data-act="${esc(s.staff_id)}" data-on="${s.active ? "" : "1"}">${s.active ? "Switch off" : "Switch on"}</button>`}</td></tr>`).join("");
+  };
+  $("team").onclick = async ev => {
+    const b = ev.target.closest("button[data-act]");
+    if (!b) return;
+    try { await call("POST", `/v1/console/team/${encodeURIComponent(b.dataset.act)}/active`, { active: !!b.dataset.on }); load(); }
+    catch (e) { $("teamOut").innerHTML = msg(e.message, "err"); }
+  };
+  $("add").onsubmit = async ev => {
+    ev.preventDefault();
+    try {
+      await call("POST", "/v1/console/team", { name: $("an").value, username: $("au").value, role: $("ar").value, password: $("ap").value });
+      $("addOut").innerHTML = msg("Added. Give them their user name and first password in person."); ev.target.reset(); load();
+    } catch (e) { $("addOut").innerHTML = msg(e.message, "err"); }
+  };
+  load();
+}
+
+// ---- start -----------------------------------------------------------------------------------
+(async () => {
+  const accounts = await fetch("/demo/console-accounts").then(r => r.ok ? r.json() : []).catch(() => []);
+  demo = accounts.length > 0;
+  if (demo) $("demoAccounts").innerHTML = `<div class="msg warn" style="margin-top:16px">Demo accounts (made up):<br>${accounts.map(a =>
+    `<b>${esc(a.username)}</b> / ${esc(a.password)} · ${esc(a.role)}`).join("<br>")}</div>`;
+  if (token) await start(); else signedOut();
+})();
+</script>
+</body>
+</html>

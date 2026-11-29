@@ -3102,3 +3102,98 @@ def test_several_servers_share_one_database_without_forking_the_audit_trail(tmp_
     pg = getattr(sys.modules.get("conftest") or sys.modules.get("tests.conftest"), "PG", None)
     r = servers_run(pg or str(tmp_path / "shared.db"), servers=3, checks=40, workers=4)
     assert r["checks"] == 120 and r["audit_intact"] and r["audit_entries"] == 120 * 5
+
+
+# ================================================================ added with version 0.19: the lender console
+def test_lender_staff_sign_in_with_their_own_accounts_and_roles():
+    from finline.staff import Staff, StaffError, hash_password, check_password
+    c = TestClient(create_app(demo=True, secret="s"))
+    assert c.get("/console").status_code == 200 and "/v1/console/login" in c.get("/console").text
+    accounts = {a["role"]: a for a in c.get("/demo/console-accounts").json()}
+    def login(username, password):
+        return c.post("/v1/console/login", json={"username": username, "password": password})
+    officer = login(accounts["officer"]["username"], accounts["officer"]["password"]).json()
+    manager = login(accounts["manager"]["username"], accounts["manager"]["password"]).json()
+    assert officer["role"] == "officer" and officer["lender"] == "Bank B" and manager["role"] == "manager"
+    O, M = {"Authorization": "Bearer " + officer["token"]}, {"Authorization": "Bearer " + manager["token"]}
+    # an officer runs a whole check with their own session, and the audit trail names them
+    r = c.post("/v1/consents", headers=O, json={"fin": FIN, "purpose": "Loan application"}).json()
+    c.post("/ussd", json={**MENU, "text": "1*" + r["demo_code"]})
+    assert c.post("/v1/checks", headers=O, json={"fin": FIN, "consent_id": r["consent_id"]}).json()["usable"]
+    ran = c.app.state.service.store.db.execute("SELECT detail FROM audit WHERE event = 'check' AND consent_id = ?",
+                                               (r["consent_id"],)).fetchone()["detail"]
+    assert officer["staff_id"] in ran
+    listed = c.get("/v1/lender/requests", headers=O).json()
+    assert listed[0]["consent_id"] == r["consent_id"] and FIN not in json.dumps(listed)        # never the Fayda number
+    # roles: only a manager sees the team or adds people
+    assert c.get("/v1/console/team", headers=O).status_code == 403
+    assert c.post("/v1/console/team", headers=O, json={"username": "x", "name": "X", "role": "officer", "password": "long-enough-1"}).status_code == 403
+    added = c.post("/v1/console/team", headers=M, json={"username": "new.officer", "name": "New Officer", "role": "officer",
+                                                        "password": "a-long-password"}).json()
+    assert c.post("/v1/console/team", headers=M, json={"username": "short", "name": "S", "role": "officer", "password": "short"}).status_code == 422
+    new = login("new.officer", "a-long-password").json()
+    c.post(f"/v1/console/team/{added['staff_id']}/active", headers=M, json={"active": False})
+    assert c.get("/v1/console/me", headers={"Authorization": "Bearer " + new["token"]}).status_code == 401   # switched off: signed out at once
+    assert login("new.officer", "a-long-password").status_code == 401
+    assert c.post(f"/v1/console/team/{manager['staff_id']}/active", headers=M, json={"active": False}).status_code == 409   # last manager
+    # wrong passwords: one answer either way, then a lock
+    assert login("nobody@x", "whatever-123").json()["detail"]["code"] == "bad_login"
+    for _ in range(5):
+        login(accounts["officer"]["username"], "wrong-password")
+    assert login(accounts["officer"]["username"], accounts["officer"]["password"]).status_code == 429
+    # sign out ends the session; passwords are never stored in the clear
+    c.post("/v1/console/logout", headers=M)
+    assert c.get("/v1/console/me", headers=M).status_code == 401
+    rows = c.app.state.staff.db.execute("SELECT pw_hash FROM staff").fetchall()
+    assert all(r["pw_hash"].startswith("scrypt$") and "demo" not in r["pw_hash"] for r in rows)
+    assert check_password("correct horse", hash_password("correct horse")) and not check_password("wrong", hash_password("correct horse"))
+    assert TestClient(create_app(demo=False, secret="s")).get("/demo/console-accounts").status_code == 404   # no demo accounts for real
+
+
+# ================================================================ added with version 0.19: the borrower app
+def test_the_borrower_app_is_served_and_every_word_comes_from_its_labels(client):
+    import re
+    from finline.i18n import TEXT
+    r = client.get("/app")
+    assert r.status_code == 200 and r.headers["content-type"].startswith("text/html")
+    html = r.text
+    assert 'data-label="tag"' in html and "Demo: every person and loan here is made up" in html
+    assert "/v1/labels?page=app" in html and "new Date(" not in html
+    assert "localStorage" not in html and "sessionStorage" not in html         # the sign-in lives in memory only
+    assert not re.search(r'(?:src|href)="(?:https?:)?//', html)                 # nothing loaded from outside this site
+    assert "/v1/consents/" not in html                                         # only the person agrees, signed in
+    for path in ("/v1/me/otp", "/v1/me/session", "/v1/me/session/ticket", "/v1/me/fayda/start?back=/app&consent=", "/health",
+                 "/v1/me/record?language=", "/v1/me/consents?language=", "/confirm", "/withdraw", "/v1/me/holders",
+                 "/v1/me/lock", "/v1/me/fraud-alert", "/v1/me/decisions/", "/review", "/v1/me/credentials",
+                 "/v1/me/credential", "/v1/me/credential-offer", "/v1/me/complaints", "/v1/me/language"):
+        assert path in html, path
+    used = set(re.findall(r'data-label(?:-aria)?="([\w.]+)"', html)) | set(re.findall(r"\bW\.(\w+)", html))
+    assert {"tag", "tab_home", "tab_requests", "tab_activity", "tab_loans", "tab_more", "demo_code"} <= used
+    for lang in ("en", "am"):
+        page = client.get(f"/v1/labels?page=app&language={lang}").json()
+        assert set(client.get(f"/v1/labels?page=me&language={lang}").json()) <= set(page)   # every me.* label too
+        for key in used:
+            source = TEXT.get(f"app.{key}") or TEXT.get(f"me.{key}") or TEXT[key]
+            assert lang in source and page[key] == source[lang], (lang, key)
+
+
+def test_fayda_sign_in_returns_to_the_page_it_started_from_and_dates_are_ethiopian():
+    fake = FakeESignet()
+    c = TestClient(create_app(demo=True, secret="s", esignet=ESignet(fake.settings(), transport=httpx.MockTransport(fake.handler))))
+    for back, want in (("/app", "/app#ticket="), ("/me", "/me#ticket="), ("https://evil.example", "/me#ticket=")):
+        code, state = fake.authorize(c.get(f"/v1/me/fayda/start?back={back}", follow_redirects=False).headers["location"])
+        assert c.get(f"/v1/me/fayda/callback?code={code}&state={state}", follow_redirects=False).headers["location"].startswith(want), back
+    me = signed_in(c, FIN)
+    loans = c.get("/v1/me/record?language=am", headers=me).json()["loans"]
+    assert all("ዓ.ም" in l["opened_shown"] for l in loans)                               # Ethiopian calendar
+    r = c.post("/v1/consents", headers=B, json={"fin": FIN, "purpose": "Loan application"}).json()
+    waiting = next(x for x in c.get("/v1/me/consents", headers=me).json() if x["consent_id"] == r["consent_id"])
+    assert waiting["demo_code"] == r["demo_code"]                                         # demo only
+    mock = MockFayda()
+    real = TestClient(create_app(demo=False, secret="s", lender_keys={"k": "lender-b"}, identity=mock,
+                                 lenders=[InMemoryLender("lender-b", "Bank B")]))
+    real.post("/v1/consents", headers={"X-Lender-Key": "k"}, json={"fin": FIN, "purpose": "Loan application"})
+    otp = real.post("/v1/me/otp", json={"fin": FIN}).json()
+    tok = real.post("/v1/me/session", json={"fin": FIN, "txn_id": otp["txn_id"], "code": mock.peek_code(otp["txn_id"])}).json()["token"]
+    pending = real.get("/v1/me/consents", headers={"Authorization": "Bearer " + tok}).json()
+    assert pending and all("demo_code" not in x for x in pending)                        # never for real people
