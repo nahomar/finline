@@ -596,6 +596,10 @@ class FinlineService:
                         "can_withdraw": state in ("pending", "active")})
         return out
 
+    def lender_names(self, lender_ids) -> dict[str, str]:
+        """Display names of connected lenders; an id the service does not know stays as it is."""
+        return {i: getattr(self.lenders.get(i), "name", i) for i in lender_ids if i}
+
     def holders(self, fin: str) -> dict:
         """Which lenders hold records about this person (their customer list names them), and which
         connected lenders are never asked because they have sent no list yet."""

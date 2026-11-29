@@ -3,118 +3,89 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Lender screen</title>
+<title>Lender screen · FINline</title>
+<link rel="icon" href="/assets/mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/assets/finline.css">
 <style>
-  :root {
-    --bg: #f5f3ee; --card: #ffffff; --ink: #1c2420; --quiet: #5d6a63; --line: #dcd8cf;
-    --accent: #0f6b4f; --accent-soft: #e3f1ec; --warn: #a15c00; --warn-soft: #fbefdc;
-    --bad: #a3271f; --bad-soft: #fae6e4; --phone: #17201c;
-  }
-  @media (prefers-color-scheme: dark) {
-    :root { --bg: #121714; --card: #1b221e; --ink: #e9efe9; --quiet: #9aa8a0; --line: #2f3933;
-      --accent: #4fc39d; --accent-soft: #16332a; --warn: #e2a550; --warn-soft: #3a2c14;
-      --bad: #f08a80; --bad-soft: #3d1f1c; --phone: #0b0f0d; }
-  }
-  * { box-sizing: border-box; }
-  body { margin: 0; background: var(--bg); color: var(--ink);
-    font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
-  header { padding: 24px 16px 8px; max-width: 1040px; margin: 0 auto; }
-  h1 { font-size: 1.5rem; margin: 0 0 4px; letter-spacing: -0.01em; }
-  header p { margin: 0; color: var(--quiet); max-width: 62ch; }
-  .tag { display: inline-block; font-size: .75rem; font-weight: 600; padding: 2px 8px; border-radius: 99px;
-    background: var(--warn-soft); color: var(--warn); margin-bottom: 8px; }
-  main { max-width: 1040px; margin: 0 auto; padding: 16px; display: grid; gap: 16px;
-    grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); }
-  @media (max-width: 760px) { main { grid-template-columns: 1fr; } }
-  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 20px; }
-  h2 { font-size: 1rem; margin: 0 0 2px; }
-  .sub { color: var(--quiet); font-size: .875rem; margin: 0 0 16px; }
-  .step { border-top: 1px solid var(--line); padding: 16px 0; }
-  .step:first-of-type { border-top: 0; padding-top: 0; }
-  .step h3 { font-size: .9rem; margin: 0 0 8px; display: flex; gap: 8px; align-items: center; }
-  .num { width: 22px; height: 22px; border-radius: 50%; background: var(--accent-soft); color: var(--accent);
-    display: inline-grid; place-items: center; font-size: .75rem; font-weight: 700; flex: none; }
-  .step.off { opacity: .45; pointer-events: none; }
-  label { display: block; font-size: .8rem; color: var(--quiet); margin-bottom: 4px; }
-  select, input { width: 100%; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--line);
-    background: var(--card); color: var(--ink); font: inherit; }
-  button { font: inherit; font-weight: 600; padding: 10px 16px; border-radius: 8px; border: 0; cursor: pointer;
-    background: var(--accent); color: #fff; margin-top: 12px; }
-  @media (prefers-color-scheme: dark) { button { color: #0b1512; } }
-  button.plain { background: transparent; color: var(--accent); border: 1px solid var(--line); }
-  button:disabled { opacity: .5; cursor: default; }
-  .row { display: flex; gap: 8px; flex-wrap: wrap; }
-  .msg { font-size: .875rem; margin-top: 10px; padding: 8px 12px; border-radius: 8px; }
-  .msg.ok { background: var(--accent-soft); color: var(--accent); }
-  .msg.err { background: var(--bad-soft); color: var(--bad); }
-  .score { display: flex; gap: 20px; align-items: center; margin: 4px 0 12px; }
-  .dial { width: 96px; height: 96px; border-radius: 50%; display: grid; place-items: center; flex: none;
-    background: conic-gradient(var(--c) calc(var(--v) * 1%), var(--line) 0); }
-  .dial div { width: 76px; height: 76px; border-radius: 50%; background: var(--card); display: grid; place-items: center;
-    font-size: 1.75rem; font-weight: 700; font-variant-numeric: tabular-nums; }
-  .band { font-weight: 700; text-transform: capitalize; }
-  ul.reasons { list-style: none; margin: 0; padding: 0; }
-  ul.reasons li { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: 1px solid var(--line); font-size: .9rem; }
-  .pts { font-variant-numeric: tabular-nums; font-weight: 600; flex: none; }
-  .pts.up { color: var(--accent); } .pts.down { color: var(--bad); }
-  dl.facts { display: grid; grid-template-columns: 1fr auto; gap: 4px 16px; margin: 12px 0 0; font-size: .875rem; }
-  dl.facts dt { color: var(--quiet); } dl.facts dd { margin: 0; font-weight: 600; text-align: right; }
-  .fine { font-size: .8rem; color: var(--quiet); margin-top: 12px; }
-  .phone { background: var(--phone); border-radius: 28px; padding: 14px; max-width: 320px; margin: 0 auto; }
-  .screen { background: var(--card); border-radius: 18px; min-height: 300px; padding: 16px; }
-  .bubble { background: var(--accent-soft); border-radius: 14px 14px 14px 4px; padding: 10px 12px; font-size: .875rem; margin-bottom: 10px; }
-  .bubble b { font-size: 1.1rem; letter-spacing: .12em; }
-  .empty { color: var(--quiet); font-size: .875rem; text-align: center; padding-top: 90px; }
-  .hist li { font-size: .8rem; color: var(--quiet); padding: 4px 0; }
-  ul.hist { list-style: none; padding: 0; margin: 8px 0 0; }
-</style>
-<style>
-  table { width: 100%; border-collapse: collapse; font-size: .875rem; }
-  th, td { text-align: left; padding: 8px 6px; border-top: 1px solid var(--line); vertical-align: top; }
-  th { color: var(--quiet); font-weight: 600; border-top: 0; }
-  .grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); margin-bottom: 8px; }
-  .tile { border: 1px solid var(--line); border-radius: 10px; padding: 12px; }
-  .tile b { display: block; font-size: 1.5rem; font-variant-numeric: tabular-nums; }
-  .tile span { font-size: .8rem; color: var(--quiet); }
-  main.one { grid-template-columns: 1fr; }
-  .scroll { overflow-x: auto; }
-  h2 { margin-top: 0; }
+  .card-head .grow { flex: 1; }
+  .card-head button { margin-top: 0; }
+  #c-queue input, #c-queue select { padding: 7px 10px; font-size: .85rem; }
+  #c-queue td { min-width: 90px; }
+  .queue-tools { margin-top: 22px; padding-top: 18px; border-top: 1px solid var(--line); }
 </style>
 </head>
 <body>
-<nav style="max-width:1040px;margin:0 auto;padding:12px 16px 0;font-size:.875rem;display:flex;gap:16px;flex-wrap:wrap"><a href="/" style="color:var(--accent)">Demo: one check</a><a href="/lender" style="color:var(--accent)">Lender screen</a><a href="/me" style="color:var(--accent)">My record</a><a href="/connect" style="color:var(--accent)">Connect a lender</a></nav>
-<header>
+<header class="topbar"><div class="shell">
+  <a class="brand" href="/" aria-label="FINline"><svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#0b6e4f"/><path d="M7 21.5 12.5 16.5 17.5 19.5 24.5 11" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="24.5" cy="11" r="2.7" fill="#f2c14e"/></svg><span>FIN<b>line</b></span></a>
+  <nav class="nav" aria-label="Screens"><a href="/">Demo: one check</a><a href="/lender" aria-current="page">Lender screen</a><a href="/me">My record</a><a href="/connect">Connect a lender</a></nav>
+</div></header>
+
+<div class="shell page-head">
   <span class="tag">Demo: every person and loan here is made up</span>
   <h1>Bank B · lender screen</h1>
-  <p>What a lender's team sees: the pilot's four measures, warnings to review, disputes to answer, and how new lenders and problem cases are moving.</p>
-</header>
-<main class="one">
-  <section class="card"><h2>Pilot measures</h2><p class="sub">FINline group against control group. <b>Any numbers shown here are made up for demonstration. They are not pilot results.</b></p><div class="scroll"><table id="pilot"></table></div>
-    <button id="seed" class="plain">Add 40 made-up applications</button></section>
-  <section class="card"><h2>Models</h2><p class="sub">The model lenders see, and the challenger scoring the same people silently.</p><div class="grid" id="models"></div><div class="scroll"><table id="cmp"></table></div></section>
-  <section class="card"><h2>Check a signed record</h2><p class="sub">An applicant can show the signed copy of their record from their phone. FINline's signature, its expiry and the applicant's Fayda number are checked. Without asking FINline, the signature can also be checked with the public key at <code>/.well-known/jwt-vc-issuer</code>.</p>
-    <label for="vcText">Record the applicant showed</label><textarea id="vcText" rows="3" style="width:100%;font-family:monospace;font-size:.75rem"></textarea>
-    <div class="row" style="align-items:end"><div style="flex:1;min-width:200px"><label for="vcFin">Applicant's Fayda number</label><input id="vcFin" inputmode="numeric" maxlength="12"></div>
-    <button id="vcCheck">Check it</button></div><div id="vcOut"></div></section>
-  <section class="card"><h2>Disputes to answer</h2><p class="sub">Each must be answered within 30 days.</p><div class="scroll"><table id="disputes"></table></div></section>
-  <section class="card"><h2>Connecting new lenders</h2><p class="sub">Today's baseline for connecting to Fayda is 14 days.</p><div class="grid" id="onb"></div></section>
-  <section class="card"><h2>Problem cases</h2><p class="sub">One case number across phone menu, app, counter and call centre.</p><div class="grid" id="cases"></div></section>
-  <section class="card"><h2>Work a case</h2>
-    <p class="sub">Open a case, add a note each time the person comes back on any channel, and close it with an outcome. A lender sees only the cases it opened. The service's own staff see every queue.</p>
+  <p class="lead">What a lender's team sees: the pilot's measures, the models, disputes to answer, signed records to check, and how new lenders and problem cases are moving.</p>
+</div>
+
+<main class="shell dash">
+  <section class="card c7">
+    <div class="card-head"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg></div>
+      <div class="grow"><h2>Pilot measures</h2><p class="sub">FINline group against control group. <b>Any numbers shown here are made up for demonstration. They are not pilot results.</b></p></div></div>
+    <div class="scroll"><table id="pilot"></table></div>
+    <button id="seed" class="plain sm" style="margin-top:14px">Add 40 made-up applications</button>
+  </section>
+
+  <section class="card c5">
+    <div class="card-head"><div class="ico info"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></div>
+      <div><h2>Models</h2><p class="sub">The model lenders see, and the challenger scoring the same people silently.</p></div></div>
+    <div class="tiles" id="models"></div>
+    <div class="scroll mt"><table id="cmp"></table></div>
+  </section>
+
+  <section class="card c6">
+    <div class="card-head"><div class="ico weak"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg></div>
+      <div><h2>Disputes to answer</h2><p class="sub">Each must be answered within 5 working days (National Bank rule CRB/02/2019 Art. 9.2). The loan is left out of every score meanwhile.</p></div></div>
+    <div class="scroll"><table id="disputes"></table></div>
+  </section>
+
+  <section class="card c6">
+    <div class="card-head"><div class="ico gold"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6z"/><path d="M9 12l2 2 4-4"/></svg></div>
+      <div><h2>Check a signed record</h2><p class="sub">An applicant can show the signed copy of their record from their phone. FINline's signature, its expiry and the applicant's Fayda number are checked. Without asking FINline, the signature can also be checked with the public key at <code>/.well-known/jwt-vc-issuer</code>.</p></div></div>
+    <label for="vcText">Record the applicant showed</label><textarea id="vcText" class="mono" rows="3"></textarea>
+    <div class="row" style="margin-top:12px"><div class="grow"><label for="vcFin">Applicant's Fayda number</label><input id="vcFin" inputmode="numeric" maxlength="12"></div>
+      <button id="vcCheck">Check it</button></div>
+    <div id="vcOut"></div>
+  </section>
+
+  <section class="card c6">
+    <div class="card-head"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg></div>
+      <div><h2>Connecting new lenders</h2><p class="sub">Today's baseline for connecting to Fayda is 14 days.</p></div></div>
+    <div class="tiles" id="onb"></div>
+  </section>
+
+  <section class="card c6">
+    <div class="card-head"><div class="ico info"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg></div>
+      <div><h2>Problem cases</h2><p class="sub">One case number across phone menu, app, counter and call centre.</p></div></div>
+    <div class="tiles" id="cases"></div>
+  </section>
+
+  <section class="card c12">
+    <div class="card-head"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3 8-8"/><path d="M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h9"/></svg></div>
+      <div><h2>Work a case</h2><p class="sub">Open a case, add a note each time the person comes back on any channel, and close it with an outcome. A lender sees only the cases it opened. The service's own staff see every queue.</p></div></div>
     <div class="row">
-      <div style="flex:2;min-width:200px"><label for="c-who">Person (made up)</label><select id="c-who"></select></div>
-      <div style="flex:2;min-width:200px"><label for="c-kind">Problem</label><select id="c-kind"></select></div>
-      <div style="flex:1;min-width:120px"><label for="c-channel">Channel</label><select id="c-channel"></select></div>
-      <div style="flex:1;min-width:120px"><label for="c-lang">Language</label><select id="c-lang"></select></div>
+      <div style="flex:2 1 220px;min-width:0"><label for="c-who">Person (made up)</label><select id="c-who"></select></div>
+      <div style="flex:2 1 220px;min-width:0"><label for="c-kind">Problem</label><select id="c-kind"></select></div>
+      <div style="flex:1 1 130px;min-width:0"><label for="c-channel">Channel</label><select id="c-channel"></select></div>
+      <div style="flex:1 1 130px;min-width:0"><label for="c-lang">Language</label><select id="c-lang"></select></div>
     </div>
-    <label for="c-note" style="margin-top:12px">Note (optional)</label><input id="c-note" maxlength="500">
-    <button id="c-open">Open case</button><div id="c-m"></div>
-    <div class="row" style="margin-top:20px">
-      <div style="flex:1;min-width:200px"><label for="c-route">Queue</label><select id="c-route"></select></div>
-      <div style="flex:1;min-width:200px"><label for="c-as">See it as</label>
+    <div class="row" style="margin-top:12px"><div class="grow"><label for="c-note">Note (optional)</label><input id="c-note" maxlength="500"></div>
+      <button id="c-open">Open case</button></div>
+    <div id="c-m"></div>
+    <div class="row queue-tools">
+      <div class="grow"><label for="c-route">Queue</label><select id="c-route"></select></div>
+      <div class="grow"><label for="c-as">See it as</label>
         <select id="c-as"><option value="demo-key-b">Bank B: only its own cases</option><option value="demo-key-ops">Service staff: every case</option></select></div>
     </div>
-    <div class="scroll" style="margin-top:12px"><table id="c-queue"></table></div>
+    <div class="scroll mt"><table id="c-queue"></table></div>
   </section>
 </main>
 <script>
@@ -125,26 +96,29 @@ const get = (p, h = KEY) => fetch(p, { headers: h }).then(r => r.json());
 const post = (p, b, h = KEY) => fetch(p, { method: "POST", headers: h, body: JSON.stringify(b) }).then(r => r.json());
 const pct = v => v == null ? "–" : Math.round(v * 100) + "%";
 const tile = (label, value) => `<div class="tile"><b>${esc(value ?? "–")}</b><span>${esc(label)}</span></div>`;
+const badge = (text, kind) => `<span class="badge ${kind}">${esc(text)}</span>`;
 
 async function load() {
   const m = await get("/v1/pilot/metrics");
   const rows = [["Applicants", "applicants"], ["No bureau record, given a usable score", "no_record_with_usable_score"], ["Approval rate", "approval_rate", pct],
                 ["First instalment paid on time", "first_instalment_on_time_rate", pct], ["Hours to decision (median)", "median_hours_to_decision"], ["Consents completed", "consent_completion_rate", pct]];
-  $("pilot").innerHTML = "<tr><th>Measure</th><th>FINline group</th><th>Control group</th></tr>" +
-    rows.map(([label, k, f]) => `<tr><td>${label}</td><td>${esc(f ? f(m.finline[k]) : m.finline[k] ?? "–")}</td><td>${esc(f ? f(m.control[k]) : m.control[k] ?? "–")}</td></tr>`).join("");
+  $("pilot").innerHTML = '<tr><th>Measure</th><th class="n">FINline group</th><th class="n">Control group</th></tr>' +
+    rows.map(([label, k, f]) => `<tr><td>${label}</td><td class="n"><b>${esc(f ? f(m.finline[k]) : m.finline[k] ?? "–")}</b></td><td class="n">${esc(f ? f(m.control[k]) : m.control[k] ?? "–")}</td></tr>`).join("");
   const h = await get("/health"), c = await get("/v1/models/comparison"), d = await get("/v1/models/drift");
   $("models").innerHTML = tile("Shown to lenders", h.model) + tile("Challenger", h.challenger) + tile("Checks, last 90 days", c.checks) + tile("Score drift", d.status);
   const pairs = Object.entries(c["shown_band / challenger_band"]);
-  $("cmp").innerHTML = pairs.length ? "<tr><th>Shown band / challenger band</th><th>People</th></tr>" + pairs.map(([k, v]) => `<tr><td>${esc(k)}</td><td>${v}</td></tr>`).join("") : "<tr><td>No checks yet. Run one on the demo page.</td></tr>";
+  $("cmp").innerHTML = pairs.length ? '<tr><th>Shown band / challenger band</th><th class="n">People</th></tr>' + pairs.map(([k, v]) => `<tr><td>${esc(k)}</td><td class="n">${v}</td></tr>`).join("") : '<tr><td class="muted">No checks yet. Run one on the demo page.</td></tr>';
   const ds = await get("/v1/lender/disputes", { "X-Lender-Key": "demo-key-a" });
   $("disputes").innerHTML = ds.length ? "<tr><th>Loan</th><th>What the person says</th><th>Answer due</th><th>Status</th></tr>" +
-    ds.map(x => `<tr><td>${esc(x.loan_id)}</td><td>${esc(x.message)}</td><td>${esc(x.answer_due)}</td><td>${esc(x.status)}</td></tr>`).join("") : "<tr><td>No disputes.</td></tr>";
+    ds.map(x => `<tr><td>${esc(x.loan_id)}</td><td>${esc(x.message)}</td><td>${esc(x.answer_due)}${x.overdue ? " " + badge("overdue", "bad") : ""}</td><td>${badge(x.status, x.status === "open" ? "fair" : "good")}</td></tr>`).join("")
+    : '<tr><td class="muted">No disputes.</td></tr>';
   const o = await get("/v1/onboarding/metrics");
   $("onb").innerHTML = tile("Lenders live", o.live) + tile("Days to live (median)", o.median_days_request_to_live) + tile("Right first time", pct(o.completed_right_first_time)) + tile("Questions answered at once", pct(o.questions_answered_at_once));
   const cs = await get("/v1/cases/metrics");
   $("cases").innerHTML = tile("Cases", cs.cases) + tile("Hours to fix (median)", cs.median_hours_to_resolution) + tile("Fixed at first contact", pct(cs.resolved_at_first_contact)) + tile("Ended in a correction", pct(cs.ended_in_correction_or_successful_recheck));
 }
 $("seed").onclick = async () => {
+  $("seed").disabled = true;
   for (let i = 0; i < 40; i++) {
     const fin = String(300000000000 + Math.floor(Math.random() * 1e9)).padStart(12, "0");
     const a = await post("/v1/pilot/applications", { fin, has_bureau_record: false });
@@ -154,6 +128,7 @@ $("seed").onclick = async () => {
     if (ok) body.first_instalment_on_time = Math.random() < (pass ? 0.9 : 0.85);
     await fetch("/v1/pilot/applications/" + a.application_id, { method: "PATCH", headers: KEY, body: JSON.stringify(body) });
   }
+  $("seed").disabled = false;
   load();
 };
 // ---- cases -------------------------------------------------------------------------
@@ -172,14 +147,14 @@ async function casePost(path, body) {
 async function loadQueue() {
   const rows = await get(`/v1/cases/queue/${encodeURIComponent($("c-route").value)}`, asKey());
   $("c-queue").innerHTML = rows.length
-    ? "<tr><th>Case</th><th>Problem</th><th>Channels</th><th>Contacts</th><th>Status</th><th>Next step</th><th>Act</th></tr>" +
+    ? "<tr><th>Case</th><th>Problem</th><th>Channels</th><th class=\"n\">Contacts</th><th>Status</th><th>Next step</th><th>Act</th></tr>" +
       rows.map(c => `<tr><td><b>${esc(c.id)}</b></td><td>${esc(c.kind.replaceAll("_", " "))}</td><td>${esc(c.channels_used.join(", "))}</td>
-        <td>${esc(c.contacts)}</td><td>${esc(c.status.replace("_", " "))}</td><td>${esc(c.next_step)}</td>
-        <td style="min-width:220px"><input data-note="${esc(c.id)}" placeholder="Note" maxlength="500">
-          <div class="row"><button class="plain" data-act="note" data-id="${esc(c.id)}">Add note</button>
-          <select data-outcome="${esc(c.id)}" style="width:auto;margin-top:12px">${options(caseOptions.outcomes, x => x.replaceAll("_", " "))}</select>
-          <button class="plain" data-act="close" data-id="${esc(c.id)}">Close</button></div></td></tr>`).join("")
-    : "<tr><td>No open cases on this queue.</td></tr>";
+        <td class="n">${esc(c.contacts)}</td><td>${badge(c.status.replace("_", " "), c.status === "open" ? "fair" : "")}</td><td>${esc(c.next_step)}</td>
+        <td style="min-width:250px"><input data-note="${esc(c.id)}" placeholder="Note" maxlength="500">
+          <div class="row" style="margin-top:8px"><button class="plain sm" data-act="note" data-id="${esc(c.id)}">Add note</button>
+          <select data-outcome="${esc(c.id)}" style="width:auto">${options(caseOptions.outcomes, x => x.replaceAll("_", " "))}</select>
+          <button class="sm" data-act="close" data-id="${esc(c.id)}">Close</button></div></td></tr>`).join("")
+    : '<tr><td class="muted">No open cases on this queue.</td></tr>';
 }
 
 async function loadCases() {

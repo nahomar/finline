@@ -2925,3 +2925,27 @@ def test_the_shipped_machine_drafts_all_pass_the_checks():
         for key, text in _i18n.DRAFTS[lang].items():
             assert _i18n.problem(key, text) is None, (lang, key)
             assert _i18n.DRAFT_NOTES[lang][key]["meaning_kept"] is True, (lang, key)
+
+
+# ================================================================ added with version 0.16: one look for every screen
+def test_every_screen_shares_one_look_and_only_those_files_are_served(client):
+    for path in ("/", "/lender", "/me", "/connect"):
+        html = client.get(path).text
+        assert '/assets/finline.css' in html and 'aria-current="page"' in html, path
+        assert f'href="{path}" aria-current="page"' in html, path            # the screen marks itself in the menu
+    css = client.get("/assets/finline.css")
+    assert css.status_code == 200 and css.headers["content-type"].startswith("text/css")
+    assert "Noto Sans Ethiopic" in css.text and "prefers-color-scheme: dark" in css.text
+    assert "gauge(" in client.get("/assets/finline.js").text
+    assert client.get("/assets/mark.svg").headers["content-type"].startswith("image/svg")
+    for bad in ("/assets/nothing.css", "/assets/..%2Fapi.py", "/assets/me.html"):
+        assert client.get(bad).status_code == 404, bad
+    assert "frame-ancestors 'none'" in client.get("/me").headers["content-security-policy"]
+
+
+def test_a_persons_record_names_the_lenders_instead_of_showing_their_ids(client):
+    otp = client.post("/v1/me/otp", json={"fin": FIN}).json()
+    me = {"Authorization": "Bearer " + client.post("/v1/me/session", json={"fin": FIN, "txn_id": otp["txn_id"], "code": otp["demo_code"]}).json()["token"]}
+    record = client.get("/v1/me/record", headers=me).json()
+    assert record["loans"] and record["lender_names"]["lender-a"] == "Digital Lender A"
+    assert set(record["lender_names"]) >= {l["lender_id"] for l in record["loans"]}

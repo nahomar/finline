@@ -9,7 +9,16 @@ at one lender is shown to the next lender as a score with reasons. Records stay 
 The application answers challenge 03. The same code also carries the measures for challenge 02
 (institutions connect in days) and challenge 01 (failed checks resolved), which is the selling point.
 
-## State today (version 0.15)
+## State today (version 0.16)
+
+Added in 0.16: one look for every screen (189 tests). `web/assets/finline.css` holds the design (light and dark,
+phone first, Ge'ez fonts listed), `finline.js` draws the score gauge and the reason bars, `mark.svg` is the mark;
+the service serves only these three files at `/assets/`. The demo shows its four steps as a progress bar beside a
+real-looking phone; the person's page is a dashboard (score, loans, who looked; beside it consents, the signed copy
+and complaints) that turns into one column, and the loans table into cards, on a phone; the lender screen is a
+dashboard; connecting a lender is a four-step wizard. The person's record now names lenders (`lender_names`), so
+screens say "Digital Lender A", not "lender-a". The lender screen's dispute deadline now says 5 working days, as the
+code enforces (it said 30). Every element id, label and rule is unchanged.
 
 Added in 0.15: languages the way Ethio Telecom's telebirr does it (187 tests). A first-time caller picks a
 language from a menu in each language's own script (no translation needed); the choice is kept and used on the

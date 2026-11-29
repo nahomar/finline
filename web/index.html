@@ -3,121 +3,77 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>FINline demo</title>
+<title>FINline · one check, with consent</title>
+<link rel="icon" href="/assets/mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/assets/finline.css">
 <style>
-  :root {
-    --bg: #f5f3ee; --card: #ffffff; --ink: #1c2420; --quiet: #5d6a63; --line: #dcd8cf;
-    --accent: #0f6b4f; --accent-soft: #e3f1ec; --warn: #a15c00; --warn-soft: #fbefdc;
-    --bad: #a3271f; --bad-soft: #fae6e4; --phone: #17201c;
-  }
-  @media (prefers-color-scheme: dark) {
-    :root { --bg: #121714; --card: #1b221e; --ink: #e9efe9; --quiet: #9aa8a0; --line: #2f3933;
-      --accent: #4fc39d; --accent-soft: #16332a; --warn: #e2a550; --warn-soft: #3a2c14;
-      --bad: #f08a80; --bad-soft: #3d1f1c; --phone: #0b0f0d; }
-  }
-  * { box-sizing: border-box; }
-  body { margin: 0; background: var(--bg); color: var(--ink);
-    font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
-  header { padding: 24px 16px 8px; max-width: 1040px; margin: 0 auto; }
-  h1 { font-size: 1.5rem; margin: 0 0 4px; letter-spacing: -0.01em; }
-  header p { margin: 0; color: var(--quiet); max-width: 62ch; }
-  .tag { display: inline-block; font-size: .75rem; font-weight: 600; padding: 2px 8px; border-radius: 99px;
-    background: var(--warn-soft); color: var(--warn); margin-bottom: 8px; }
-  main { max-width: 1040px; margin: 0 auto; padding: 16px; display: grid; gap: 16px;
-    grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); }
-  @media (max-width: 760px) { main { grid-template-columns: 1fr; } }
-  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 20px; }
-  h2 { font-size: 1rem; margin: 0 0 2px; }
-  .sub { color: var(--quiet); font-size: .875rem; margin: 0 0 16px; }
-  .step { border-top: 1px solid var(--line); padding: 16px 0; }
-  .step:first-of-type { border-top: 0; padding-top: 0; }
-  .step h3 { font-size: .9rem; margin: 0 0 8px; display: flex; gap: 8px; align-items: center; }
-  .num { width: 22px; height: 22px; border-radius: 50%; background: var(--accent-soft); color: var(--accent);
-    display: inline-grid; place-items: center; font-size: .75rem; font-weight: 700; flex: none; }
-  .step.off { opacity: .45; pointer-events: none; }
-  label { display: block; font-size: .8rem; color: var(--quiet); margin-bottom: 4px; }
-  select, input { width: 100%; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--line);
-    background: var(--card); color: var(--ink); font: inherit; }
-  button { font: inherit; font-weight: 600; padding: 10px 16px; border-radius: 8px; border: 0; cursor: pointer;
-    background: var(--accent); color: #fff; margin-top: 12px; }
-  @media (prefers-color-scheme: dark) { button { color: #0b1512; } }
-  button.plain { background: transparent; color: var(--accent); border: 1px solid var(--line); }
-  button:disabled { opacity: .5; cursor: default; }
-  .row { display: flex; gap: 8px; flex-wrap: wrap; }
-  .msg { font-size: .875rem; margin-top: 10px; padding: 8px 12px; border-radius: 8px; }
-  .msg.ok { background: var(--accent-soft); color: var(--accent); }
-  .msg.err { background: var(--bad-soft); color: var(--bad); }
-  .score { display: flex; gap: 20px; align-items: center; margin: 4px 0 12px; }
-  .dial { width: 96px; height: 96px; border-radius: 50%; display: grid; place-items: center; flex: none;
-    background: conic-gradient(var(--c) calc(var(--v) * 1%), var(--line) 0); }
-  .dial div { width: 76px; height: 76px; border-radius: 50%; background: var(--card); display: grid; place-items: center;
-    font-size: 1.75rem; font-weight: 700; font-variant-numeric: tabular-nums; }
-  .band { font-weight: 700; text-transform: capitalize; }
-  ul.reasons { list-style: none; margin: 0; padding: 0; }
-  ul.reasons li { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: 1px solid var(--line); font-size: .9rem; }
-  .pts { font-variant-numeric: tabular-nums; font-weight: 600; flex: none; }
-  .pts.up { color: var(--accent); } .pts.down { color: var(--bad); }
-  dl.facts { display: grid; grid-template-columns: 1fr auto; gap: 4px 16px; margin: 12px 0 0; font-size: .875rem; }
-  dl.facts dt { color: var(--quiet); } dl.facts dd { margin: 0; font-weight: 600; text-align: right; }
-  .fine { font-size: .8rem; color: var(--quiet); margin-top: 12px; }
-  .phone { background: var(--phone); border-radius: 28px; padding: 14px; max-width: 320px; margin: 0 auto; }
-  .screen { background: var(--card); border-radius: 18px; min-height: 300px; padding: 16px; }
-  .bubble { background: var(--accent-soft); border-radius: 14px 14px 14px 4px; padding: 10px 12px; font-size: .875rem; margin-bottom: 10px; }
-  .bubble b { font-size: 1.1rem; letter-spacing: .12em; }
-  .empty { color: var(--quiet); font-size: .875rem; text-align: center; padding-top: 90px; }
-  .hist li { font-size: .8rem; color: var(--quiet); padding: 4px 0; }
-  ul.hist { list-style: none; padding: 0; margin: 8px 0 0; }
+  .app-bar { display: flex; align-items: center; gap: 12px; padding-bottom: 16px; margin-bottom: 4px; border-bottom: 1px solid var(--line); }
+  .app-bar .sub { margin: 0; }
+  .phone-wrap { display: grid; gap: 14px; }
+  .app-bar + .step { border-top: 0; }
+  .result-head { display: flex; align-items: center; gap: 10px; margin-top: 18px; }
 </style>
 </head>
 <body>
-<nav style="max-width:1040px;margin:0 auto;padding:12px 16px 0;font-size:.875rem;display:flex;gap:16px;flex-wrap:wrap"><a href="/" style="color:var(--accent)">Demo: one check</a><a href="/lender" style="color:var(--accent)">Lender screen</a><a href="/me" style="color:var(--accent)">My record</a><a href="/connect" style="color:var(--accent)">Connect a lender</a></nav>
-<header>
+<header class="topbar"><div class="shell">
+  <a class="brand" href="/" aria-label="FINline"><svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#0b6e4f"/><path d="M7 21.5 12.5 16.5 17.5 19.5 24.5 11" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="24.5" cy="11" r="2.7" fill="#f2c14e"/></svg><span>FIN<b>line</b></span></a>
+  <nav class="nav" aria-label="Screens"><a href="/" aria-current="page">Demo: one check</a><a href="/lender">Lender screen</a><a href="/me">My record</a><a href="/connect">Connect a lender</a></nav>
+</div></header>
+
+<div class="shell page-head">
   <span class="tag">Demo: every person and loan here is made up</span>
-  <h1>FINline</h1>
-  <p>A loan officer at Bank B asks to see an applicant's repayment record. The applicant approves on their phone. The record held by Digital Lender A comes back as a score with reasons.</p>
-</header>
-<main>
-  <section class="card" aria-label="Loan officer">
-    <h2>Bank B · loan officer</h2>
-    <p class="sub">The bank has never lent to this person.</p>
+  <h1>A repayment record, shared with consent</h1>
+  <p class="lead">A loan officer at Bank B asks to see an applicant's repayment record. The applicant approves on their phone. The record held by Digital Lender A comes back as a score with reasons.</p>
+</div>
 
-    <div class="step" id="s1">
-      <h3><span class="num">1</span>Choose an applicant</h3>
-      <label for="who">Applicant (Fayda number)</label>
-      <select id="who"></select>
-      <label for="why" style="margin-top:12px">Purpose shown to the applicant</label>
-      <input id="why" value="Loan application at Bank B">
-      <button id="ask">Ask for consent</button>
-      <div id="m1"></div>
-    </div>
+<main class="shell">
+  <ol class="steps" id="steps" aria-label="Progress">
+    <li>Bank B asks</li><li>Applicant approves</li><li>Score with reasons</li><li>Bank B decides</li>
+  </ol>
+  <div class="split">
+    <section class="card" aria-label="Loan officer">
+      <div class="app-bar"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10l9-6 9 6M5 10v8M19 10v8M9.5 10v8M14.5 10v8M3 20h18"/></svg></div>
+        <div><h2>Bank B · loan officer</h2><p class="sub">The bank has never lent to this person.</p></div></div>
 
-    <div class="step off" id="s2">
-      <h3><span class="num">2</span>Applicant approves on their own phone</h3>
-      <label for="code">On the phone menu the applicant chooses 1 and types the code. It never goes through the lender.</label>
-      <div class="row"><input id="code" inputmode="numeric" maxlength="6" style="max-width:160px" placeholder="6 digits"></div>
-      <button id="confirm">Send from the phone menu</button>
-      <div id="m2"></div>
-    </div>
+      <div class="step" id="s1">
+        <h3><span class="num">1</span>Choose an applicant</h3>
+        <label for="who">Applicant (Fayda number)</label>
+        <select id="who"></select>
+        <label for="why" style="margin-top:14px">Purpose shown to the applicant</label>
+        <input id="why" value="Loan application at Bank B">
+        <button id="ask">Ask for consent</button>
+        <div id="m1"></div>
+      </div>
 
-    <div class="step off" id="s3">
-      <h3><span class="num">3</span>See the record</h3>
-      <button id="check">Run the check</button>
-      <button id="nocheck" class="plain" title="Shows that a check is refused without consent">Try without consent</button>
-      <div id="m3"></div>
-      <div id="result"></div>
-      <button id="refuse" class="plain" hidden title="The lender must tell the applicant why">Lender refuses: send the applicant the notice</button>
-    </div>
-  </section>
+      <div class="step off" id="s2">
+        <h3><span class="num">2</span>Applicant approves on their own phone</h3>
+        <label for="code">On the phone menu the applicant chooses 1 and types the code. It never goes through the lender.</label>
+        <div class="row"><input id="code" class="code-input" inputmode="numeric" maxlength="6" placeholder="000000"></div>
+        <button id="confirm">Send from the phone menu</button>
+        <div id="m2"></div>
+      </div>
 
-  <aside class="card" aria-label="Applicant's phone">
-    <h2>Applicant's phone</h2>
-    <p class="sub">Works on any phone: a text message is enough.</p>
-    <div class="phone"><div class="screen" id="screen"><p class="empty">No messages yet</p></div></div>
-    <button id="mine" class="plain" style="width:100%">Applicant: see who has looked at my record</button>
-    <ul class="hist" id="hist"></ul>
-  </aside>
+      <div class="step off" id="s3">
+        <h3><span class="num">3</span>See the record</h3>
+        <div class="row"><button id="check">Run the check</button>
+          <button id="nocheck" class="plain" title="Shows that a check is refused without consent">Try without consent</button></div>
+        <div id="m3"></div>
+        <div id="result"></div>
+        <button id="refuse" class="plain" hidden title="The lender must tell the applicant why">Lender refuses: send the applicant the notice</button>
+      </div>
+    </section>
+
+    <aside class="card phone-wrap" aria-label="Applicant's phone">
+      <div><h2>Applicant's phone</h2><p class="sub tight">Works on any phone: a text message is enough.</p></div>
+      <div class="phone"><div class="bar"><span>9:41</span><span class="sig"><i style="height:4px"></i><i style="height:6px"></i><i style="height:8px"></i><i style="height:10px"></i></span></div>
+        <div class="screen" id="screen"><p class="empty">No messages yet</p></div></div>
+      <button id="mine" class="plain block">Applicant: see who has looked at my record</button>
+      <ul class="hist" id="hist"></ul>
+    </aside>
+  </div>
 </main>
 
+<script src="/assets/finline.js"></script>
 <script>
 const KEY = { "X-Lender-Key": "demo-key-b", "Content-Type": "application/json" };
 const $ = id => document.getElementById(id);
@@ -132,10 +88,14 @@ async function call(method, path, body, headers = KEY) {
 const say = (id, text, ok) => { $(id).innerHTML = text ? `<div class="msg ${ok ? "ok" : "err"}">${text}</div>` : ""; };
 const enable = (id, on) => $(id).classList.toggle("off", !on);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+// The progress bar: steps before `n` are done, step `n` is the current one.
+const stage = n => [...$("steps").children].forEach((li, i) => { li.className = i < n ? "done" : i === n ? "now" : ""; });
+const bubble = (html, cls = "") => $("screen").insertAdjacentHTML("beforeend", `<div class="bubble ${cls}">${html}</div>`);
 
 async function init() {
   const people = await call("GET", "/demo/people");
   $("who").innerHTML = people.map(p => `<option value="${p.fin}">${p.fin} · ${esc(p.label)}</option>`).join("");
+  stage(0);
 }
 
 function reset() {
@@ -143,7 +103,7 @@ function reset() {
   ["m1", "m2", "m3"].forEach(m => say(m, ""));
   $("result").innerHTML = ""; $("code").value = ""; $("hist").innerHTML = ""; $("refuse").hidden = true;
   $("screen").innerHTML = '<p class="empty">No messages yet</p>';
-  enable("s3", false);
+  enable("s3", false); stage(0);
 }
 $("who").onchange = reset;
 
@@ -152,9 +112,10 @@ $("ask").onclick = async () => {
   try {
     const c = await call("POST", "/v1/consents", { fin, purpose: $("why").value, days: 7 });
     consentId = c.consent_id;
-    $("screen").innerHTML = `<div class="bubble">${esc(c.demo_message.am)}</div><div class="bubble">${esc(c.demo_message.en)}</div><div class="bubble">Code: <b>${esc(c.demo_code)}</b></div>`;
+    $("screen").innerHTML = '<p class="from">FINline · text message</p>';
+    bubble(esc(c.demo_message.am)); bubble(esc(c.demo_message.en)); bubble(`Code: <b>${esc(c.demo_code)}</b>`);
     say("m1", "Request sent to the applicant's phone.", true);
-    enable("s2", true); enable("s3", true);
+    enable("s2", true); enable("s3", true); stage(1);
   } catch (e) { say("m1", esc(e.message), false); }
 };
 
@@ -162,51 +123,50 @@ $("ask").onclick = async () => {
 // operator's gateway would. A lender's system has no way to send the code in real use.
 $("confirm").onclick = async () => {
   try {
+    bubble(esc("1 · " + $("code").value.trim()), "reply");
     const r = await call("POST", "/ussd", { sessionId: "demo-" + consentId, phoneNumber: "demo", fin,
                                             text: "1*" + $("code").value.trim(), language: "en" }, { "Content-Type": "application/json" });
     const reply = String(r.reply || "").replace(/^(END|CON) /, "");
-    $("screen").insertAdjacentHTML("beforeend", `<div class="bubble">${esc(reply)}</div>`);
+    bubble(esc(reply));
     const ok = reply.startsWith("Agreed");
     say("m2", ok ? "Consent recorded on the applicant's phone. You can run the check." : esc(reply), ok);
+    if (ok) stage(2);
   } catch (e) { say("m2", esc(e.message), false); }
 };
 
 function render(r) {
   $("refuse").hidden = false;
   if (!r.usable) {
-    $("result").innerHTML = `<div class="msg" style="background:var(--warn-soft);color:var(--warn)">${esc(r.note)}</div>`;
+    $("result").innerHTML = `<div class="msg warn">${esc(r.note)}</div>`;
     return;
   }
-  const colour = r.band === "strong" ? "var(--accent)" : r.band === "fair" ? "var(--warn)" : "var(--bad)";
   $("result").innerHTML = `
-    <div class="score" style="margin-top:16px">
-      <div class="dial" style="--v:${r.score};--c:${colour}" role="img" aria-label="Score ${r.score} out of 100"><div>${r.score}</div></div>
-      <div><div class="band" style="color:${colour}">${esc(r.band)}</div><div class="sub" style="margin:0">out of 100 · repayment facts only</div></div>
-    </div>
-    <ul class="reasons">${r.reasons.map(x => `<li><span>${esc(x.text)}</span><span class="pts ${x.points >= 0 ? "up" : "down"}">${x.points > 0 ? "+" : ""}${x.points}</span></li>`).join("")}</ul>
+    <div class="score" style="margin-top:18px">${FIN.gauge(r.score, r.band, `Score ${Number(r.score)} out of 100`, "out of 100")}
+      <div class="score-text"><span class="badge ${esc(r.band)}">${esc(r.band)}</span>
+        <p class="sub">Repayment facts only. Reasons, with the points each one added or took away:</p>${FIN.reasons(r.reasons, esc)}</div></div>
     <dl class="facts">
-      <dt>Loans open elsewhere now</dt><dd>${r.loans_open_elsewhere}</dd>
-      <dt>Largest loan repaid in full</dt><dd>${Number(r.largest_loan_repaid).toLocaleString()} birr</dd>
-      <dt>Lenders that answered</dt><dd>${r.lenders_answered} of ${r.lenders_asked}</dd>
-      <dt>Data as of</dt><dd>${esc(r.data_as_of)}</dd>
-      <dt>Score model</dt><dd>${esc(r.model)}</dd>
+      <div><dt>Loans open elsewhere now</dt><dd>${r.loans_open_elsewhere}</dd></div>
+      <div><dt>Largest loan repaid in full</dt><dd>${Number(r.largest_loan_repaid).toLocaleString()} birr</dd></div>
+      <div><dt>Lenders that answered</dt><dd>${r.lenders_answered} of ${r.lenders_asked}</dd></div>
+      <div><dt>Data as of</dt><dd>${esc(r.data_as_of)}</dd></div>
+      <div><dt>Score model</dt><dd>${esc(r.model)}</dd></div>
     </dl>
     ${r.band_evidence ? `<p class="fine">When this model was tested, ${r.band_evidence.did_not_repay_per_100} in 100 people in the ${esc(r.band)} band did not repay their next loan. Measured on ${esc(r.band_evidence.measured_on)}</p>` : ""}
-    ${r.signals.map(x => `<div class="msg" style="background:var(--warn-soft);color:var(--warn)">Check: ${esc(x.text)}</div>`).join("")}
+    ${r.signals.map(x => `<div class="msg warn">Check: ${esc(x.text)}</div>`).join("")}
     <p class="fine">${esc(r.advice_only)}</p>`;
 }
 
 $("check").onclick = async () => {
   say("m3", "");
-  try { render(await call("POST", "/v1/checks", { fin, consent_id: consentId })); }
+  try { render(await call("POST", "/v1/checks", { fin, consent_id: consentId })); stage(3); }
   catch (e) { $("result").innerHTML = ""; say("m3", esc(e.message), false); }
 };
 $("refuse").onclick = async () => {
   try {
     const d = await call("POST", `/v1/consents/${consentId}/decision`, { approved: false });
-    $("screen").insertAdjacentHTML("beforeend", `<div class="bubble">${esc(d.notice.am)}</div><div class="bubble">${esc(d.notice.en)}</div>`);
+    bubble(esc(d.notice.am)); bubble(esc(d.notice.en));
     say("m3", "Refusal recorded. The notice went to the applicant's phone, and it shows in their own record.", true);
-    $("refuse").hidden = true;
+    $("refuse").hidden = true; stage(4);
   } catch (e) { say("m3", esc(e.message), false); }
 };
 $("nocheck").onclick = async () => {
@@ -221,8 +181,9 @@ $("mine").onclick = async () => {
     const otp = await call("POST", "/v1/me/otp", { fin: f }, plain);
     const s = await call("POST", "/v1/me/session", { fin: f, txn_id: otp.txn_id, code: otp.demo_code }, plain);
     const p = await call("GET", "/v1/me/record", null, { Authorization: "Bearer " + s.token });
-    const rows = p.who_has_looked.map(h => `<li>${esc(h.shown)} · ${esc(h.lender_id)} · ${h.event === "check" ? "looked (" + esc(h.detail.purpose || "") + ")" : "was refused"}</li>`);
-    const tips = p.how_to_improve.map(t => `<li style="color:var(--ink)">Tip: ${esc(t)}</li>`);
+    const names = p.lender_names || {};
+    const rows = p.who_has_looked.map(h => `<li><b>${esc(names[h.lender_id] || h.lender_id)}</b> · ${h.event === "check" ? "looked (" + esc(h.detail.purpose || "") + ")" : "was refused"}<span class="fine" style="display:block;margin:0">${esc(h.shown)}</span></li>`);
+    const tips = p.how_to_improve.map(t => `<li>Tip: ${esc(t)}</li>`);
     $("hist").innerHTML = (rows.length ? rows.join("") : "<li>Nobody has looked at this record.</li>") + tips.join("");
   } catch (e) { $("hist").innerHTML = `<li>${esc(e.message)}</li>`; }
 };

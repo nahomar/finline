@@ -362,7 +362,7 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
         if not issuer_pem:
             log.warning("Signed records use a key derived from the secret. Set FINLINE_ISSUER_KEY to an Ed25519 key.")
 
-    app = FastAPI(title="FINline", version="0.15.0")
+    app = FastAPI(title="FINline", version="0.16.0")
     app.state.service, app.state.pilot, app.state.identity, app.state.demo = service, pilot, identity, demo
     app.state.cases, app.state.onboarding, app.state.sessions = cases, onboarding, sessions
     app.state.records, app.state.calibrations, app.state.sign_ins = records, calibrations, sign_ins
@@ -444,6 +444,15 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
     @app.get("/")
     def home():
         return FileResponse(WEB / "index.html")
+
+    # The shared look of every screen: one stylesheet, the score gauge, the mark. Only these names.
+    assets = {"finline.css": "text/css", "finline.js": "text/javascript", "mark.svg": "image/svg+xml"}
+
+    @app.get("/assets/{name}")
+    def asset(name: str):
+        if name not in assets:
+            raise HTTPException(404, {"code": "not_found", "message": "No such file."})
+        return FileResponse(WEB / "assets" / name, media_type=assets[name], headers={"Cache-Control": "no-cache"})
 
     @app.get("/lender")
     def lender_screen():
@@ -747,6 +756,9 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
             "fraud_alert_until_shown": show_when(service.fraud_alert(fin), language),
             "who_has_looked": looked,
             "consents": [h for h in history if h["event"].startswith("consent_")],
+            # Display names for every lender id above, so a screen can say "Digital Lender A", not "lender-a"
+            "lender_names": service.lender_names({l.lender_id for l in loans} | {h["lender_id"] for h in looked}
+                                                 | {d["lender_id"] for d in decisions}),
         }
 
     @app.get("/v1/me/summary")
