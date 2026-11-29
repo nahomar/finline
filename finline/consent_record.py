@@ -29,14 +29,18 @@ HISTORY_MONTHS = (6, 60)          # what a lender may ask for
 DATA = {
     # what each kind of consent lets the lender receive; nothing else ever leaves the service under it
     "application": ["repayment_record", "score_with_reasons", "loans_open_elsewhere", "warnings_to_check"],
+    "repeat": ["repayment_record", "score_with_reasons", "loans_open_elsewhere", "warnings_to_check"],
     "alerts": ["yes_no_alerts"],
 }
 PURPOSE = {
     "application": {"code": "credit_application", "dpv": "dpv:CreditChecking"},
+    "repeat": {"code": "repeat_credit_applications", "dpv": "dpv:CreditChecking"},
     "alerts": {"code": "loan_monitoring_alerts", "dpv": "dpv:CreditChecking"},
 }
 USE = {
     "application": "Checks on request, up to max_checks in all, until valid_until.",
+    "repeat": "One check before each new loan, at most 4 in any 30 days and max_checks in all, until valid_until. "
+              "Stops at once if the person withdraws it or locks their record.",
     "alerts": "Yes/no alerts at most once a day, until valid_until. Never a score and never a loan.",
 }
 
@@ -64,7 +68,7 @@ def build(consent, *, lender_name: str, issuer_url: str, given: dict | None) -> 
         "purpose": {**PURPOSE[kind], "text": consent.purpose},
         "data": {"categories": list(DATA[kind]) + list(consent.extra_data), "history_months": consent.history_months,
                  "identity_fields": list(consent.identity_fields)},
-        "use": {"max_checks": consent.max_checks if kind == "application" else None, "rule": USE[kind]},
+        "use": {"max_checks": consent.max_checks if kind in ("application", "repeat") else None, "rule": USE[kind]},
         "requested_at": consent.created_at.isoformat(),
         "valid_until": consent.expires_at.isoformat(),
         "consent_given": given,

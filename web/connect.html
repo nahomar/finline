@@ -17,7 +17,7 @@
 </head>
 <body>
 <header class="topbar"><div class="shell">
-  <a class="brand" href="/" aria-label="FINline"><svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#0b6e4f"/><path d="M7 21.5 12.5 16.5 17.5 19.5 24.5 11" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="24.5" cy="11" r="2.7" fill="#f2c14e"/></svg><span>FIN<b>line</b></span></a>
+  <a class="brand" href="/" aria-label="FINline"><svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#0b2545"/><path d="M7 21.5 12.5 16.5 17.5 19.5 24.5 11" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="24.5" cy="11" r="2.7" fill="#2fd39a"/></svg><span>FIN<b>line</b></span></a>
   <nav class="nav" aria-label="Screens"><a href="/">Demo: one check</a><a href="/lender">Lender screen</a><a href="/me">My record</a><a href="/connect" aria-current="page">Connect a lender</a><a href="/app">Borrower app</a><a href="/console">Lender console</a></nav>
 </div></header>
 
@@ -33,17 +33,22 @@
     <section class="card">
       <div class="step" id="s1"><h3><span class="num">1</span>Tell us who you are</h3>
         <label for="name">Institution name</label><input id="name" value="Example Microfinance">
+        <div class="field"><label for="kind">Kind of institution</label><select id="kind">
+          <option value="bank">Bank</option><option value="microfinance" selected>Microfinance institution</option>
+          <option value="sacco">Savings and credit cooperative (SACCO)</option><option value="digital_lender">Digital lender</option>
+          <option value="leasing">Capital goods finance (leasing) company</option><option value="other">Other lender</option></select></div>
         <button id="start">Start</button><div id="m1"></div></div>
       <div class="step off" id="s2"><h3><span class="num">2</span>Documents</h3>
-        <div class="field"><label for="lic">Licence number</label><input id="lic" value="NBE-MFI-000"></div>
+        <div class="field"><label for="lic" id="licLabel">Licence number</label><input id="lic" value="NBE-000 (made up)"></div>
         <div class="field"><label for="dpo">Data protection contact</label><input id="dpo" value="privacy@example.et"></div>
         <div class="field"><label for="tech">Technical contact</label><input id="tech" value="it@example.et"></div>
         <button id="docs">Send documents</button><div id="m2"></div></div>
-      <div class="step off" id="s3"><h3><span class="num">3</span>Check a sample file</h3>
-        <label for="file">Paste a few rows. Try breaking a date to see the check.</label>
-        <textarea id="file" class="mono" rows="5">fin,loan_id,principal,opened,due,amount,paid
-100000000001,X1,3000,2026-05-01,2026-05-31,1500,2026-05-30
-100000000001,X1,3000,2026-05-01,2026-06-30,1500,</textarea>
+      <div class="step off" id="s3"><h3><span class="num">3</span>Check a sample of your loan file</h3>
+        <p class="sub">Any common layout works: your system's own column names, in English or Amharic; Gregorian or Ethiopian dates; amounts like "Br 3,000"; commas, semicolons or tabs. One row per instalment.</p>
+        <label for="file">Paste a few rows as your system makes them. Try breaking a date to see the check.</label>
+        <textarea id="file" class="mono" rows="5">Loan No,Fayda No,Disbursement Date,Loan Amount,Due Date,Instalment Amount,Date Paid
+X1,100000000001,01/05/2026,"Br 3,000",31/05/2026,"Br 1,500",30/05/2026
+X1,100000000001,01/05/2026,"Br 3,000",30/06/2026,"Br 1,500",</textarea>
         <button id="check">Check and go live</button><div id="m3"></div>
         <div class="or">OR</div>
         <p class="sub">If you offer a live connection, give its address. The service asks it about the five test people and checks every answer.</p>
@@ -62,9 +67,9 @@
         <div class="card-head"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3 8-8"/><path d="M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h9"/></svg></div>
           <div><h2>What you need</h2></div></div>
         <ul class="need">
-          <li>Your National Bank licence number</li>
+          <li>Your licence from the National Bank of Ethiopia (banks, microfinance institutions, leasing companies), or for a SACCO, its registration from the cooperative authority (federal or regional)</li>
           <li>A data protection contact and a technical contact</li>
-          <li>A few rows of your loan file, or the address of a live connection</li>
+          <li>A few rows of your loan file in the layout your system makes, or the address of a live connection</li>
           <li>To answer as well as ask: a lender that checks records must also share its own</li>
         </ul>
       </section>
@@ -79,16 +84,25 @@ const say = (id, t, ok) => $(id).innerHTML = `<div class="msg ${ok ? "ok" : "err
 const stage = n => [...$("steps").children].forEach((li, i) => { li.className = i < n ? "done" : i === n ? "now" : ""; });
 let pid = null;
 stage(0);
-$("start").onclick = async () => { const r = await post("/v1/partners", { name: $("name").value, kind: "lender" }); pid = r.partner_id; say("m1", "Started. " + esc(r.next_step), true); $("s2").classList.remove("off"); stage(1); };
-$("docs").onclick = async () => { const r = await post(`/v1/partners/${pid}/documents`, { documents: { licence: $("lic").value, data_protection_contact: $("dpo").value, technical_contact: $("tech").value } });
+let doc = "licence";   // the paper this kind of institution is asked for: a licence, or a SACCO's registration
+$("start").onclick = async () => { const r = await post("/v1/partners", { name: $("name").value, kind: $("kind").value });
+  if (!r.partner_id) return say("m1", esc(r.detail?.message || "Something went wrong."), false);
+  pid = r.partner_id; doc = r.documents_needed[0].document; $("licLabel").textContent = r.documents_needed[0].what;
+  $("lic").value = doc === "registration" ? "REG-000 (made up)" : "NBE-000 (made up)";
+  say("m1", "Started. " + esc(r.next_step), true); $("s2").classList.remove("off"); stage(1); };
+$("docs").onclick = async () => { const r = await post(`/v1/partners/${pid}/documents`, { documents: { [doc]: $("lic").value, data_protection_contact: $("dpo").value, technical_contact: $("tech").value } });
   if (r.accepted) { say("m2", "Accepted. Your test key: <b>" + esc(r.test_key) + "</b>", true); $("s3").classList.remove("off"); stage(2); } else say("m2", "Still needed: " + esc(r.missing.join(", ")), false); };
+const readAs = rep => !rep?.mapping_text ? "" : `<br><br><b>How your columns were read:</b> ${rep.mapping_text.map(esc).join(" · ")}` +
+  (rep.unused.length ? `<br>Not read: ${rep.unused.map(esc).join(", ")}` : "") + `<br>${rep.notes.map(esc).join("<br>")}` +
+  `<br><a download="finline-profile.json" href="data:application/json,${encodeURIComponent(JSON.stringify(rep.profile, null, 1))}">Download the profile</a> to give your connector.`;
 $("check").onclick = async () => { const r = await post(`/v1/partners/${pid}/conformance`, { file_text: $("file").value });
-  if (r.live) { say("m3", `Passed: ${r.report.rows} rows read. You are live.`, true); stage(4); } else say("m3", r.report.problems.map(esc).join("<br>"), false); };
+  if (r.live) { say("m3", `Passed: ${r.report.rows} rows read. You are live.` + readAs(r.report), true); stage(4); }
+  else say("m3", (r.report ? r.report.problems : [r.detail?.message || "Something went wrong."]).map(esc).join("<br>") + readAs(r.report), false); };
 $("liveurl").value = location.origin + "/demo/lender-api";   // the demo's own made-up lender, to try it on
 $("live").onclick = async () => { const r = await post(`/v1/partners/${pid}/live-check`, { url: $("liveurl").value, api_key: $("livekey").value });
   if (r.live) { say("m4", `Passed: all ${r.report.people} test people answered correctly. You are live.`, true); stage(4); }
   else say("m4", (r.report ? r.report.problems : [r.detail?.message || "Something went wrong."]).map(esc).join("<br>"), false); };
-$("ask").onclick = async () => { if (!pid) { pid = (await post("/v1/partners", { name: $("name").value, kind: "lender" })).partner_id; }
+$("ask").onclick = async () => { if (!pid) { pid = (await post("/v1/partners", { name: $("name").value, kind: $("kind").value })).partner_id; }
   const r = await post(`/v1/partners/${pid}/questions`, { question: $("q").value }); say("ans", r.answer ? esc(r.answer) : "Sent to staff. You will get an answer here.", !!r.answer); };
 </script>
 </body>

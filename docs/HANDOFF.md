@@ -9,7 +9,42 @@ at one lender is shown to the next lender as a score with reasons. Records stay 
 The application answers challenge 03. The same code also carries the measures for challenge 02
 (institutions connect in days) and challenge 01 (failed checks resolved), which is the selling point.
 
-## State today (version 0.20)
+## State today (version 0.21)
+
+Added in 0.21 (29 November 2026), 206 tests:
+- A professional identity on every screen: deep navy for trust, emerald only for good news, a quiet demo strip.
+- Any institution's loan file is read as it is (`finline/importer.py`): its own column names in English or Amharic,
+  Ethiopian or Gregorian dates, "Br 3,000.00" amounts, any separator. Institution kinds in onboarding (bank,
+  microfinance, SACCO, digital lender, leasing); "Check a file" in the console keeps and logs nothing.
+- The repeat-borrowing consent (owner's decision): only a lender the person already borrows from; up to 6 months,
+  at most 4 looks in 30 days; a lock stops it at once. A lawyer must confirm it before real use (README rule).
+- "Report a mistake" on every loan in the borrower app (disputes answered in 5 working days).
+- Each lender's answer rate and answer time per check (`monitor.lender_answers`, in the quality report).
+- The pilot's core metric: approval rate and first-instalment repayment for applicants with no bureau record.
+- Documents checked against their sources: docs/ETHIOPIA.md (problems as of November 2026), docs/AT_SCALE.md
+  (working backwards from 130 million people), docs/WORLD.md (23 countries, and how these systems pay for
+  themselves), docs/kama-application/answers.md (the application answers as submitted, each with its sources) and a
+  12-page system overview PDF (docs/kama-application/FINline-system-overview.pdf, source in overview/).
+- Open: Fayda's price per check and its currency; the price in the code is still the old placeholder (the
+  application proposes 0.5% of the loan, 10 to 1,000 birr); India's 80% rule for paying answering lenders.
+
+
+Added after 0.20: every lending institution's own loan file. `finline/importer.py` reads a lender's file as
+its own system makes it: core banking exports (column names of Temenos T24, Oracle Flexcube, Infosys Finacle) and
+Excel sheets saved as CSV; English or Amharic headers; commas, semicolons, tabs or pipes; a byte order mark; dates
+as 2026-05-31, 20260531, 31/05/2026, 31-MAY-2026 or in the Ethiopian calendar (a new `i18n.from_ethiopian`, tested
+against `to_ethiopian` for every day of fifty years); amounts like "Br 3,000.00"; the lender's status and role words.
+A profile (small JSON) says how to read one lender's file. FINline proposes it, the lender corrects and saves it,
+and the connector takes it (`--profile`); `python -m finline.importer` does the same in the lender's building.
+Words that could mean two things ("Settled", "Loss") are never guessed. A file in FINline's own format is read
+exactly as before. Onboarding now asks the kind of institution (bank, microfinance, sacco, digital_lender,
+leasing, other; the old "lender" still works) and the right paper: a National Bank licence, or for a SACCO the
+registration from the cooperative authority (federal or regional). The National Bank has said it will oversee
+SACCOs too (Capital Ethiopia, 29 March 2026); no final rule was found. Capital Ethiopia also reports a new
+Cooperatives Proclamation (No. 1416/2026): read it before the SACCO wording is final. The lender console has a
+"Check a file" page: the file is read in the browser, checked, and nothing is kept or logged. Not yet: a real
+lender's export to test the column names against; files with one row per loan (recognised, not scored); Excel
+.xlsx files (save as "CSV UTF-8" first).
 
 Changed in 0.20: the borrower app (`/app`) redesigned to look and work like the phone payment apps people in
 Ethiopia already use. A green header shows the score as a payment app shows a balance, with a button to hide it;

@@ -144,6 +144,12 @@ class PilotLog:
                 "applicants": len(rows),
                 "no_bureau_record": len(no_record),
                 "no_record_with_usable_score": sum(1 for r in no_record if r["usable_score"] == 1),
+                # The pilot's core metric: approvals for people with no bureau record, with their first repayments as the guardrail
+                "no_record_approval_rate": share([r for r in no_record if r["approved"] == 1],
+                                                 [r for r in no_record if r["approved"] is not None]),
+                "no_record_first_instalment_on_time_rate": share(
+                    [r for r in no_record if r["approved"] == 1 and r["first_instalment_on_time"] == 1],
+                    [r for r in no_record if r["approved"] == 1 and r["first_instalment_on_time"] is not None]),
                 "decided": len(decided),
                 "approval_rate": share(approved, decided),
                 "first_instalment_on_time_rate": share(

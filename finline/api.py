@@ -25,7 +25,7 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from pydantic import AwareDatetime, BaseModel, Field
 
 from . import credentials as vc
-from . import consent_record, deadlines, jose, limits
+from . import consent_record, deadlines, importer, jose, limits
 from .calibration import Calibrations
 from .cases import CaseTracker
 from .config import ROLES, Settings
@@ -71,7 +71,7 @@ class ConsentRequest(BaseModel):
     fin: str
     purpose: str = Field(min_length=3, max_length=200)
     days: int = Field(default=7, ge=1, le=365)                        # application: at most 30; alerts: at most 365
-    kind: str = Field(default="application", pattern="^(application|alerts)$")
+    kind: str = Field(default="application", pattern="^(application|repeat|alerts)$")   # repeat: at most 183 days
     history_months: int = Field(default=36, ge=6, le=60)              # how far back the record may go
     max_checks: int | None = Field(default=None, ge=1, le=10)         # checks this consent allows (the service caps it)
     identity_fields: list[str] = Field(default_factory=list, max_length=5)   # details Fayda fills in, if the person agrees
@@ -248,7 +248,7 @@ class CaseUpdate(BaseModel):
 
 class PartnerRequest(BaseModel):
     name: str = Field(min_length=2, max_length=120)
-    kind: str = "lender"
+    kind: str = Field(default="other", max_length=40)   # bank, microfinance, sacco, digital_lender, leasing, other ("lender" = other)
 
 
 class PartnerDocuments(BaseModel):
@@ -257,6 +257,13 @@ class PartnerDocuments(BaseModel):
 
 class PartnerFile(BaseModel):
     file_text: str = Field(max_length=2_000_000)
+    profile: dict | None = None    # how to read a file in another layout (importer.py); suggested if not given
+
+
+class FileCheck(BaseModel):
+    """A lender's own file, read in the staff member's browser and sent only to be checked. Nothing is kept."""
+    file_text: str = Field(max_length=5_000_000)
+    profile: dict | None = None
 
 
 class PartnerLive(BaseModel):
@@ -290,6 +297,10 @@ def scope_text(consent, lang: str, where: str) -> str:
         return ""
     if consent.kind == "alerts":
         parts = [t("me.scope_alerts", lang, months=consent.history_months)]
+    elif consent.kind == "repeat":
+        parts = [t("message.consent_scope", lang, months=consent.history_months, checks=consent.max_checks),
+                 t("message.consent_repeat", lang)] if where == "message" else [
+                 t("me.scope_repeat", lang, months=consent.history_months)]
     elif where == "message":
         parts = [t("message.consent_scope", lang, months=consent.history_months, checks=consent.max_checks)]
     else:
@@ -426,7 +437,7 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
         if not issuer_pem:
             log.warning("Signed records use a key derived from the secret. Set FINLINE_ISSUER_KEY to an Ed25519 key.")
 
-    app = FastAPI(title="FINline", version="0.20.0")
+    app = FastAPI(title="FINline", version="0.21.0")
     app.state.service, app.state.pilot, app.state.identity, app.state.demo = service, pilot, identity, demo
     app.state.cases, app.state.onboarding, app.state.sessions = cases, onboarding, sessions
     app.state.staff = staff
@@ -661,8 +672,9 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
 
     @app.get("/v1/admin/quality")
     def quality(lender_id: str = Depends(manager)) -> dict:
-        from .monitor import lender_quality, staff_review
-        return {"lenders": lender_quality(store), "staff_to_review": [x for x in staff_review(store) if x["lender_id"] == lender_id]}
+        from .monitor import lender_answers, lender_quality, staff_review
+        return {"lenders": lender_quality(store), "answers": lender_answers(store),
+                "staff_to_review": [x for x in staff_review(store) if x["lender_id"] == lender_id]}
 
     @app.post("/v1/admin/forbearance")
     def declare_forbearance(body: ForbearanceRequest, who: tuple[str, str] = Depends(caller)) -> dict:
@@ -1008,6 +1020,17 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
                         "identity_fields": list(c.identity_fields), "regular_payments": "regular_payments" in c.extra_data})
         return out
 
+    @app.post("/v1/console/file-check")
+    def console_file_check(body: FileCheck, lender_id: str = Depends(lender)) -> dict:
+        """How FINline reads this lender's loan file: the columns, the first rows (Fayda numbers masked, dates in both
+        calendars), every problem with its line, and the profile to save. Nothing is stored or logged: in real use
+        the file stays with the lender, whose connector reads it with the same profile (connector_server.py)."""
+        try:
+            reading = importer.read(body.file_text, body.profile)
+        except ValueError as exc:   # a profile that cannot be used
+            raise HTTPException(400, {"code": "bad_profile", "message": str(exc)})
+        return importer.report(reading, preview=8, limit=500)
+
     @app.get("/demo/console-accounts")
     def demo_console_accounts() -> list[dict]:
         if not demo:
@@ -1142,6 +1165,9 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
             if c.kind == "alerts":
                 months = max(1, round((c.expires_at - c.created_at).days / 30))
                 return {"reply": "CON " + fit_screen("menu.ask_alerts", lang, lender=name(c.lender_id), months=months)}
+            if c.kind == "repeat":
+                months = max(1, round((c.expires_at - c.created_at).days / 30))
+                return {"reply": "CON " + fit_screen("menu.ask_repeat", lang, lender=name(c.lender_id), months=months)}
             return {"reply": "CON " + fit_screen("menu.ask", lang, lender=name(c.lender_id), purpose=c.purpose)}
         choice = steps[0]
         if choice == "9":
@@ -1264,7 +1290,13 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
 
     @app.post("/v1/partners/{pid}/conformance")
     def partner_conformance(pid: str, body: PartnerFile) -> dict:
-        return _partner_call(onboarding.run_conformance, pid, body.file_text)
+        return _partner_call(lambda: onboarding.run_conformance(pid, body.file_text, profile=body.profile))
+
+    @app.get("/v1/onboarding/kinds")
+    def onboarding_kinds() -> list[dict]:
+        """The kinds of institution that can connect, and the document each is asked for."""
+        from .onboarding import kinds
+        return kinds()
 
     @app.post("/v1/partners/{pid}/live-check")
     def partner_live_check(pid: str, body: PartnerLive) -> dict:

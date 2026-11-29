@@ -11,19 +11,16 @@ by the system, not by a person. The measures in the challenge 02 brief come out 
 """
 from __future__ import annotations
 
-import csv
-import io
 import ipaddress
 import json
 import secrets
 import socket
 import threading
 import time
-from datetime import date, datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone
 from urllib.parse import urlparse
 
-from .identity import valid_fin
-from .models import ROLES, STATUSES
+from . import importer
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS partners (
@@ -56,11 +53,72 @@ CREATE TABLE IF NOT EXISTS partner_questions (
 """
 
 STAGES = ("request", "documents", "test_area", "conformance", "live")
-REQUIRED_DOCUMENTS = ("licence", "data_protection_contact", "technical_contact")
+REQUIRED_DOCUMENTS = ("licence", "data_protection_contact", "technical_contact")   # for a bank; see documents_for
+
+# The kinds of institution that lend in Ethiopia, and the paper that shows each may lend. Banks, microfinance
+# institutions and capital goods finance (leasing) companies are licensed by the National Bank of Ethiopia.
+# SACCOs are registered by the cooperative authority (federal or regional), not licensed by the National Bank;
+# the National Bank has said it will oversee them too, but no final rule was found (November 2026).
+KINDS = {
+    "bank": {"name": "Bank", "document": "licence",
+             "what": "Your licence from the National Bank of Ethiopia", "from": "from the National Bank of Ethiopia"},
+    "microfinance": {"name": "Microfinance institution", "document": "licence",
+                     "what": "Your licence from the National Bank of Ethiopia", "from": "from the National Bank of Ethiopia"},
+    "sacco": {"name": "Savings and credit cooperative (SACCO)", "document": "registration",
+              "what": "Your registration certificate from the cooperative authority that registered you (federal or regional)",
+              "from": "from the cooperative authority that registered you, federal or regional"},
+    "digital_lender": {"name": "Digital lender", "document": "licence",
+                       "what": "The licence that lets you lend, or the licence of the bank or microfinance institution "
+                               "whose loans you offer",
+                       "from": "yours, or that of the bank or microfinance institution whose loans you offer"},
+    "leasing": {"name": "Capital goods finance (leasing) company", "document": "licence",
+                "what": "Your licence from the National Bank of Ethiopia", "from": "from the National Bank of Ethiopia"},
+    "other": {"name": "Other lender", "document": "licence",
+              "what": "The licence or registration that lets you lend, and who issued it",
+              "from": "the licence or registration that lets you lend, and who issued it"},
+}
+KIND_ALIASES = {"": "other", "lender": "other", "mfi": "microfinance", "cooperative": "sacco", "lease": "leasing"}
+CONTACT_DOCUMENTS = ("data_protection_contact", "technical_contact")
+
+
+def kind_of(kind: str) -> str:
+    """The institution kind, from what was sent. The old value "lender" still works and means "other"."""
+    k = (kind or "").strip().lower()
+    k = KIND_ALIASES.get(k, k)
+    if k not in KINDS:
+        raise ValueError(f"Choose the kind of institution: {', '.join(KINDS)}.")
+    return k
+
+
+def _stored_kind(kind: str) -> str:
+    """A partner's kind as stored. Partners made before kinds were fixed may hold any word: they count as "other"."""
+    try:
+        return kind_of(kind)
+    except ValueError:
+        return "other"
+
+
+def documents_for(kind: str) -> tuple[str, ...]:
+    return (KINDS[_stored_kind(kind)]["document"],) + CONTACT_DOCUMENTS
+
+
+def kinds() -> list[dict]:
+    """Every kind of institution, and the document each is asked for."""
+    return [{"kind": k, "name": v["name"], "document": v["document"], "what": v["what"]} for k, v in KINDS.items()]
+
 
 # Answers in one place. A question that matches is answered at once; the rest go to staff.
 ANSWERS = {
-    "format": "Send one row per payment: fin, loan_id, principal, opened, due, amount, paid. Dates are YYYY-MM-DD. Leave 'paid' empty if not yet paid.",
+    "format": "Send your loan file as your system makes it, one row per instalment: the Fayda number, your loan number, "
+              "the amount lent, the day it was given, the due date, the instalment amount and the day it was paid (empty "
+              "if not yet). FINline's own names are fin, loan_id, principal, opened, due, amount, paid, with dates like "
+              "2026-05-31. Other layouts work too: column names from core banking systems or Excel, in English or "
+              "Amharic; Gregorian or Ethiopian dates; amounts like 'Br 3,000.00'; commas, semicolons or tabs. The file "
+              "check shows how it read each column and gives you a profile to save and correct.",
+    "sacco": "SACCOs connect like any lender. A SACCO is registered by the cooperative authority (federal or regional), "
+             "not licensed by the National Bank of Ethiopia, so choose 'SACCO' and send that registration certificate. "
+             "The National Bank has said it will oversee SACCOs too; no final rule has been issued yet. An Excel sheet "
+             "saved as CSV works, with Amharic headers and Ethiopian dates.",
     "test": "Your test key works only in the test area and only with the made-up Fayda numbers 100000000001 to 100000000005.",
     "consent": "No record is requested without the person's approval through a Fayda check. A consent names you, the purpose and an end date of at most 30 days.",
     "fee": "The asking lender pays per check. Part of each fee goes to the lender that answers.",
@@ -70,7 +128,8 @@ ANSWERS = {
               "Reference System: the directive forbids it (CRB/02/2019 Art. 7.12). You must still check that system "
               "before every loan (Art. 8.1); FINline adds to it, it does not replace it.",
 }
-KEYWORDS = {"bureau": ("bureau", "credit reference", "national bank", "crb"),
+KEYWORDS = {"sacco": ("sacco", "cooperative", "co-operative", "savings and credit", "ኅብረት ሥራ", "ህብረት ስራ"),
+            "bureau": ("bureau", "credit reference", "national bank", "crb"),
             "format": ("format", "column", "csv", "file", "field"), "test": ("test", "sandbox", "key"),
             "consent": ("consent", "approval", "permission"), "fee": ("fee", "price", "cost", "pay"),
             "live": ("go live", "go-live", "production", "how long"), "data": ("data", "store", "copy", "host")}
@@ -80,50 +139,22 @@ def _now() -> datetime:
     return datetime.now(timezone.utc)
 
 
-def check_file(text: str) -> dict:
-    """Conformance check for a lender's file. Returns every problem found, with its line."""
-    problems: list[str] = []
-    reader = csv.DictReader(io.StringIO(text))
-    need = ("fin", "loan_id", "principal", "opened", "due", "amount", "paid")
-    missing = [c for c in need if c not in (reader.fieldnames or [])]
-    if missing:
-        return {"passed": False, "rows": 0, "problems": [f"Missing columns: {', '.join(missing)}"]}
-    rows = 0
-    for n, row in enumerate(reader, start=2):
-        rows += 1
-        if not valid_fin(row["fin"].strip()):
-            problems.append(f"Line {n}: the Fayda number must be 12 digits.")
-        for col in ("principal", "amount"):
-            try:
-                if float(row[col]) <= 0:
-                    problems.append(f"Line {n}: {col} must be more than zero.")
-            except ValueError:
-                problems.append(f"Line {n}: {col} is not a number.")
-        dates = {}
-        for col in ("opened", "due", "paid"):
-            value = row[col].strip()
-            if col == "paid" and not value:
-                continue
-            try:
-                dates[col] = date.fromisoformat(value)
-            except ValueError:
-                problems.append(f"Line {n}: {col} must be a date like 2026-05-31.")
-        status = (row.get("status") or "").strip()
-        if status and status not in STATUSES:
-            problems.append(f"Line {n}: status must be one of {', '.join(STATUSES)}.")
-        role = (row.get("role") or "").strip()
-        if role and role not in ROLES:
-            problems.append(f"Line {n}: role must be one of {', '.join(ROLES)}.")
-        if "opened" in dates and "due" in dates and dates["due"] < dates["opened"]:
-            problems.append(f"Line {n}: the due date is before the loan was opened.")
-        if "opened" in dates and "paid" in dates and dates["paid"] < dates["opened"]:
-            problems.append(f"Line {n}: the payment date is before the loan was opened.")
-        if len(problems) >= 25:
-            problems.append("More problems may follow. Fix these first.")
-            break
-    if rows == 0:
-        problems.append("The file has no rows.")
-    return {"passed": not problems, "rows": rows, "problems": problems}
+def check_file(text: str, profile: dict | None = None) -> dict:
+    """Conformance check for a lender's file. Returns every problem found, with its line.
+
+    A file in FINline's own format is checked exactly as before and gets the same short answer. A file in
+    any other layout is read through a profile (finline/importer.py): the one given, or one suggested from
+    the file. The answer then also says how each column was read ("Disbursement Date -> opened"), which
+    columns were not used, notes on dates and status words, and the profile to save and correct."""
+    reading = importer.read(text, profile, max_problems=importer.MAX_PROBLEMS)
+    problems = reading.problem_texts()
+    if reading.layout == "finline":
+        missing = [p for p in problems if p.startswith("Missing columns")]
+        return {"passed": not problems, "rows": 0 if missing else reading.lines, "problems": missing or problems}
+    return {"passed": not problems, "rows": reading.lines, "problems": problems, "layout": reading.layout,
+            "mapping": reading.mapping, "mapping_text": [f"{m['column']} → {m['field']}" for m in reading.mapping],
+            "unused": reading.unused, "notes": reading.notes, "profile": reading.profile,
+            "preview": [importer.preview_row(r) for r in reading.rows[:3]]}
 
 
 TEST_FINS = tuple(f"10000000000{i}" for i in range(1, 6))   # the made-up people every test area uses
@@ -278,9 +309,10 @@ class Onboarding:
         if self.db.execute("SELECT COUNT(*) AS n FROM partners WHERE requested_at >= ?", (hour_ago,)).fetchone()["n"] >= NEW_PARTNERS_PER_HOUR:
             raise Busy("Too many new requests in the last hour. Try again later.")
         # The partner id is the only pass to this partner's status and test key, so it must not be guessable.
+        kind = kind_of(kind)
         pid, ts = secrets.token_hex(12), (at or _now()).isoformat()
         self.db.execute("INSERT INTO partners (id, name, kind, requested_at, stage) VALUES (?,?,?,?,?)",
-                        (pid, name.strip(), kind.strip() or "lender", ts, "request"))
+                        (pid, name.strip(), kind, ts, "request"))
         self.db.execute("INSERT INTO partner_stages VALUES (?,?,?,?)", (pid, "request", ts, ts))
         self._enter(pid, "documents", ts)
         return self.status(pid)
@@ -309,7 +341,7 @@ class Onboarding:
         p = self._partner(pid)
         if p["stage"] != "documents":
             raise ValueError(f"Documents are not needed now. This partner is at: {p['stage']}.")
-        missing = [d for d in REQUIRED_DOCUMENTS if not str(documents.get(d, "")).strip()]
+        missing = [d for d in documents_for(p["kind"]) if not str(documents.get(d, "")).strip()]
         if missing:
             self._fail(pid)
             return dict(self.status(pid), accepted=False, missing=missing)
@@ -319,11 +351,12 @@ class Onboarding:
         self._complete(pid, "test_area", "conformance", ts)   # the test key is issued at once
         return dict(self.status(pid), accepted=True, missing=[])
 
-    def run_conformance(self, pid: str, file_text: str, at: datetime | None = None) -> dict:
+    def run_conformance(self, pid: str, file_text: str, at: datetime | None = None, profile: dict | None = None) -> dict:
+        """Check a sample file, in any layout. A profile the institution saved and corrected can come with it."""
         p = self._partner(pid)
         if p["stage"] != "conformance":
             raise ValueError(f"Conformance checks are not open. This partner is at: {p['stage']}.")
-        report = check_file(file_text)
+        report = check_file(file_text, profile)
         if not report["passed"]:
             self._fail(pid)
             return dict(self.status(pid), report=report)
@@ -361,11 +394,17 @@ class Onboarding:
         stages = [dict(r) for r in self.db.execute(
             "SELECT stage, entered_at, completed_at FROM partner_stages WHERE partner_id = ? ORDER BY entered_at", (pid,))]
         stages.sort(key=lambda r: (r["entered_at"], STAGES.index(r["stage"])))   # stages entered in the same instant stay in order
-        todo = {"documents": f"Send: {', '.join(REQUIRED_DOCUMENTS)}.",
+        kind = _stored_kind(p["kind"])
+        doc = KINDS[kind]["document"]
+        todo = {"documents": f"Send: {doc} ({KINDS[kind]['from']}), {', '.join(CONTACT_DOCUMENTS)}.",
                 "conformance": "Upload a sample file, or give the address of your live connection. "
                                "Either is checked at once, and you go live when it passes.",
                 "live": "Connected."}.get(p["stage"], "")
-        return {"partner_id": p["id"], "name": p["name"], "stage": p["stage"], "next_step": todo,
+        return {"partner_id": p["id"], "name": p["name"], "kind": kind, "kind_name": KINDS[kind]["name"],
+                "documents_needed": [{"document": d, "what": KINDS[kind]["what"] if d == doc else
+                                      {"data_protection_contact": "Who answers for data protection",
+                                       "technical_contact": "Who runs the connection"}[d]} for d in documents_for(kind)],
+                "stage": p["stage"], "next_step": todo,
                 "test_key": p["test_key"], "live": p["stage"] == "live", "failed_attempts": p["failed_attempts"],
                 "stages": stages}
 

@@ -47,7 +47,7 @@
 <body>
 <div id="loginView" class="login-wrap" hidden>
   <section class="card login">
-    <a class="brand" href="/" aria-label="FINline"><svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#0b6e4f"/><path d="M7 21.5 12.5 16.5 17.5 19.5 24.5 11" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="24.5" cy="11" r="2.7" fill="#f2c14e"/></svg><span>FIN<b>line</b> console</span></a>
+    <a class="brand" href="/" aria-label="FINline"><svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#0b2545"/><path d="M7 21.5 12.5 16.5 17.5 19.5 24.5 11" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="24.5" cy="11" r="2.7" fill="#2fd39a"/></svg><span>FIN<b>line</b> console</span></a>
     <h2 style="text-align:center">Sign in</h2>
     <p class="sub" style="text-align:center;margin-bottom:20px">For staff of a connected lender.</p>
     <form id="loginForm">
@@ -62,11 +62,12 @@
 
 <div id="appView" class="shell-c" hidden>
   <aside class="side">
-    <a class="brand" href="/console" aria-label="FINline console"><svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#0b6e4f"/><path d="M7 21.5 12.5 16.5 17.5 19.5 24.5 11" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="24.5" cy="11" r="2.7" fill="#f2c14e"/></svg><span>FIN<b>line</b></span></a>
+    <a class="brand" href="/console" aria-label="FINline console"><svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#0b2545"/><path d="M7 21.5 12.5 16.5 17.5 19.5 24.5 11" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="24.5" cy="11" r="2.7" fill="#2fd39a"/></svg><span>FIN<b>line</b></span></a>
     <div class="who-is" id="whoIs"></div>
     <a class="nav-i" href="#new" data-view="new"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5M11 8v6M8 11h6"/></svg><span>New check</span></a>
     <a class="nav-i" href="#requests" data-view="requests"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg><span>Requests</span></a>
     <a class="nav-i" href="#disputes" data-view="disputes"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg><span>Disputes</span></a>
+    <a class="nav-i" href="#file" data-view="file"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 14l2 2 4-4"/></svg><span>Check a file</span></a>
     <a class="nav-i" href="#team" data-view="team" id="teamLink" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0M16 3.5a4 4 0 0 1 0 8M22 21a7 7 0 0 0-4-6.3"/></svg><span>Team</span></a>
     <div class="foot-i"><button id="signOut" class="ghost sm">Sign out</button></div>
   </aside>
@@ -129,7 +130,7 @@ function route() {
   const [view, arg] = (location.hash.slice(1) || "new").split("/");
   const here = view === "check" ? "new" : view;
   document.querySelectorAll(".side a.nav-i").forEach(a => a.dataset.view === here ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current"));
-  ({ new: viewNew, requests: viewRequests, disputes: viewDisputes, team: viewTeam, check: viewCheck }[view] || viewNew)(arg);
+  ({ new: viewNew, requests: viewRequests, disputes: viewDisputes, team: viewTeam, check: viewCheck, file: viewFile }[view] || viewNew)(arg);
 }
 
 // ---- new check -------------------------------------------------------------------------------
@@ -333,6 +334,83 @@ async function viewTeam() {
     } catch (e) { $("addOut").innerHTML = msg(e.message, "err"); }
   };
   load();
+}
+
+// ---- check a file ----------------------------------------------------------------------------
+// The file is read in this browser and sent only to be checked: FINline keeps nothing from it. In real use the file
+// stays in the lender's building, where its connector reads it with the profile saved here (connector_server --profile).
+const SAMPLE = "የደንበኛ ስም;የፋይዳ ቁጥር;የብድር ቁጥር;የብድር መጠን;የተሰጠበት ቀን (ዓ.ም);የሚከፈልበት ቀን (ዓ.ም);የክፍያ መጠን;የተከፈለበት ቀን (ዓ.ም);ሁኔታ\n" +
+  "ደንበኛ 1;100000000003;M-17;Br 3,000.00;01/08/2018;01/09/2018;Br 1,500.00;30/08/2018;ንቁ\n" +
+  "ደንበኛ 1;100000000003;M-17;Br 3,000.00;01/08/2018;01/10/2018;Br 1,500.00;;ንቁ\n" +
+  "ደንበኛ 2;100000000004;M-18;ETB 4000;05/13/2017;05/01/2018;4000;;እንደገና የተዋቀረ\n";   // made up
+let chosen = null;   // {name, text} of a file chosen from this computer; this tab only
+
+function viewFile() {
+  $("main").innerHTML = `<span class="tag">${demo ? "Demo: try it with a made-up file" : "Nothing from the file is kept"}</span>
+    <h1>Check a file</h1><p class="lead">See how FINline reads your loan file before your connector uses it. Any common layout works: your system's own column names, in English or Amharic; Gregorian or Ethiopian dates; amounts like "Br 3,000.00"; commas, semicolons or tabs. One row per instalment.</p>
+    <section class="card">
+      <div class="field"><label for="ffile">Choose a file (CSV or text)</label><input id="ffile" type="file" accept=".csv,.txt,.tsv,text/csv,text/plain"></div>
+      <div class="field"><label for="ftext">Or paste rows</label><textarea id="ftext" class="mono" rows="7" spellcheck="false"></textarea></div>
+      <details class="raw"><summary>Use a saved profile</summary><div class="field"><label for="fprof">Profile (JSON). Leave it empty and FINline suggests one.</label><textarea id="fprof" class="mono" rows="8" spellcheck="false"></textarea></div></details>
+      <div class="row" style="margin-top:14px"><button id="fcheck">Check the file</button>${demo ? '<button id="fsample" class="plain">Try a made-up sample</button>' : ""}</div>
+      <p class="fine">The file is read in this browser and sent only to be checked. FINline keeps nothing from it, and shows Fayda numbers masked. In real use the file stays in your building: your connector reads it with the profile you save here.</p>
+      <div id="fout"></div></section>
+    <div id="fres" class="stack" style="margin-top:18px"></div>`;
+  chosen = null;
+  $("ffile").onchange = () => {
+    const f = $("ffile").files[0];
+    if (!f) return;
+    if (f.size > 5000000) { $("fout").innerHTML = msg("This file is larger than 5 MB. Check part of it here, or run python -m finline.importer check in your own building.", "warn"); return; }
+    const rd = new FileReader();
+    rd.onload = () => { chosen = { name: f.name, text: String(rd.result) }; $("ftext").value = "";
+      $("fout").innerHTML = msg(`${f.name} is read in this browser (${chosen.text.split("\n").length} lines). Press Check the file.`, "info"); };
+    rd.onerror = () => { $("fout").innerHTML = msg("The file could not be read.", "err"); };
+    rd.readAsText(f, "utf-8");
+  };
+  $("ftext").oninput = () => { chosen = null; };
+  if ($("fsample")) $("fsample").onclick = () => { chosen = null; $("ftext").value = SAMPLE; $("fprof").value = ""; $("fcheck").click(); };
+  $("fcheck").onclick = async () => {
+    const text = $("ftext").value.trim() ? $("ftext").value : chosen?.text || "";
+    let profile = null;
+    if ($("fprof").value.trim()) {
+      try { profile = JSON.parse($("fprof").value); } catch { $("fout").innerHTML = msg("The profile is not valid JSON.", "err"); return; }
+    }
+    if (!text.trim()) { $("fout").innerHTML = msg("Choose a file or paste some rows first.", "warn"); return; }
+    $("fcheck").disabled = true;
+    try { showFileCheck(await call("POST", "/v1/console/file-check", { file_text: text, profile })); $("fout").innerHTML = ""; }
+    catch (e) { $("fout").innerHTML = msg(e.message, "err"); }
+    finally { $("fcheck").disabled = false; }
+  };
+}
+
+function showFileCheck(r) {
+  const both = d => d ? `${esc(d.gregorian)}<br><span class="muted">${esc(d.ethiopian)}</span>` : '<span class="muted">not paid</span>';
+  const money = n => n == null ? "–" : esc(Number(n).toLocaleString());
+  const count = `${r.rows} rows, ${r.loans} loans, ${r.people} people`;
+  $("fres").innerHTML = (r.passed ? msg(`FINline can read every row: ${count}.`)
+      : msg(`${r.problem_count} problem${r.problem_count === 1 ? "" : "s"} (${count} read). Fix them in the file, or say in the profile how to read it, and check again.`, "err")) +
+    `<section class="card"><h2>How each column is read</h2>
+      ${r.layout === "finline" ? `<p class="sub">This file is in FINline's own format: dates like 2026-05-31, plain numbers and FINline's own status words.</p>` : ""}
+      <div class="scroll"><table><tr><th>Your column</th><th>FINline reads it as</th><th>Meaning</th></tr>${r.mapping.map(m =>
+        `<tr><td>${esc(m.column)}</td><td><code>${esc(m.field)}</code></td><td>${esc(m.means)}</td></tr>`).join("")}</table></div>
+      ${r.unused.length ? `<p class="fine">Not read: ${r.unused.map(esc).join(", ")}.</p>` : ""}
+      ${r.notes.map(n => msg(n, "info")).join("")}</section>
+    ${r.problems.length ? `<section class="card"><h2>Problems</h2><ul class="hist">${r.problems.map(p => `<li>${esc(p)}</li>`).join("")}</ul></section>` : ""}
+    ${r.preview?.length ? `<section class="card"><h2>First rows as FINline reads them</h2><p class="sub">Fayda numbers are masked. Each date is shown in the Gregorian and the Ethiopian calendar.</p>
+      <div class="scroll"><table class="cards-sm"><tr><th>Line</th><th>Fayda number</th><th>Loan</th><th class="n">Amount lent</th><th>Opened</th><th>Due</th><th class="n">Instalment</th><th>Paid</th><th>Status</th></tr>${r.preview.map(x =>
+        `<tr><td data-th="Line">${esc(x.line)}</td><td data-th="Fayda number" class="mono">${esc(x.fin)}</td><td data-th="Loan">${esc(x.loan_id)}</td>
+          <td data-th="Amount lent" class="n">${money(x.principal)}</td><td data-th="Opened">${both(x.opened)}</td><td data-th="Due">${both(x.due)}</td>
+          <td data-th="Instalment" class="n">${money(x.amount)}</td><td data-th="Paid">${both(x.paid)}</td>
+          <td data-th="Status">${esc(x.status)}${x.role === "guarantor" ? " · guarantor" : ""}${x.group_id ? " · group " + esc(x.group_id) : ""}</td></tr>`).join("")}</table></div></section>` : ""}
+    <section class="card"><h2>Profile</h2><p class="sub">How to read this file. Save it, correct any column or word read wrongly, and give it to your connector (<code>--profile</code>).</p>
+      <pre class="json">${esc(JSON.stringify(r.profile, null, 1))}</pre>
+      <div class="row" style="margin-top:12px"><button id="fsave" class="plain">Download the profile</button><button id="fedit" class="ghost">Edit it here and check again</button></div></section>`;
+  $("fsave").onclick = () => {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([JSON.stringify(r.profile, null, 1)], { type: "application/json" }));
+    a.download = "finline-profile.json"; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  };
+  $("fedit").onclick = () => { $("fprof").value = JSON.stringify(r.profile, null, 1); $("fprof").closest("details").open = true; $("fprof").focus(); };
 }
 
 // ---- start -----------------------------------------------------------------------------------

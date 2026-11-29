@@ -130,6 +130,29 @@ def amount_signal(largest_repaid: float, amount_requested: float | None) -> list
     return []
 
 
+def lender_answers(store, days: int = 30) -> dict:
+    """For each lender, over the last `days`: how often it was asked during a check, how often it answered in time,
+    and how fast (median and slowest tenth, in milliseconds). The riskiest assumption of the whole service is that
+    lenders answer; this is how it is watched."""
+    since = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
+    seen: dict[str, dict] = {}
+    for r in store.db.execute("SELECT detail FROM audit WHERE event = 'check' AND ts >= ?", (since,)):
+        d = json.loads(r["detail"])
+        for lender_id, ms in (d.get("answer_ms") or {}).items():
+            x = seen.setdefault(lender_id, {"asked": 0, "answered": 0, "ms": []})
+            x["asked"] += 1; x["answered"] += 1; x["ms"].append(ms)
+        for lender_id in d.get("lenders_failed") or []:
+            x = seen.setdefault(lender_id, {"asked": 0, "answered": 0, "ms": []})
+            x["asked"] += 1
+    out = {}
+    for lender_id, x in seen.items():
+        ms = sorted(x["ms"])
+        pick = lambda q: ms[min(len(ms) - 1, int(q * len(ms)))] if ms else None
+        out[lender_id] = {"asked": x["asked"], "answered": x["answered"],
+                          "answer_rate": round(x["answered"] / x["asked"], 3), "median_ms": pick(0.5), "slowest_tenth_ms": pick(0.9)}
+    return out
+
+
 def lender_quality(store, min_disputes: int = 10) -> dict:
     """A lender whose records are often corrected after disputes is sending bad data, and every
     other lender is deciding on it."""

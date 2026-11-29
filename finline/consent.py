@@ -103,13 +103,22 @@ DISPUTE_REASONS = ("not_mine", "paid_on_time", "wrong_amount", "wrong_dates", "s
                    "identity_theft", "other")
 
 MAX_CONSENT_DAYS = 30
-# Two kinds of consent:
+# Three kinds of consent:
 #   application  one lender, one purpose, at most 30 days and a few checks: deciding one loan
+#   repeat       a lender the person already borrows from may look before each new loan, for up to 6 months,
+#                at most 4 times in any 30 days. One Fayda check covers it all, so a person who borrows often
+#                approves once (FaydaVerse charges "five to 10 cents" a check; the reports do not say in which
+#                currency). Never Fayda's form details.
+#                The person sees every look and can stop it at any time: withdrawing it, or locking the record,
+#                which stops repeat checks at once
 #   alerts       a lender that already lends to the person may ask, at most once a day for up to a year,
 #                whether they have fallen behind elsewhere. Yes/no alerts only, no score and no loans.
 #                Asked for separately, withdrawable at any time, and switched off until a lawyer confirms it
-KINDS = ("application", "alerts")
-MAX_DAYS = {"application": MAX_CONSENT_DAYS, "alerts": 365}
+KINDS = ("application", "repeat", "alerts")
+REPEAT_MAX_DAYS = 183             # six months
+REPEAT_CHECKS_PER_30_DAYS = 4
+REPEAT_MAX_CHECKS = 24            # 4 a month for 6 months
+MAX_DAYS = {"application": MAX_CONSENT_DAYS, "repeat": REPEAT_MAX_DAYS, "alerts": 365}
 MAX_CHECKS = 3                    # one application needs a check, perhaps a second after the person adds a loan
 HISTORY_MONTHS = (6, 60)          # how far back a lender may ask to see; 36 unless it asks otherwise
 # Details a lender may ask Fayda to fill in on its application form, each one agreed by the person.
@@ -285,13 +294,13 @@ class ConsentStore:
         fields = tuple(f for f in IDENTITY_FIELDS if f in identity_fields)   # one order, no repeats
         if set(extra_data) - set(EXTRA_DATA):
             raise ValueError(f"A consent can add only: {', '.join(EXTRA_DATA)}.")
-        if extra_data and kind != "application":
-            raise ValueError("Only an application consent can add wider data.")
+        if extra_data and kind == "alerts":
+            raise ValueError("An alert consent cannot add wider data.")
         extra = tuple(x for x in EXTRA_DATA if x in extra_data)
         created = now()
         consent = Consent(secrets.token_hex(8), fin_key, lender_id, purpose.strip(), txn_id,
                           created, created + timedelta(days=days), "pending", kind, history_months,
-                          max_checks if kind == "application" else 0, fields, extra)
+                          max_checks if kind in ("application", "repeat") else 0, fields, extra)
         self.db.execute(
             "INSERT INTO consents (id, fin_key, lender_id, purpose, txn_id, created_at, expires_at, status, kind, "
             "history_months, max_checks, identity_fields, extra_data) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",

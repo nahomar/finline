@@ -10,14 +10,14 @@ Three kinds are provided:
 """
 from __future__ import annotations
 
-import csv
 from abc import ABC, abstractmethod
 from collections import defaultdict
 from datetime import date
 from pathlib import Path
 from urllib.parse import urlparse
 
-from .models import ROLES, STATUSES, Instalment, Loan
+from . import importer
+from .models import Loan
 
 
 class LenderConnector(ABC):
@@ -54,51 +54,40 @@ class CsvLender(LenderConnector):
                       role (borrower, or guarantor for a loan the person guarantees),
                       group_id (the lender's id for the borrowing group, for group loans)
     Dates are YYYY-MM-DD. `paid` is empty when the instalment has not been paid.
+
+    A file in another layout (a core banking export, an Excel sheet with Amharic headers and Ethiopian
+    dates) is read through a profile that says how (finline/importer.py). The profile is a JSON file or
+    a dict; without one, only FINline's own format is accepted, so a layout is never guessed afresh
+    each night. A row the importer cannot read stops the file; rows it reads but finds wrong (a Fayda
+    number that is not 12 digits, a due date before the loan was opened) are kept and counted in
+    `problem_rows`, as before.
     """
 
     REQUIRED = ("fin", "loan_id", "principal", "opened", "due", "amount", "paid")
 
-    def __init__(self, lender_id: str, name: str, path: str | Path, file_date: date | None = None) -> None:
+    def __init__(self, lender_id: str, name: str, path: str | Path, file_date: date | None = None,
+                 profile: str | Path | dict | None = None) -> None:
         self.lender_id, self.name = lender_id, name
         self._file_date = file_date
         self._loans: dict[str, list[Loan]] = defaultdict(list)
-        self._load(Path(path))
+        self.problem_rows = 0
+        self._load(Path(path), importer.load_profile(profile))
 
-    def _load(self, path: Path) -> None:
-        grouped: dict[tuple[str, str], dict] = {}
-        with path.open(newline="", encoding="utf-8") as f:
-            reader = csv.DictReader(f)
-            missing = [c for c in self.REQUIRED if c not in (reader.fieldnames or [])]
+    def _load(self, path: Path, profile: dict | None) -> None:
+        text = path.read_text(encoding="utf-8")
+        if profile is None:
+            missing = importer.missing_columns(text)
             if missing:
-                raise ValueError(f"{path.name}: missing columns {missing}")
-            for n, row in enumerate(reader, start=2):
-                try:
-                    key = (row["fin"].strip(), row["loan_id"].strip())
-                    entry = grouped.setdefault(key, {"principal": float(row["principal"]),
-                                                     "opened": date.fromisoformat(row["opened"].strip()),
-                                                     "balance": float(row["balance"]) if (row.get("balance") or "").strip() else None,
-                                                     "limit": float(row["limit"]) if (row.get("limit") or "").strip() else None,
-                                                     "status": (row.get("status") or "").strip() or "normal",
-                                                     "role": (row.get("role") or "").strip() or "borrower",
-                                                     "group_id": (row.get("group_id") or "").strip() or None,
-                                                     "instalments": []})
-                    if entry["status"] not in STATUSES:
-                        raise ValueError(f"unknown status {entry['status']!r}")
-                    if entry["role"] not in ROLES:
-                        raise ValueError(f"unknown role {entry['role']!r}")
-                    paid = row["paid"].strip()
-                    entry["instalments"].append(Instalment(
-                        due=date.fromisoformat(row["due"].strip()),
-                        amount=float(row["amount"]),
-                        paid=date.fromisoformat(paid) if paid else None,
-                    ))
-                except (ValueError, KeyError, AttributeError) as exc:
-                    raise ValueError(f"{path.name}, line {n}: {exc}") from exc
-        for (fin, loan_id), e in grouped.items():
-            self._loans[fin].append(Loan(loan_id, self.lender_id, e["principal"], e["opened"],
-                                         tuple(sorted(e["instalments"], key=lambda i: i.due)),
-                                         balance=e["balance"], limit=e["limit"], status=e["status"],
-                                         role=e["role"], group_id=e["group_id"]))
+                raise ValueError(f"{path.name}: missing columns {missing}. A file in another layout needs a profile: "
+                                 "make one with `python -m finline.importer suggest`.")
+            profile = {"layout": "finline"}
+        reading = importer.read(text, profile)
+        for line, kind, problem in reading.problems:
+            if kind == "read":
+                where = f", line {line}: {problem.split(': ', 1)[1]}" if line else f": {problem}"
+                raise ValueError(f"{path.name}{where}")
+        self.problem_rows = len({line for line, kind, _ in reading.problems if line})
+        self._loans.update(reading.loans(self.lender_id))
 
     def fetch(self, fin: str) -> list[Loan]:
         return list(self._loans.get(fin, []))

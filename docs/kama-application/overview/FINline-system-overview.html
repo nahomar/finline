@@ -1,0 +1,948 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>FINline System Overview</title>
+<!-- Source of docs/kama-application/FINline-system-overview.pdf. Every screen is from the local FINline demo,
+     taken 29 November 2026; every person, number and loan in them is made up. Render with render.mjs. -->
+<style>
+@page { size: A4; margin: 0; }
+:root {
+  --navy: #0b2545; --navy2: #14325a; --em: #0e7a55; --em2: #1fb985;
+  --ink: #0e1a2b; --ink2: #33445a; --quiet: #5e6e82; --line: #e2e8f0; --line2: #cbd5e1;
+  --soft: #f4f6f9; --bsoft: #e7eef7; --amber: #a15c07; --amber-soft: #fdf1dc; --red: #b42318;
+  --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans", "Noto Sans Ethiopic", "Kefa", "Nyala", sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; background: #fff; }
+body { font-family: var(--font); color: var(--ink); font-size: 11.2px; line-height: 1.45;
+  -webkit-print-color-adjust: exact; print-color-adjust: exact; -webkit-font-smoothing: antialiased; }
+.page { position: relative; width: 210mm; height: 297mm; overflow: hidden; background: #fff; padding: 26px 38px 0;
+  break-after: page; page-break-after: always; }
+.page:last-of-type { break-after: auto; page-break-after: auto; }
+p { margin: 0; }
+b, strong { font-weight: 650; color: var(--ink); }
+
+/* running header and footer */
+.top { display: flex; align-items: center; justify-content: space-between; font-size: 9px; color: var(--quiet);
+  border-bottom: 1px solid var(--line); padding-bottom: 7px; letter-spacing: .02em; }
+.brand { display: inline-flex; align-items: center; gap: 7px; font-weight: 750; color: var(--navy); font-size: 12px; letter-spacing: -.01em; }
+.brand svg { width: 19px; height: 19px; }
+.top .sec b { color: var(--navy2); font-weight: 700; }
+.kicker { margin-top: 15px; font-size: 9.5px; font-weight: 750; letter-spacing: .13em; text-transform: uppercase; color: var(--navy2); }
+h1 { font-size: 23px; line-height: 1.16; margin: 4px 0 6px; color: var(--navy); letter-spacing: -.018em; font-weight: 760; }
+.lead { font-size: 12px; color: var(--ink2); max-width: 650px; line-height: 1.45; }
+.foot { position: absolute; left: 38px; right: 38px; bottom: 14px; display: flex; justify-content: space-between;
+  font-size: 8px; color: var(--quiet); border-top: 1px solid var(--line); padding-top: 5px; }
+.src { position: absolute; left: 38px; right: 38px; bottom: 34px; font-size: 7.4px; color: var(--quiet); line-height: 1.4; }
+.src b { color: var(--ink2); font-weight: 650; }
+
+/* absolute canvas under the page title */
+.c { position: relative; width: 718px; margin-top: 14px; }
+.a { position: absolute; }
+
+/* screenshots */
+.phone { position: absolute; border: 5px solid #101826; border-radius: 22px; overflow: hidden; background: #fff;
+  box-shadow: 0 12px 26px -16px rgba(14, 26, 43, .55); z-index: 1; }
+.phone img, .shot img { display: block; width: 100%; height: auto; }
+.shot { position: absolute; border: 1px solid var(--line2); border-radius: 9px; overflow: hidden; background: #fff;
+  box-shadow: 0 10px 24px -18px rgba(14, 26, 43, .5); z-index: 1; }
+.cap { position: absolute; font-size: 8.6px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--quiet); }
+.step { position: absolute; display: flex; align-items: center; gap: 7px; font-size: 10.5px; font-weight: 700; color: var(--navy); }
+.step i { font-style: normal; width: 20px; height: 20px; border-radius: 6px; background: var(--navy); color: #fff; display: grid;
+  place-items: center; font-size: 10.5px; }
+
+/* numbered notes; JS draws a pin on the screenshot and an arrow from the note */
+.note { position: absolute; display: flex; gap: 7px; align-items: flex-start; font-size: 9.6px; line-height: 1.37; color: var(--ink2); z-index: 3; }
+.note .n, .pin { flex: none; width: 17px; height: 17px; border-radius: 50%; background: var(--navy); color: #fff;
+  font: 700 9.2px/17px var(--font); text-align: center; }
+.note.l { flex-direction: row-reverse; text-align: right; }
+.note b { color: var(--ink); }
+.pin { position: absolute; z-index: 6; box-shadow: 0 0 0 2px #fff, 0 2px 6px rgba(11, 37, 69, .35); }
+.note .n.key { border-radius: 5px; background: #2c3749; width: 19px; }
+.fp.big { width: 180px; height: 296px; padding: 18px 12px 0; }
+.fp.big .scr { height: 166px; font-size: 9.2px; line-height: 1.5; }
+.fp.big .keys { margin-top: 12px; gap: 6px 8px; } .fp.big .keys span { height: 15px; line-height: 15px; }
+.value .box { padding: 14px 15px; } .value h3 { font-size: 13.5px; margin-bottom: 8px; } .value ul.ticks { gap: 8px; } .value .small { font-size: 10.6px; line-height: 1.45; }
+svg.wires { position: absolute; left: 0; top: 0; z-index: 5; pointer-events: none; overflow: visible; }
+
+/* boxes, lists, tables */
+.box { border: 1px solid var(--line); border-radius: 10px; padding: 11px 13px; background: #fff; }
+.box.soft { background: var(--soft); border-color: var(--soft); }
+.box.navy { background: var(--navy); border-color: var(--navy); color: #dbe5f1; }
+.box.navy b { color: #fff; }
+.box h3, .h3 { margin: 0 0 5px; font-size: 11.5px; color: var(--navy); font-weight: 750; letter-spacing: -.005em; }
+.box.navy h3 { color: #fff; }
+ul.ticks { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+ul.ticks li { position: relative; padding-left: 13px; }
+ul.ticks li::before { content: ""; position: absolute; left: 1px; top: 6px; width: 5px; height: 5px; border-radius: 50%; background: var(--navy2); }
+.box.navy ul.ticks li::before { background: var(--em2); }
+table { border-collapse: collapse; width: 100%; }
+th { text-align: left; font-size: 8px; letter-spacing: .07em; text-transform: uppercase; color: var(--quiet); font-weight: 700;
+  padding: 5px 6px; border-bottom: 1px solid var(--line2); background: var(--soft); }
+td { padding: 5px 6px; border-bottom: 1px solid var(--line); vertical-align: top; }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.grid3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 12px; }
+.grid4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+.num { font-size: 22px; font-weight: 780; color: var(--navy); letter-spacing: -.02em; line-height: 1.1; }
+.small { font-size: 9.4px; color: var(--ink2); line-height: 1.4; }
+.tiny { font-size: 8px; color: var(--quiet); }
+.mono { font-family: var(--mono); }
+.good { color: var(--em); font-weight: 700; }
+
+/* basic phone */
+.fp { position: absolute; width: 132px; height: 246px; background: #1b2433; border-radius: 22px 22px 26px 26px; padding: 16px 10px 0; z-index: 1;
+  box-shadow: 0 12px 24px -16px rgba(14, 26, 43, .7), inset 0 0 0 2px #2a3547; }
+.fp::before { content: ""; position: absolute; left: 50%; top: 7px; width: 30px; height: 3px; margin-left: -15px; border-radius: 2px; background: #3a4659; }
+.scr { height: 128px; background: #eef2f6; border-radius: 5px; padding: 6px 7px; font-size: 8.6px; line-height: 1.32; color: #0e1a2b;
+  overflow: hidden; white-space: pre-line; border: 2px solid #0d131d; position: relative; }
+.scr .ln { display: block; }
+.scr .rp { position: absolute; left: 6px; right: 6px; bottom: 5px; height: 15px; border: 1px solid #8a99ad; border-radius: 3px; background: #fff;
+  font: 600 8.5px/13px var(--mono); padding: 0 4px; color: #0e1a2b; }
+.keys { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px 6px; margin-top: 9px; padding: 0 4px; }
+.keys span { height: 13px; border-radius: 6px; background: #2c3749; color: #9fb0c6; font-size: 7px; line-height: 13px; text-align: center; }
+.keys .soft { background: #344156; }
+.en { position: absolute; font-size: 8.8px; line-height: 1.35; color: var(--ink2); font-style: italic; }
+.en b { font-style: normal; color: var(--quiet); font-size: 7.6px; letter-spacing: .07em; text-transform: uppercase; display: block; margin-bottom: 1px; }
+
+/* cover */
+.cover { padding: 0; }
+.cover .hero { position: absolute; left: 0; top: 0; width: 100%; height: 548px; background: var(--navy); }
+.cover .brandbig { position: absolute; left: 46px; top: 36px; display: flex; align-items: center; gap: 10px; color: #fff; font-weight: 780; font-size: 21px; letter-spacing: -.02em; }
+.cover .brandbig svg { width: 34px; height: 34px; }
+.cover .brandbig svg rect { fill: #fff; } .cover .brandbig svg path { stroke: #0b2545; }
+.cover .tagline { position: absolute; right: 46px; top: 44px; color: #9fb4cf; font-size: 9.5px; letter-spacing: .1em; text-transform: uppercase; font-weight: 650; text-align: right; }
+.cover h1 { position: absolute; left: 46px; top: 100px; width: 640px; color: #fff; font-size: 31px; line-height: 1.12; letter-spacing: -.025em; margin: 0; }
+.cover .sub { position: absolute; left: 46px; top: 186px; width: 600px; color: #c3d2e4; font-size: 12.4px; line-height: 1.5; }
+.browser { position: absolute; border-radius: 9px; overflow: hidden; background: #fff; box-shadow: 0 22px 44px -22px rgba(0, 0, 0, .7); z-index: 1; }
+.browser .bar { height: 17px; background: #e9eef4; display: flex; align-items: center; gap: 4px; padding: 0 8px; }
+.browser .bar i { width: 6px; height: 6px; border-radius: 50%; background: #c4cfdc; }
+.browser img { display: block; width: 100%; }
+.devlabel { position: absolute; font-size: 8.6px; font-weight: 700; letter-spacing: .09em; text-transform: uppercase; color: #9fb4cf; z-index: 2; }
+.kpi { border-top: 2px solid var(--navy); padding-top: 8px; }
+.kpi .num { font-size: 25px; }
+.kpi p { font-size: 9.6px; color: var(--ink2); margin-top: 4px; line-height: 1.4; }
+.built { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0; border-top: 1px solid var(--line); border-left: 1px solid var(--line); }
+.built div { border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); padding: 9px 11px; min-height: 64px; }
+.built b { display: block; color: var(--navy); font-size: 10.6px; margin-bottom: 2px; }
+.built span { font-size: 9.2px; color: var(--ink2); line-height: 1.38; display: block; }
+
+/* charts */
+.chart { font-size: 8px; fill: var(--ink2); }
+.chart text { font-family: var(--font); }
+.ctitle { font-size: 10.2px; font-weight: 720; color: var(--navy); margin-bottom: 2px; }
+.csub { font-size: 7.8px; color: var(--quiet); margin-bottom: 4px; line-height: 1.3; }
+
+/* model table */
+table.models td { font-size: 8.25px; line-height: 1.32; padding: 3.6px 5px; }
+table.models td:first-child { font-weight: 700; color: var(--navy); width: 92px; }
+table.models td:nth-child(2) { width: 175px; }
+table.models td:nth-child(3) { width: 118px; }
+table.models td:nth-child(4) { width: 172px; }
+table.models th { font-size: 7.4px; padding: 4px 5px; }
+table.rules td { font-size: 8.8px; padding: 4px 6px; line-height: 1.35; }
+table.rules td:first-child { white-space: nowrap; font-weight: 700; color: var(--navy); width: 86px; }
+.status { position: absolute; left: 38px; right: 38px; bottom: 40px; border: 1px solid var(--line2); border-left: 3px solid var(--navy2);
+  border-radius: 6px; padding: 7px 11px; font-size: 9.6px; color: var(--ink2); background: #fff; }
+.status b { color: var(--navy); }
+pre.json { margin: 0; font: 7.7px/1.42 var(--mono); color: #1c2b40; white-space: pre-wrap; }
+pre.json .k { color: #14325a; font-weight: 700; } pre.json .s { color: #0e7a55; }
+.flowstep { border: 1px solid var(--line); border-radius: 9px; padding: 8px 10px; background: #fff; }
+.flowstep .h { display: flex; align-items: center; gap: 7px; font-weight: 720; color: var(--navy); font-size: 10.4px; margin-bottom: 3px; }
+.flowstep .h i { font-style: normal; width: 18px; height: 18px; border-radius: 5px; background: var(--navy); color: #fff; display: grid; place-items: center; font-size: 9.6px; flex: none; }
+.flowstep p { font-size: 9.2px; color: var(--ink2); line-height: 1.38; }
+.who h3 { display: flex; align-items: center; gap: 7px; }
+.week { border-top: 3px solid var(--navy); padding-top: 6px; }
+.week .w { font-size: 8.4px; letter-spacing: .1em; text-transform: uppercase; color: var(--quiet); font-weight: 750; }
+.week h4 { margin: 2px 0 4px; font-size: 11px; color: var(--navy); }
+.week p, .week li { font-size: 8.9px; color: var(--ink2); line-height: 1.38; }
+.sprints { display: grid; grid-template-columns: repeat(6, 1fr); gap: 0; }
+.sprints div { border-left: 1px solid var(--line2); padding: 2px 8px 0; }
+.sprints div:first-child { border-left: 0; padding-left: 0; }
+.sprints b { display: block; font-size: 9px; color: var(--navy); }
+.sprints span { font-size: 8.6px; color: var(--ink2); line-height: 1.35; display: block; }
+.phone, .shot, .fp, .browser, .pin { box-shadow: none !important; }
+.fp { border: 2px solid #2a3547; }
+.pin { border: 1.6px solid #fff; width: 20px; height: 20px; line-height: 16.8px; }
+</style>
+</head>
+<body>
+
+<!-- ============================================================ 1. COVER -->
+<section class="page cover">
+  <div class="hero"></div>
+  <div class="brandbig"><svg viewBox="0 0 32 32"><rect width="32" height="32" rx="9"/><path d="M7 21.5 12.5 16.5 17.5 19.5 24.5 11" fill="none" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="24.5" cy="11" r="2.7" fill="#1fb985"/></svg>FINline</div>
+  <div class="tagline">System overview<br>FaydaVerse Challenge 03 · November 2026</div>
+  <h1>A verified Fayda ID becomes a credit record any lender can use, with the person's consent.</h1>
+  <p class="sub">FINline carries a person's repayment record from the lenders that hold it to the next lender. The person agrees on their own phone with a Fayda code. The lender gets a score with plain reasons, the loans open elsewhere and warnings. The records stay with the lenders: FINline keeps no copy.</p>
+
+  <div class="browser" style="left:252px; top:300px; width:470px;"><div class="bar"><i></i><i></i><i></i></div><img src="img/con-decision.jpg" alt="Lender console decision screen"></div>
+  <div class="phone" style="left:64px; top:286px; width:170px; height:350px; z-index:2;"><img src="img/app-home-en.jpg" alt="Borrower app home"></div>
+  <div class="fp" style="left:604px; top:404px; z-index:3;">
+    <div class="scr">Bank B መዝገብዎን ለማየት ይጠይቃል። ምክንያት፦ Loan application...
+1. እስማማለሁ
+2. አልስማማም
+9. ቆልፍ<span class="rp">1</span></div>
+    <div class="keys"><span class="soft">●</span><span class="soft">◆</span><span class="soft">●</span><span>1</span><span>2</span><span>3</span><span>4</span><span>5</span><span>6</span><span>7</span><span>8</span><span>9</span></div>
+  </div>
+  <div class="devlabel" style="left:64px; top:268px;">Borrower app</div>
+  <div class="devlabel" style="left:252px; top:282px;">Lender console</div>
+  <div class="devlabel" style="left:604px; top:658px; color:#5e6e82;">Basic-phone menu</div>
+
+  <div class="a" style="left:46px; right:46px; top:700px;">
+    <div class="grid4">
+      <div class="kpi"><div class="num">52 million+</div><p>people registered on Fayda by November 2026.</p></div>
+      <div class="kpi"><div class="num">5.65 million</div><p>people borrowed without collateral on telebirr in 2025/26. Each record stays with the lender that made the loan.</p></div>
+      <div class="kpi"><div class="num">2.6%</div><p>of adults borrowed from a bank or other formal lender in 2024. 38.8% borrowed from family and friends.</p></div>
+      <div class="kpi"><div class="num">194 million+</div><p>Fayda eKYC verifications by August 2026. They prove who a person is, not whether they repay.</p></div>
+    </div>
+  </div>
+
+  <div class="a" style="left:46px; right:46px; top:842px;">
+    <div class="h3" style="margin-bottom:7px;">What is built: one working system, from the borrower's phone to the lender's decision</div>
+    <div class="built">
+      <div><b>Borrower app</b><span>Score, requests, who looked, loans, disputes. Amharic first, English one tap away.</span></div>
+      <div><b>Basic-phone menu</b><span>A text message and a short menu: agree with a code, lock with one key.</span></div>
+      <div><b>Lender console</b><span>New check, live wait, one decision screen, disputes and team.</span></div>
+      <div><b>Self-service onboarding</b><span>Any lender connects itself with the loan file it already has.</span></div>
+      <div><b>Score with reasons</b><span>0 to 100, up to three reasons, a default rate and a suggested limit, as advice.</span></div>
+      <div><b>Signed consent record</b><span>One lender, one purpose, a time limit, checkable offline.</span></div>
+      <div><b>Signed copy for the Fayda wallet</b><span>The person chooses which facts to show.</span></div>
+      <div><b>Pilot measures</b><span>The brief's measures, counted against a random control group. 206 automated tests.</span></div>
+    </div>
+  </div>
+  <div class="src" style="left:46px; right:46px; bottom:30px;"><b>Sources.</b> 52 million: Capital, 1 Nov 2026. 5.65 million: The Reporter, 1 Aug 2026. 2.6% and 38.8%: the FaydaVerse challenge brief's key facts (World Bank Global Findex 2025). 194 million: Biometric Update, 24 Aug 2026.</div>
+  <div class="foot" style="left:46px; right:46px;"><span>FINline · System overview</span><span>1 / 12</span></div>
+</section>
+
+<!-- ============================================================ 2. HOW IT WORKS -->
+<section class="page">
+  <header class="top"><span class="brand"><svg viewBox="0 0 32 32"><rect width="32" height="32" rx="9" fill="#0b2545"/><path d="M7 21.5 12.5 16.5 17.5 19.5 24.5 11" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="24.5" cy="11" r="2.7" fill="#1fb985"/></svg>FINline</span><span class="sec">System overview · <b>How it works</b></span></header>
+  <div class="kicker">How it works</div>
+  <h1>One consent, one check, a record that travels</h1>
+  <p class="lead">Fayda proves who the person is. The person decides who may look. Only the lenders that hold the person's loans answer. The asking lender decides.</p>
+
+  <div class="c">
+    <svg viewBox="0 0 718 452" width="718" height="452" style="display:block" font-family="-apple-system, system-ui, sans-serif">
+      <defs>
+        <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" fill="#14325a"/></marker>
+        <marker id="ahg" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" fill="#0e7a55"/></marker>
+      </defs>
+      <g font-size="8.6" fill="#33445a"><line x1="2" y1="14" x2="28" y2="14" stroke="#14325a" stroke-width="1.6" marker-end="url(#ah)"/><text x="34" y="17">a request</text><line x1="2" y1="32" x2="28" y2="32" stroke="#0e7a55" stroke-width="1.6" marker-end="url(#ahg)"/><text x="34" y="35">an answer</text></g>
+      <!-- Fayda -->
+      <rect x="249" y="2" width="220" height="74" rx="11" fill="#fff" stroke="#14325a" stroke-width="1.4"/>
+      <text x="359" y="24" text-anchor="middle" font-size="12.5" font-weight="760" fill="#0b2545">FaydaVerse · Fayda</text>
+      <text x="359" y="41" text-anchor="middle" font-size="9.4" fill="#33445a">Proves who the person is:</text>
+      <text x="359" y="54" text-anchor="middle" font-size="9.4" fill="#33445a">one-time code or Sign in with Fayda,</text>
+      <text x="359" y="67" text-anchor="middle" font-size="9.4" fill="#33445a">form details the person agrees to</text>
+      <!-- asking lender -->
+      <rect x="2" y="150" width="190" height="128" rx="11" fill="#fff" stroke="#14325a" stroke-width="1.4"/>
+      <text x="97" y="174" text-anchor="middle" font-size="12.5" font-weight="760" fill="#0b2545">Asking lender</text>
+      <text x="97" y="192" text-anchor="middle" font-size="9.4" fill="#33445a">Bank, microfinance institution,</text>
+      <text x="97" y="205" text-anchor="middle" font-size="9.4" fill="#33445a">SACCO or digital lender</text>
+      <text x="97" y="224" text-anchor="middle" font-size="9.4" fill="#33445a">Loan officer in the console,</text>
+      <text x="97" y="237" text-anchor="middle" font-size="9.4" fill="#33445a">or its own loan system</text>
+      <rect x="40" y="250" width="114" height="18" rx="9" fill="#e7eef7"/>
+      <text x="97" y="262.5" text-anchor="middle" font-size="9" font-weight="700" fill="#14325a">6 · its staff decide</text>
+      <!-- FINline -->
+      <rect x="264" y="150" width="190" height="128" rx="11" fill="#0b2545"/>
+      <text x="359" y="178" text-anchor="middle" font-size="15" font-weight="780" fill="#fff">FINline</text>
+      <text x="359" y="198" text-anchor="middle" font-size="9.6" fill="#c3d2e4">Consent · check · score</text>
+      <text x="359" y="219" text-anchor="middle" font-size="9.4" fill="#c3d2e4">Fetches the loans, scores them</text>
+      <text x="359" y="232" text-anchor="middle" font-size="9.4" fill="#c3d2e4">and discards them.</text>
+      <text x="359" y="253" text-anchor="middle" font-size="9.4" font-weight="700" fill="#1fb985">Keeps no copy of any loan</text>
+      <!-- person -->
+      <rect x="526" y="150" width="190" height="128" rx="11" fill="#fff" stroke="#14325a" stroke-width="1.4"/>
+      <text x="621" y="174" text-anchor="middle" font-size="12.5" font-weight="760" fill="#0b2545">Applicant's own phone</text>
+      <text x="621" y="192" text-anchor="middle" font-size="9.4" fill="#33445a">Borrower app, or the menu</text>
+      <text x="621" y="205" text-anchor="middle" font-size="9.4" fill="#33445a">on any basic phone</text>
+      <text x="621" y="224" text-anchor="middle" font-size="9.4" fill="#33445a">Only the person can enter</text>
+      <text x="621" y="237" text-anchor="middle" font-size="9.4" fill="#33445a">the code that approves</text>
+      <!-- record holders -->
+      <rect x="40" y="356" width="196" height="92" rx="11" fill="#f4f6f9" stroke="#cbd5e1"/>
+      <text x="138" y="378" text-anchor="middle" font-size="11" font-weight="740" fill="#0b2545">Lender with a live link</text>
+      <text x="138" y="395" text-anchor="middle" font-size="9.2" fill="#33445a">Its system answers for its</text>
+      <text x="138" y="408" text-anchor="middle" font-size="9.2" fill="#33445a">own customers, one person</text>
+      <text x="138" y="421" text-anchor="middle" font-size="9.2" fill="#33445a">at a time, over HTTPS</text>
+      <rect x="261" y="356" width="196" height="92" rx="11" fill="#f4f6f9" stroke="#cbd5e1"/>
+      <text x="359" y="378" text-anchor="middle" font-size="11" font-weight="740" fill="#0b2545">Lender with a file</text>
+      <text x="359" y="395" text-anchor="middle" font-size="9.2" fill="#33445a">The FINline connector runs in</text>
+      <text x="359" y="408" text-anchor="middle" font-size="9.2" fill="#33445a">the lender's building and reads</text>
+      <text x="359" y="421" text-anchor="middle" font-size="9.2" fill="#33445a">its daily loan file. The file stays</text>
+      <text x="359" y="434" text-anchor="middle" font-size="9.2" fill="#33445a">there.</text>
+      <rect x="482" y="356" width="196" height="92" rx="11" fill="#fff" stroke="#cbd5e1" stroke-dasharray="4 3"/>
+      <text x="580" y="378" text-anchor="middle" font-size="11" font-weight="740" fill="#0b2545">Payment providers</text>
+      <text x="580" y="395" text-anchor="middle" font-size="9.2" fill="#33445a">Utilities, Equb, SACCOs, schools,</text>
+      <text x="580" y="408" text-anchor="middle" font-size="9.2" fill="#33445a">landlords. Only if the consent</text>
+      <text x="580" y="421" text-anchor="middle" font-size="9.2" fill="#33445a">includes regular payments.</text>
+      <text x="580" y="434" text-anchor="middle" font-size="9.2" fill="#33445a">They answer; they never ask.</text>
+      <!-- arrows -->
+      <line x1="194" y1="184" x2="260" y2="184" stroke="#14325a" stroke-width="1.6" marker-end="url(#ah)"/>
+      <line x1="262" y1="250" x2="196" y2="250" stroke="#0e7a55" stroke-width="1.6" marker-end="url(#ahg)"/>
+      <line x1="330" y1="148" x2="330" y2="80" stroke="#14325a" stroke-width="1.6" marker-end="url(#ah)"/>
+      <path d="M471 40 C 560 40, 610 80, 615 146" fill="none" stroke="#14325a" stroke-width="1.6" marker-end="url(#ah)"/>
+      <line x1="524" y1="214" x2="458" y2="214" stroke="#14325a" stroke-width="1.6" marker-end="url(#ah)"/>
+      <line x1="320" y1="280" x2="170" y2="352" stroke="#14325a" stroke-width="1.6" marker-end="url(#ah)"/>
+      <line x1="350" y1="280" x2="350" y2="352" stroke="#14325a" stroke-width="1.6" marker-end="url(#ah)"/>
+      <line x1="398" y1="280" x2="540" y2="352" stroke="#14325a" stroke-width="1.3" stroke-dasharray="4 3" marker-end="url(#ah)"/>
+      <line x1="188" y1="352" x2="334" y2="282" stroke="#0e7a55" stroke-width="1.6" marker-end="url(#ahg)"/>
+      <line x1="372" y1="352" x2="372" y2="282" stroke="#0e7a55" stroke-width="1.6" marker-end="url(#ahg)"/>
+      <!-- step numbers on arrows -->
+      <g font-size="9.4" font-weight="760" fill="#fff" text-anchor="middle">
+        <circle cx="227" cy="170" r="9" fill="#0b2545"/><text x="227" y="173.4">1</text>
+        <circle cx="314" cy="114" r="9" fill="#0b2545"/><text x="314" y="117.4">2</text>
+        <circle cx="560" cy="48" r="9" fill="#0b2545"/><text x="560" y="51.4">2</text>
+        <circle cx="491" cy="200" r="9" fill="#0b2545"/><text x="491" y="203.4">3</text>
+        <circle cx="236" cy="320" r="9" fill="#0b2545"/><text x="236" y="323.4">4</text>
+        <circle cx="229" cy="264" r="9" fill="#0e7a55"/><text x="229" y="267.4">5</text>
+      </g>
+      <g font-size="8.6" fill="#33445a">
+        <text x="198" y="146">Fayda number + purpose</text>
+        <text x="200" y="291" fill="#0e7a55" font-weight="650">score, reasons,</text>
+        <text x="200" y="302" fill="#0e7a55" font-weight="650">loans elsewhere</text>
+        <text x="340" y="108">ask Fayda to</text>
+        <text x="340" y="119">send a code</text>
+        <text x="628" y="100">one-time code</text>
+        <text x="628" y="111">to the phone</text>
+        <text x="463" y="230">agrees with</text>
+        <text x="463" y="241">the code</text>
+        <text x="378" y="338" fill="#0e7a55" font-weight="650">loans and instalments</text>
+        <text x="2" y="322">asks only the lenders whose</text>
+        <text x="2" y="333">customer list names the person</text>
+      </g>
+    </svg>
+  </div>
+
+  <div class="c">
+    <div class="grid3" style="gap:9px; margin-top:4px;">
+      <div class="flowstep"><div class="h"><i>1</i>The lender asks</div><p>A loan officer types the applicant's Fayda number and the purpose in the console, or the lender's own loan system calls FINline.</p></div>
+      <div class="flowstep"><div class="h"><i>2</i>The person gets a code</div><p>Fayda sends a one-time code. The request names the lender and the purpose, says what will be seen, and warns never to tell the code to a caller.</p></div>
+      <div class="flowstep"><div class="h"><i>3</i>The person agrees</div><p>On their own phone, in the app or the basic-phone menu. A lender's system cannot send the code, so a code told to a fraudster is useless.</p></div>
+      <div class="flowstep"><div class="h"><i>4</i>Only the right lenders are asked</div><p>FINline asks the lenders whose customer list names the person, all at the same time, with one 8-second limit. A lender that is down is asked again later.</p></div>
+      <div class="flowstep"><div class="h"><i>5</i>The record comes back as advice</div><p>A score from 0 to 100 with up to three reasons, loans open elsewhere, warnings, a default rate and a suggested limit. Regular payments sit beside it.</p></div>
+      <div class="flowstep"><div class="h"><i>6</i>The lender decides</div><p>Under its own policy. A refused person gets a notice that says what lowered the score, and can ask a person at the lender to review it.</p></div>
+    </div>
+  </div>
+
+  <div class="c">
+    <div class="grid3" style="gap:9px;">
+      <div class="box who"><h3>Borrower</h3><ul class="ticks small"><li>Approves with a Fayda code on their own phone</li><li>Sees the score and who looked; disputes, withdraws, locks</li><li>Pays nothing to see, share or correct the record</li></ul></div>
+      <div class="box who"><h3>Lender</h3><ul class="ticks small"><li>Connects once: a live link, or a connector on its own premises</li><li>Asks per applicant; decides under its own policy</li><li>Answers for its own customers and earns part of each fee</li></ul></div>
+      <div class="box who"><h3>FaydaVerse</h3><ul class="ticks small"><li>Provides the Fayda check, sign-in and test area</li><li>Introduces partner lenders; self-service onboarding does the rest</li><li>Follows the pilot measures against a random control group</li></ul></div>
+    </div>
+    <div class="box navy" style="margin-top:9px; padding:9px 13px;"><span class="small" style="color:#dbe5f1;"><b>What stays where.</b> Loan records stay with the lenders. FINline keeps the consent, a keyed fingerprint of the Fayda number (never the number) and an audit trail of who looked, when and why. Fayda's form details are sealed, handed to the lender once and deleted within a day.</span></div>
+  </div>
+  <div class="foot"><span>FINline · System overview</span><span>2 / 12</span></div>
+</section>
+
+<!-- ============================================================ 3. BORROWER APP 1 -->
+<section class="page">
+  <header class="top"><span class="brand"><svg viewBox="0 0 32 32"><rect width="32" height="32" rx="9" fill="#0b2545"/><path d="M7 21.5 12.5 16.5 17.5 19.5 24.5 11" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="24.5" cy="11" r="2.7" fill="#1fb985"/></svg>FINline</span><span class="sec">System overview · <b>For borrowers</b></span></header>
+  <div class="kicker">For borrowers · the app</div>
+  <h1>The person's own record, in an app that feels familiar</h1>
+  <p class="lead">Built like the phone payment apps people already use, and made to live inside a larger app such as a mobile wallet. It opens in Amharic; English is one tap away. Dates are in the Ethiopian calendar.</p>
+
+  <div class="c" style="height:860px;">
+    <div class="cap" style="left:160px; top:0;">Sign in</div>
+    <div class="phone" style="left:160px; top:14px; width:130px;"><img id="p3a" src="img/app-signin-am.jpg" alt=""></div>
+    <div class="cap" style="left:302px; top:0;">Code from Fayda</div>
+    <div class="phone" style="left:302px; top:14px; width:130px;"><img id="p3b" src="img/app-code-am.jpg" alt=""></div>
+    <div class="cap" style="left:444px; top:0;">Home, in Amharic</div>
+    <div class="phone" style="left:444px; top:14px; width:130px;"><img id="p3c" src="img/app-home-am.jpg" alt=""></div>
+
+    <div class="note l" style="left:0; top:86px; width:146px;" data-at="p3a:-.03:.334"><span class="n">1</span><p><b>Sign in with the Fayda number</b>, the 12 digits on the ID card.</p></div>
+    <div class="note l" style="left:0; top:148px; width:146px;" data-at="p3a:-.03:.54"><span class="n">2</span><p><b>Private by default.</b> A lender sees the record only after the person agrees.</p></div>
+    <div class="note" style="left:302px; top:296px; width:140px;" data-at="p3b:-.03:.451"><span class="n">3</span><p><b>Fayda sends a 6-digit code</b> to the phone number it holds. Six large boxes.</p></div>
+    <div class="note" style="left:588px; top:4px; width:130px;" data-at="p3c:1.03:.04"><span class="n">4</span><p><b>Amharic first.</b> One tap switches to English. Every word comes from translation tables.</p></div>
+    <div class="note" style="left:588px; top:86px; width:130px;" data-at="p3c:1.03:.165"><span class="n">5</span><p><b>The score sits where a payment app shows a balance:</b> 0 to 100, with its band.</p></div>
+
+    <div class="cap" style="left:200px; top:366px;">Home, in English</div>
+    <div class="phone" style="left:200px; top:380px; width:196px;"><img id="p3d" src="img/app-home-en.jpg" alt=""></div>
+
+    <div class="note l" style="left:0; top:398px; width:186px;" data-at="p3d:.47:.07"><span class="n">6</span><p><b>Hide the score</b> with one tap, on a shared phone or in public.</p></div>
+    <div class="note l" style="left:0; top:478px; width:186px;" data-at="p3d:.13:.333"><span class="n">7</span><p><b>A waiting request</b> shows at the top. One tap opens it.</p></div>
+    <div class="note l" style="left:0; top:552px; width:186px;" data-at="p3d:.18:.448"><span class="n">8</span><p><b>Record lock:</b> when it is on, no lender can even ask.</p></div>
+    <div class="note l" style="left:0; top:626px; width:186px;" data-at="p3d:.18:.583"><span class="n">9</span><p><b>Improve score:</b> plain tips from the person's own record.</p></div>
+    <div class="note l" style="left:0; top:700px; width:186px;" data-at="p3d:-.03:.759"><span class="n">10</span><p><b>What shapes the score:</b> each reason with the points it added or took away.</p></div>
+    <div class="note l" style="left:0; top:790px; width:186px;" data-at="p3d:-.03:.953"><span class="n">11</span><p><b>Requests, Activity, Loans and More</b> are one tap away.</p></div>
+
+    <div class="phone" style="left:412px; top:392px; width:116px; border-width:4px; border-radius:15px;"><img id="p3e" src="img/app-copy.jpg" alt=""></div>
+    <div class="note" style="left:542px; top:396px; width:176px;" data-at="p3e:1.03:.182"><span class="n">12</span><p><b>Works for 30 days.</b> The person picks which facts to show; any lender can check it offline. Built to the open standards Fayda uses.</p></div>
+    <div class="note" style="left:542px; top:470px; width:176px;" data-at="p3e:1.03:.703"><span class="n">13</span><p><b>Signed copy:</b> the person adds the record to their Fayda wallet by QR code and PIN, or gets a copy to share.</p></div>
+
+    <div class="note" style="left:412px; top:548px; width:306px;" data-at="p3d:.5:.405"><span class="n">14</span><p><b>Fraud alert:</b> lenders can still ask, but every check tells them to confirm it is really the person.</p></div>
+    <div class="note" style="left:412px; top:598px; width:306px;" data-at="p3d:1.03:.448"><span class="n">15</span><p><b>Signed copy</b> opens the screen above.</p></div>
+    <div class="note" style="left:412px; top:636px; width:306px;" data-at="p3d:.5:.54"><span class="n">16</span><p><b>Complaint</b> about FINline or a lender: a case number and an answer-by date (10 working days).</p></div>
+    <div class="note" style="left:412px; top:690px; width:306px;" data-at="p3d:1.03:.583"><span class="n">17</span><p><b>Language:</b> Amharic or English, switched in one tap.</p></div>
+  </div>
+  <div class="foot"><span>FINline · System overview</span><span>3 / 12</span></div>
+</section>
+<!-- ============================================================ 4. BORROWER APP 2 -->
+<section class="page">
+  <header class="top"><span class="brand"><svg viewBox="0 0 32 32"><rect width="32" height="32" rx="9" fill="#0b2545"/><path d="M7 21.5 12.5 16.5 17.5 19.5 24.5 11" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="24.5" cy="11" r="2.7" fill="#1fb985"/></svg>FINline</span><span class="sec">System overview · <b>For borrowers</b></span></header>
+  <div class="kicker">For borrowers · consent and control</div>
+  <h1>Every request is clear, and only the person can say yes</h1>
+  <p class="lead">A request reads as short labelled lines: who asks, for what, how far back, how many checks, and what Fayda will fill in. The person agrees with the code from Fayda, or refuses at no cost.</p>
+
+  <div class="c" style="height:860px;">
+    <div class="cap" style="left:184px; top:0;">Loan application</div>
+    <div class="phone" style="left:184px; top:14px; width:176px;"><img id="p4a" src="img/app-req-bankb.jpg" alt=""></div>
+    <div class="cap" style="left:374px; top:0;">Repeat borrowing</div>
+    <div class="phone" style="left:374px; top:14px; width:176px;"><img id="p4b" src="img/app-req-repeat.jpg" alt=""></div>
+
+    <div class="note l" style="left:0; top:44px; width:170px;" data-at="p4a:-.03:.148"><span class="n">1</span><p><b>Who asks</b>, and what they want to see.</p></div>
+    <div class="note l" style="left:0; top:86px; width:170px;" data-at="p4a:-.03:.336"><span class="n">2</span><p><b>For what, how far back, how often:</b> 6 to 60 months of history (36 unless the lender asks otherwise), at most 3 checks.</p></div>
+    <div class="note l" style="left:0; top:156px; width:170px;" data-at="p4a:-.03:.491"><span class="n">3</span><p><b>Regular payments</b> (bills, rent, Equb) only if the request names them.</p></div>
+    <div class="note l" style="left:0; top:212px; width:170px;" data-at="p4a:-.03:.574"><span class="n">4</span><p><b>From Fayda:</b> only the form details named. Never the photo, fingerprints or Fayda number.</p></div>
+    <div class="note l" style="left:0; top:270px; width:170px;" data-at="p4a:-.03:.724"><span class="n">5</span><p><b>Only the person can enter the code.</b> A lender's system cannot send it, so a code told to a caller is useless.</p></div>
+    <div class="note l" style="left:0; top:342px; width:170px;" data-at="p4a:-.03:.834"><span class="n">6</span><p><b>Refuse or Agree,</b> side by side.</p></div>
+
+    <div class="note" style="left:564px; top:40px; width:154px;" data-at="p4b:1.03:.166"><span class="n">7</span><p><b>Repeat borrowing:</b> only a lender that already holds the person's loans can ask.</p></div>
+    <div class="note" style="left:564px; top:108px; width:154px;" data-at="p4b:1.03:.37"><span class="n">8</span><p><b>One Fayda check covers up to 6 months</b> of new loans. No Fayda form details.</p></div>
+    <div class="note" style="left:564px; top:176px; width:154px;" data-at="p4b:1.03:.5"><span class="n">9</span><p><b>At most 4 looks in any 30 days.</b> The person sees every look.</p></div>
+    <div class="note" style="left:564px; top:232px; width:154px;" data-at="p4b:1.03:.564"><span class="n">10</span><p><b>Stop it any time:</b> withdraw here, or lock the record. Locking stops it at once.</p></div>
+
+    <div class="cap" style="left:0; top:392px;">Activity</div>
+    <div class="phone" style="left:0; top:406px; width:166px;"><img id="p4c" src="img/app-activity.jpg" alt=""></div>
+    <div class="note" style="left:180px; top:446px; width:178px;" data-at="p4c:1.03:.165"><span class="n">11</span><p><b>Who has looked:</b> every check, with the lender, the purpose and the date.</p></div>
+    <div class="note" style="left:180px; top:566px; width:178px;" data-at="p4c:1.03:.58"><span class="n">12</span><p><b>Decisions after a check.</b> A refused person sees what lowered the score.</p></div>
+    <div class="note" style="left:180px; top:640px; width:178px;" data-at="p4c:.8:.683"><span class="n">13</span><p><b>Ask for a person to review</b> a refusal. The lender must answer in writing within 10 working days.</p></div>
+
+    <div class="cap" style="left:372px; top:392px;">Who may see my record</div>
+    <div class="shot" style="left:372px; top:406px; width:200px;"><img id="p4d" src="img/app-who.jpg" alt=""></div>
+    <div class="note" style="left:586px; top:446px; width:132px;" data-at="p4d:1.03:.323"><span class="n">14</span><p><b>Every lender allowed to look,</b> until when, and checks used. Withdraw in one tap.</p></div>
+
+    <div class="cap" style="left:372px; top:598px;">Loans: report a mistake</div>
+    <div class="phone" style="left:372px; top:612px; width:124px; border-width:4px; border-radius:15px;"><img id="p4e" src="img/app-dispute-form.jpg" alt=""></div>
+    <div class="phone" style="left:510px; top:612px; width:124px; border-width:4px; border-radius:15px;"><img id="p4f" src="img/app-dispute-sent.jpg" alt=""></div>
+    <div class="note l" style="left:368px; top:790px; width:128px;" data-at="p4e:.93:.474"><span class="n">15</span><p><b>Report a mistake</b> on any loan: say what is wrong, add a note.</p></div>
+    <div class="note l" style="left:506px; top:738px; width:128px;" data-at="p4f:.93:.766"><span class="n">16</span><p><b>The lender must answer within 5 working days</b> (CRB/02/2019 Art. 9.2). Until then the loan is left out of every score.</p></div>
+  </div>
+  <div class="foot"><span>FINline · System overview</span><span>4 / 12</span></div>
+</section>
+<!-- ============================================================ 5. BASIC PHONE -->
+<section class="page">
+  <header class="top"><span class="brand"><svg viewBox="0 0 32 32"><rect width="32" height="32" rx="9" fill="#0b2545"/><path d="M7 21.5 12.5 16.5 17.5 19.5 24.5 11" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="24.5" cy="11" r="2.7" fill="#1fb985"/></svg>FINline</span><span class="sec">System overview · <b>For borrowers</b></span></header>
+  <div class="kicker">For borrowers · any phone</div>
+  <h1>A text message and a short menu: no internet, no smartphone</h1>
+  <p class="lead">The whole consent works on a basic phone, through the telecom operator's menu gateway (USSD). These are the real replies of the FINline menu, in Amharic, with the English version under each screen.</p>
+
+  <div class="c" style="height:880px;">
+    <div class="step" style="left:0; top:0;"><i>1</i>The text message</div>
+    <div class="box soft a" style="left:0; top:26px; width:430px; padding:9px 11px; font-size:9.6px; line-height:1.5;">Bank B የብድር ክፍያ ታሪክዎን ለ7 ቀን ለማየት ይጠይቃል። ምክንያት፦ Loan application at Bank B። ይህ ስልክ ከሌሎች ሰዎች ጋር የሚጋራ መሆኑንም ያረጋግጣል። ለመስማማት ሜኑውን ደውለው 1ን ይምረጡ። ኮድ፦ <b>451899</b>። <b>ይህን ኮድ ለሚደውልልዎ ለማንም ሰው አይንገሩ።</b> የባንክ ሠራተኞች ደውለው ኮድ አይጠይቁም። ፈቃዱ ባለፉት 36 ወራት የነበሩ ብድሮችዎን ይሸፍናል፤ እስከ 3 ጊዜ ብቻ ሊታይ ይችላል። ፋይዳ እነዚህንም መረጃዎች ይሰጣቸዋል፦ ሙሉ ስም።</div>
+    <div class="en" style="left:446px; top:26px; width:272px;"><b>In English</b>Bank B asks to see your repayment record for 7 days. Reason: Loan application at Bank B. It will also check whether this phone is shared with other people. To agree, dial the menu and choose 1. Code: 451899. <span style="font-style:normal; font-weight:650; color:#0e1a2b;">Never tell this code to anyone who calls you.</span> Bank staff will never call to ask for it. It covers your loans from the last 36 months, for up to 3 checks. Fayda will also give them your full name.</div>
+
+    <div class="step" style="left:0; top:150px;"><i>2</i>Language, asked once</div>
+    <div class="step" style="left:194px; top:150px;"><i>3</i>The request</div>
+    <div class="step" style="left:388px; top:150px;"><i>4</i>The code</div>
+    <div class="step" style="left:582px; top:150px;"><i>5</i>Agreed</div>
+
+    <div class="fp" style="left:0px; top:176px;"><div class="scr">1. አማርኛ
+2. Afaan Oromoo
+3. ትግርኛ
+4. Soomaali
+5. English<span class="rp">1</span></div><div class="keys"><span class="soft">●</span><span class="soft">◆</span><span class="soft">●</span><span>1</span><span>2</span><span>3</span><span>4</span><span>5</span><span>6</span><span>7</span><span>8</span><span>9</span></div></div>
+    <div class="fp" style="left:194px; top:176px;"><div class="scr">Bank B መዝገብዎን ለማየት ይጠይቃል። ምክንያት፦ Loan application...
+1. እስማማለሁ
+2. አልስማማም
+9. ቆልፍ<span class="rp">1</span></div><div class="keys"><span class="soft">●</span><span class="soft">◆</span><span class="soft">●</span><span>1</span><span>2</span><span>3</span><span>4</span><span>5</span><span>6</span><span>7</span><span>8</span><span>9</span></div></div>
+    <div class="fp" style="left:388px; top:176px;"><div class="scr">ከፋይዳ የተላከልዎትን ባለ 6 አሃዝ ኮድ ያስገቡ<span class="rp">451899</span></div><div class="keys"><span class="soft">●</span><span class="soft">◆</span><span class="soft">●</span><span>1</span><span>2</span><span>3</span><span>4</span><span>5</span><span>6</span><span>7</span><span>8</span><span>9</span></div></div>
+    <div class="fp" style="left:582px; top:176px;"><div class="scr">ተስማምተዋል። Bank B እስከ ኅዳር 27 ቀን 2019 ዓ.ም ድረስ መዝገብዎን ማየት ይችላል።</div><div class="keys"><span class="soft">●</span><span class="soft">◆</span><span class="soft">●</span><span>1</span><span>2</span><span>3</span><span>4</span><span>5</span><span>6</span><span>7</span><span>8</span><span>9</span></div></div>
+    <svg class="a" style="left:0; top:0; overflow:visible; z-index:2;" width="718" height="440">
+      <defs><marker id="ah5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 10 5 0 10z" fill="#14325a"/></marker></defs>
+      <line x1="140" y1="272" x2="186" y2="272" stroke="#14325a" stroke-width="1.6" marker-end="url(#ah5)"/>
+      <line x1="334" y1="272" x2="380" y2="272" stroke="#14325a" stroke-width="1.6" marker-end="url(#ah5)"/>
+      <line x1="528" y1="272" x2="574" y2="272" stroke="#14325a" stroke-width="1.6" marker-end="url(#ah5)"/>
+    </svg>
+    <div class="en" style="left:0; top:430px; width:160px;"><b>In English</b>A person's first call asks for a language, each in its own script. The choice is kept.</div>
+    <div class="en" style="left:194px; top:430px; width:176px;"><b>In English</b>Bank B asks to see your repayment record for: Loan application at Bank B. 1 Agree · 2 Refuse · 9 Lock my record</div>
+    <div class="en" style="left:388px; top:430px; width:170px;"><b>In English</b>Enter the 6-digit code sent to you by Fayda</div>
+    <div class="en" style="left:582px; top:430px; width:136px;"><b>In English</b>Agreed. Bank B can see your record until Hidar 27, 2019 E.C.</div>
+
+    <div class="step" style="left:0; top:506px;"><i>6</i>The menu on any other day</div>
+    <div class="fp big" style="left:0; top:534px;"><div class="scr"><span class="ln">ፊንላይን</span><span class="ln">ምንም አበዳሪ አልጠየቀም።</span><span class="ln" id="m8">8. የማጭበርበር ማንቂያ</span><span class="ln" id="m9">9. መዝገቤን ቆልፍ</span><span class="ln" id="m0">0. መዝገቤን ክፈት</span><span class="ln" id="m7">7. ቋንቋ</span></div><div class="keys"><span class="soft">●</span><span class="soft">◆</span><span class="soft">●</span><span>1</span><span>2</span><span>3</span><span>4</span><span>5</span><span>6</span><span>7</span><span>8</span><span>9</span></div></div>
+    <div class="en" style="left:0; top:836px; width:180px;"><b>In English</b>FINline. No lender is asking to see your record. 8 Fraud alert · 9 Lock my record · 0 Unlock my record · 7 Language</div>
+
+    <div class="note" style="left:212px; top:548px; width:290px;" data-at="m8:1.02:.5" data-nopin="1"><span class="n key">8</span><p><b>Fraud alert for one year.</b> Lenders can still ask, but each check tells them to confirm it is really the person.</p></div>
+    <div class="note" style="left:212px; top:606px; width:290px;" data-at="m9:1.02:.5" data-nopin="1"><span class="n key">9</span><p><b>Lock at once:</b> one key, no code needed. No lender can even ask, and repeat-borrowing looks stop.</p></div>
+    <div class="note" style="left:212px; top:664px; width:290px;" data-at="m0:1.02:.5" data-nopin="1"><span class="n key">0</span><p><b>Unlock, slowly on purpose:</b> it needs a new Fayda code and takes effect 24 hours later. Locking again cancels it. For 7 days after, every check warns the lender. This slows a thief with a swapped SIM.</p></div>
+    <div class="note" style="left:212px; top:750px; width:290px;" data-at="m7:1.02:.5" data-nopin="1"><span class="n key">7</span><p><b>Language</b> at any time. Every menu screen fits a basic phone: about 80 characters once any Ge'ez letter is on it.</p></div>
+    <div class="note l" style="left:212px; top:818px; width:290px;" data-at="p5a:0:.848"><span class="n">i</span><p><b>The app shows the same lock and alert</b>, whichever phone set them.</p></div>
+
+    <div class="phone" style="left:530px; top:534px; width:188px;"><img id="p5a" src="img/app-locked.jpg" alt=""></div>
+  </div>
+  <div class="src">If the telecom operator reports a SIM change in the last 7 days, the lender is told to confirm the person another way. The menu answers only the operator's gateway, which must send its key. Requests to one person are limited per hour.</div>
+  <div class="foot"><span>FINline · System overview</span><span>5 / 12</span></div>
+</section>
+<!-- ============================================================ 6. LENDER CONSOLE 1 -->
+<section class="page">
+  <header class="top"><span class="brand"><svg viewBox="0 0 32 32"><rect width="32" height="32" rx="9" fill="#0b2545"/><path d="M7 21.5 12.5 16.5 17.5 19.5 24.5 11" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="24.5" cy="11" r="2.7" fill="#1fb985"/></svg>FINline</span><span class="sec">System overview · <b>For lenders</b></span></header>
+  <div class="kicker">For lenders · the console</div>
+  <h1>From request to decision on one screen</h1>
+  <p class="lead">Loan officers sign in with their own accounts. They type the Fayda number from the application; the console never keeps it. The applicant agrees on their own phone while the officer waits.</p>
+
+  <div class="c" style="height:880px;">
+    <div class="step" style="left:0; top:0;"><i>1</i>Ask for consent</div>
+    <div class="shot" style="left:0; top:24px; width:300px;"><img id="p6a" src="img/con-new-card.jpg" alt=""></div>
+    <div class="note" style="left:318px; top:62px; width:400px;" data-at="p6a:.965:.316"><span class="n">1</span><p><b>Fayda number</b> and the <b>purpose</b> the applicant will see.</p></div>
+    <div class="note" style="left:318px; top:88px; width:400px;" data-at="p6a:.965:.477"><span class="n">2</span><p><b>History to see</b> (up to 60 months) and <b>checks allowed</b> (1 to 3).</p></div>
+    <div class="note" style="left:318px; top:114px; width:400px;" data-at="p6a:.965:.627"><span class="n">3</span><p><b>Fill the form from Fayda:</b> name, birth date, sex, address, phone, as chosen.</p></div>
+    <div class="note" style="left:318px; top:140px; width:400px;" data-at="p6a:.965:.783"><span class="n">4</span><p><b>Regular payments:</b> shown beside the score, never in it.</p></div>
+
+    <div class="step" style="left:0; top:196px;"><i>2</i>Wait for the applicant</div>
+    <div class="shot" style="left:0; top:220px; width:300px;"><img id="p6b" src="img/con-wait-card.jpg" alt=""></div>
+    <div class="note" style="left:318px; top:226px; width:400px;" data-at="p6b:.29:.134"><span class="n">5</span><p><b>Pending</b> until the person agrees on their own phone.</p></div>
+    <div class="note" style="left:318px; top:300px; width:400px;" data-at="p6b:.2:.75"><span class="n">6</span><p><b>The signed consent record,</b> with its scope and end date, for the loan file.</p></div>
+    <div class="note" style="left:318px; top:328px; width:400px;" data-at="p6b:.5:.865"><span class="n">7</span><p><b>Waits live.</b> Nothing reaches the lender before the person agrees.</p></div>
+
+    <div class="step" style="left:0; top:376px;"><i>3</i>Read the record and decide</div>
+    <div class="note" style="left:200px; top:398px; width:230px;" data-at="p6c:.29:.106"><span class="n">8</span><p><b>Score and band,</b> from repayment facts only.</p></div>
+    <div class="note l" style="left:440px; top:398px; width:278px;" data-at="p6c:.985:.258"><span class="n">9</span><p><b>Up to three reasons,</b> with the points each one added or took away.</p></div>
+    <div class="shot" style="left:0; top:428px; width:718px;"><img id="p6c" src="img/con-decision-top.jpg" alt=""></div>
+    <div class="note" style="left:31px; top:724px; width:128px;" data-at="p6c:.185:.965"><span class="n">10</span><p><b>Default rate,</b> with a 95% range and where it was measured.</p></div>
+    <div class="note" style="left:165px; top:724px; width:128px;" data-at="p6c:.2415:.93"><span class="n">11</span><p><b>Suggested first limit:</b> here 1.5 times the largest loan repaid.</p></div>
+    <div class="note" style="left:299px; top:724px; width:128px;" data-at="p6c:.428:.93"><span class="n">12</span><p><b>Loans open elsewhere,</b> which no single lender can see.</p></div>
+    <div class="note" style="left:433px; top:724px; width:128px;" data-at="p6c:.6145:.93"><span class="n">13</span><p><b>Lenders that answered</b> this check.</p></div>
+    <div class="note" style="left:567px; top:724px; width:151px;" data-at="p6c:.801:.93"><span class="n">14</span><p><b>Checks used</b> on this consent, at most 3.</p></div>
+
+    <div class="shot" style="left:0; top:790px; width:470px;"><img id="p6d" src="img/con-decision-bottom.jpg" alt=""></div>
+    <div class="note" style="left:488px; top:800px; width:230px;" data-at="p6d:.5:.62"><span class="n">15</span><p><b>Advice only.</b> The lender's own staff and rules decide.</p></div>
+    <div class="note" style="left:488px; top:842px; width:230px;" data-at="p6d:.37:.765"><span class="n">16</span><p><b>Approve, or decline and send the notice</b> with the reasons.</p></div>
+  </div>
+  <div class="foot"><span>FINline · System overview</span><span>6 / 12</span></div>
+</section>
+<!-- ============================================================ 7. LENDER CONSOLE 2 -->
+<section class="page">
+  <header class="top"><span class="brand"><svg viewBox="0 0 32 32"><rect width="32" height="32" rx="9" fill="#0b2545"/><path d="M7 21.5 12.5 16.5 17.5 19.5 24.5 11" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="24.5" cy="11" r="2.7" fill="#1fb985"/></svg>FINline</span><span class="sec">System overview · <b>For lenders</b></span></header>
+  <div class="kicker">For lenders · around the check</div>
+  <h1>A verified form, clear notices, disputes and a team</h1>
+  <p class="lead">Everything a lender's staff need around a check sits in the same console, with the National Bank's answer deadlines built in.</p>
+
+  <div class="c" style="height:890px;">
+    <div class="cap" style="left:0; top:0;">The application form, filled from Fayda</div>
+    <div class="shot" style="left:0; top:14px; width:470px;"><img id="p7a" src="img/con-form.jpg" alt=""></div>
+    <div class="note" style="left:490px; top:6px; width:228px;" data-at="p7a:.82:.874"><span class="n">1</span><p><b>Verified by Fayda:</b> only the details the person agreed to. Never the photo, fingerprints or Fayda number.</p></div>
+    <div class="note" style="left:490px; top:76px; width:228px;" data-at="p7a:1:.5"><span class="n">2</span><p>FINline keeps them sealed for at most a day, hands them over once, then deletes them.</p></div>
+
+    <div class="cap" style="left:0; top:140px;">Decline: the notice to the applicant</div>
+    <div class="shot" style="left:0; top:154px; width:470px;"><img id="p7b" src="img/con-notice.jpg" alt=""></div>
+    <div class="note" style="left:490px; top:150px; width:228px;" data-at="p7b:1:.55"><span class="n">3</span><p><b>The lender sends this notice by text message,</b> in the person's language (here Amharic). It says what lowered the score.</p></div>
+    <div class="note" style="left:490px; top:222px; width:228px;" data-at="p7b:.52:.907"><span class="n">4</span><p><b>Human review:</b> the person can ask; it arrives as a case, to answer within 10 working days.</p></div>
+
+    <div class="cap" style="left:0; top:268px;">Regular payments, beside the score</div>
+    <div class="shot" style="left:0; top:282px; width:470px;"><img id="p7c" src="img/con-payments.jpg" alt=""></div>
+    <div class="note" style="left:490px; top:280px; width:228px;" data-at="p7c:.82:.482"><span class="n">5</span><p><b>Bills, rent, Equb, savings, school fees:</b> months covered and payments on time, per kind.</p></div>
+    <div class="note" style="left:490px; top:340px; width:228px;" data-at="p7c:1:.735"><span class="n">6</span><p><b>Never mixed into the score</b> until a model using them is tested on real repayment outcomes.</p></div>
+
+    <div class="cap" style="left:0; top:402px;">Disputes</div>
+    <div class="shot" style="left:0; top:416px; width:470px;"><img id="p7d" src="img/con-disputes.jpg" alt=""></div>
+    <div class="note" style="left:490px; top:420px; width:228px;" data-at="p7d:1:.2"><span class="n">7</span><p><b>Answer within 5 working days</b> (CRB/02/2019 Art. 9.2), counted around Ethiopian public holidays. The loan is left out of every score until then.</p></div>
+    <div class="note" style="left:490px; top:504px; width:228px;" data-at="p7d:.88:.825"><span class="n">8</span><p><b>Corrected, or the record stands,</b> with what was found. A lender whose records are often corrected is flagged.</p></div>
+
+    <div class="cap" style="left:0; top:576px;">Team</div>
+    <div class="shot" style="left:0; top:590px; width:470px;"><img id="p7e" src="img/con-team-table.jpg" alt=""></div>
+    <div class="note" style="left:490px; top:600px; width:228px;" data-at="p7e:.66:.405"><span class="n">9</span><p><b>Officers</b> ask for consent, run checks and decide. <b>Managers</b> also manage the team and see reports.</p></div>
+    <div class="note" style="left:490px; top:672px; width:228px;" data-at="p7e:1:.45"><span class="n">10</span><p><b>Switch someone off</b> and they are signed out at once. A lender always keeps at least one manager.</p></div>
+
+    <div class="box a" style="left:0; top:782px; width:718px; padding:9px 13px;">
+      <h3>Staff accounts and the audit trail</h3>
+      <div class="grid2" style="gap:4px 18px;">
+        <ul class="ticks small"><li>Everyone signs in with their own account, never a shared key.</li><li>Passwords are kept only as scrypt hashes. Five wrong tries lock an account for 15 minutes; sessions end after 8 hours.</li></ul>
+        <ul class="ticks small"><li>Every check records which staff member ran it. Staff who keep trying to look without consent are listed for review.</li><li>The Requests page shows every request and where it stands; continuing one asks for the Fayda number again.</li></ul>
+      </div>
+    </div>
+  </div>
+  <div class="foot"><span>FINline · System overview</span><span>7 / 12</span></div>
+</section>
+<!-- ============================================================ 8. CONNECTING INSTITUTIONS -->
+<section class="page">
+  <header class="top"><span class="brand"><svg viewBox="0 0 32 32"><rect width="32" height="32" rx="9" fill="#0b2545"/><path d="M7 21.5 12.5 16.5 17.5 19.5 24.5 11" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="24.5" cy="11" r="2.7" fill="#1fb985"/></svg>FINline</span><span class="sec">System overview · <b>Connecting lenders</b></span></header>
+  <div class="kicker">For every institution</div>
+  <h1>Any lender connects itself, with the file it already has</h1>
+  <p class="lead">Banks, microfinance institutions, SACCOs, digital lenders and leasing companies. No meetings and no change to their systems. The file is checked at once, and the lender is live when it passes.</p>
+
+  <div class="c" style="height:880px;">
+    <div class="cap" style="left:0; top:0;">Self-service onboarding</div>
+    <div class="shot" style="left:0; top:14px; width:330px;"><img id="p8a" src="img/con-connect-steps.jpg" alt=""></div>
+    <div class="shot" style="left:0; top:66px; width:330px;"><img id="p8b" src="img/con-connect-pass.jpg" alt=""></div>
+    <div class="note" style="left:348px; top:14px; width:370px;" data-at="p8a:1:.6"><span class="n">1</span><p><b>Four steps:</b> who you are; documents (a National Bank licence, or for a SACCO its registration from the cooperative authority); check your data; live.</p></div>
+    <div class="note" style="left:348px; top:118px; width:370px;" data-at="p8b:1:.32"><span class="n">2</span><p><b>Paste a few rows as your system makes them.</b> Here: English column names, day-first dates and amounts like "Br 3,000".</p></div>
+    <div class="note" style="left:348px; top:210px; width:370px;" data-at="p8b:1:.68"><span class="n">3</span><p><b>Passed: the lender is live.</b> FINline shows how each column was read and gives a profile to save for the lender's connector.</p></div>
+    <div class="note" style="left:348px; top:290px; width:370px;" data-at="p8b:1:.94"><span class="n">4</span><p><b>Or give a live HTTPS address:</b> FINline asks it about five test people and checks every answer.</p></div>
+
+    <div class="cap" style="left:338px; top:358px;">Check a file: Amharic headers, Ethiopian dates</div>
+    <div class="shot" style="left:338px; top:372px; width:380px;"><img id="p8c" src="img/con-file-map.jpg" alt=""></div>
+    <div class="shot" style="left:338px; top:632px; width:380px;"><img id="p8d" src="img/con-file-rows.jpg" alt=""></div>
+    <div class="note l" style="left:0; top:424px; width:322px;" data-at="p8c:.27:.3"><span class="n">5</span><p><b>Column names as the lender's own system writes them:</b> core banking exports or Excel sheets, in English or Amharic. Each column is matched to the record format.</p></div>
+    <div class="note l" style="left:0; top:556px; width:322px;" data-at="p8c:.03:.83"><span class="n">6</span><p><b>Ethiopian or Gregorian dates</b>, amounts like "Br 3,000.00", commas, semicolons or tabs. FINline says how it read them.</p></div>
+    <div class="note l" style="left:0; top:640px; width:322px;" data-at="p8d:.05:.52"><span class="n">7</span><p><b>Every date is shown in both calendars</b> so staff can check them. Fayda numbers are masked.</p></div>
+    <div class="note l" style="left:0; top:716px; width:322px;" data-at="p8d:0:.85"><span class="n">8</span><p><b>Nothing from the file is kept or logged.</b> A status word that could mean two things, such as "Settled", is never guessed: the lender says what it means.</p></div>
+
+    <div class="a" style="left:0; top:800px; width:718px;">
+      <div class="grid3" style="gap:10px;">
+        <div class="box" style="padding:9px 11px;"><h3>Live link</h3><p class="small">The lender's own system answers over HTTPS, one person at a time, each loan labelled with its own id. It sends its customer list; Fayda numbers become fingerprints on arrival.</p></div>
+        <div class="box" style="padding:9px 11px;"><h3>Connector on site</h3><p class="small">For a lender with only a daily file: the FINline connector runs in its own building, reads the file with the saved profile and answers over HTTPS. The file stays there.</p></div>
+        <div class="box navy" style="padding:9px 11px;"><h3>A fair exchange</h3><p class="small" style="color:#dbe5f1;">A lender asks only if it also answers, and is asked only about its own customers. <b>40% of every check fee</b> goes to the lenders whose records answered. Each lender's answer rate, speed and disputes are measured.</p></div>
+      </div>
+    </div>
+  </div>
+  <div class="foot"><span>FINline · System overview</span><span>8 / 12</span></div>
+</section>
+<!-- ============================================================ 9. MODELS -->
+<section class="page">
+  <header class="top"><span class="brand"><svg viewBox="0 0 32 32"><rect width="32" height="32" rx="9" fill="#0b2545"/><path d="M7 21.5 12.5 16.5 17.5 19.5 24.5 11" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="24.5" cy="11" r="2.7" fill="#1fb985"/></svg>FINline</span><span class="sec">System overview · <b>The models</b></span></header>
+  <div class="kicker">The models</div>
+  <h1>Explainable scores, silent challengers and firm guardrails</h1>
+  <p class="lead">Every model advises; none refuses anyone. Warnings never change a score. The scores use repayment facts only: never gender, ethnicity, religion, contacts or location.</p>
+
+  <div class="c">
+    <div class="grid3" style="gap:14px;">
+      <div>
+        <div class="ctitle">Repayment history separates repayers</div>
+        <div class="csub">Repaid the next loan, by score third. 3,780 people, unseen loans.</div>
+        <svg class="chart" viewBox="0 0 226 104" width="226" height="104">
+          <line x1="66" y1="4" x2="66" y2="98" stroke="#cbd5e1"/>
+          <text x="60" y="22" text-anchor="end">Top third</text><rect x="66" y="12" width="115.8" height="15" rx="3" fill="#14325a"/><text x="186" y="23" font-weight="700" fill="#0e1a2b">89.1%</text>
+          <text x="60" y="54" text-anchor="end">Middle third</text><rect x="66" y="44" width="106.9" height="15" rx="3" fill="#14325a"/><text x="177" y="55" font-weight="700" fill="#0e1a2b">82.2%</text>
+          <text x="60" y="86" text-anchor="end">Bottom third</text><rect x="66" y="76" width="79.2" height="15" rx="3" fill="#14325a"/><text x="149" y="87" font-weight="700" fill="#0e1a2b">60.9%</text>
+        </svg>
+      </div>
+      <div>
+        <div class="ctitle">More facts find more risk</div>
+        <div class="csub">Default rate, safest and riskiest tenth. 263,491 applicants.</div>
+        <svg class="chart" viewBox="0 0 226 104" width="226" height="104">
+          <line x1="80" y1="22" x2="216" y2="22" stroke="#e2e8f0"/><line x1="80" y1="64" x2="216" y2="64" stroke="#e2e8f0"/>
+          <text x="74" y="20" text-anchor="end">Scorecard,</text><text x="74" y="30" text-anchor="end">7 facts</text>
+          <line x1="108.6" y1="22" x2="167" y2="22" stroke="#14325a" stroke-width="2"/>
+          <circle cx="108.6" cy="22" r="4.5" fill="#fff" stroke="#14325a" stroke-width="2"/><circle cx="167" cy="22" r="4.5" fill="#14325a"/>
+          <text x="108.6" y="39" text-anchor="middle">4.2%</text><text x="167" y="39" text-anchor="middle" font-weight="700" fill="#0e1a2b">12.8%</text>
+          <text x="74" y="62" text-anchor="end">Boosted trees,</text><text x="74" y="72" text-anchor="end">28 facts</text>
+          <line x1="101.1" y1="64" x2="204.4" y2="64" stroke="#14325a" stroke-width="2"/>
+          <circle cx="101.1" cy="64" r="4.5" fill="#fff" stroke="#14325a" stroke-width="2"/><circle cx="204.4" cy="64" r="4.5" fill="#14325a"/>
+          <text x="101.1" y="81" text-anchor="middle">3.1%</text><text x="204.4" y="81" text-anchor="middle" font-weight="700" fill="#0e1a2b">18.3%</text>
+          <circle cx="84" cy="97" r="3.2" fill="#fff" stroke="#14325a" stroke-width="1.6"/><text x="91" y="100">safest tenth</text>
+          <circle cx="152" cy="97" r="3.2" fill="#14325a"/><text x="159" y="100">riskiest tenth</text>
+        </svg>
+      </div>
+      <div>
+        <div class="ctitle">Only a cross-lender view sees stacking</div>
+        <div class="csub">Default rate of people flagged. Same 263,491 applicants.</div>
+        <svg class="chart" viewBox="0 0 226 104" width="226" height="104">
+          <line x1="95" y1="2" x2="95" y2="96" stroke="#cbd5e1"/>
+          <line x1="132" y1="2" x2="132" y2="96" stroke="#5e6e82" stroke-dasharray="2 2"/>
+          <text x="89" y="12" text-anchor="end">5+ loans in 180 days</text><rect x="95" y="4" width="116.2" height="11" rx="2.5" fill="#14325a"/>
+          <text x="89" y="31" text-anchor="end">3+ loans in 90 days</text><rect x="95" y="23" width="105.6" height="11" rx="2.5" fill="#14325a"/>
+          <text x="89" y="50" text-anchor="end">Most unusual 1%</text><rect x="95" y="42" width="98.4" height="11" rx="2.5" fill="#14325a"/>
+          <text x="89" y="69" text-anchor="end">Overdue right now</text><rect x="95" y="61" width="76.3" height="11" rx="2.5" fill="#14325a"/>
+          <text x="89" y="88" text-anchor="end">Loan 3× usual size</text><rect x="95" y="80" width="36.5" height="11" rx="2.5" fill="#14325a"/>
+          <g fill="#fff" font-weight="700" font-size="7.6"><text x="207" y="12.5" text-anchor="end">24.2%</text><text x="196" y="31.5" text-anchor="end">22.0%</text><text x="189" y="50.5" text-anchor="end">20.5%</text><text x="167" y="69.5" text-anchor="end">15.9%</text></g>
+          <text x="136" y="88.5" font-weight="700" fill="#0e1a2b" font-size="7.6">7.6%: no extra risk</text>
+          <text x="134" y="102" font-size="7.2" fill="#5e6e82">average 7.7%</text>
+        </svg>
+      </div>
+    </div>
+
+    <table class="models" style="margin-top:8px;">
+      <tr><th>Model</th><th>What it does</th><th>Data it uses</th><th>Evidence so far</th><th>Guardrail</th></tr>
+      <tr><td>Repayment score (points table)</td><td>Shown to lenders. Starts at 50 and adds or takes away points for six facts: 0 to 100, bands strong (75+), fair (55 to 74), weak. Up to three reasons with points.</td><td>Loans repaid, share on time, longest delay, how recent, loans open, overdue now</td><td>2,166 customers of a Nigerian digital lender: the strong band repaid 87.1%, the weak band 56.6% (AUC 0.677)</td><td>Advice only. Each band says how people in it repaid, and where that was measured</td></tr>
+      <tr><td>One-payment model (logistic scorecard)</td><td>Scores a record too short for the points table, and says so. Also runs as a silent challenger</td><td>7 repayment facts; only fitted weights ship, no data</td><td>3,780 people, on loans it had not seen: AUC 0.706; 1,614 people with one or two payments: AUC 0.699</td><td>A sum of parts per fact, so the parts that lowered it are the reasons</td></tr>
+      <tr><td>Boosted trees, 28 facts</td><td>A second silent challenger: scored and compared on every check, never shown</td><td>Adds recent trend, new loans, debt and overdue amounts</td><td>263,491 applicants: AUC 0.664; riskiest tenth 18.3% default against 3.1% in the safest</td><td>Off by default. Loads only a model file whose SHA-256 checksum matches</td></tr>
+      <tr><td>Default rate</td><td>Turns a score into "about N in 100 like this did not repay", with a 95% range</td><td>The lender's own past loans: score and outcome only, at least 200, no names</td><td>Until a lender calibrates: the band's measured rate, labelled with where it came from</td><td>A higher score never shows a higher rate. Advice only</td></tr>
+      <tr><td>Suggested limit</td><td>The starter amount with no record; then 1, 1.5 or 2 times the largest loan repaid (weak, fair, strong), cut to what income can carry</td><td>Largest loan repaid in full; the cash-flow view if given</td><td>A rule a credit officer can explain, not a fitted model</td><td>The lender sets every number. It never refuses anyone</td></tr>
+      <tr><td>Risk signals</td><td>Warn: 3+ loans opened in 90 days, loans open at 3+ lenders, 3+ lenders asking in 7 days, repeated wrong codes, an amount 5 times the largest repaid, a guaranteed loan 30+ days overdue</td><td>Loans across lenders; the request log</td><td>3+ loans in 90 days: 22.0% default, 2.9 times the average. A jump in loan size showed no extra risk, so it is not flagged</td><td>Warnings never change a score and never refuse</td></tr>
+      <tr><td>Anomaly score</td><td>An isolation forest finds unusual borrowing without knowing who defaulted</td><td>The same 28 facts</td><td>Most unusual 1%: 20.5% default, 2.7 times the average. Adds nothing once the 28-fact model has the same facts</td><td>Kept in the study; live checks use the signals above</td></tr>
+      <tr><td>Fraud rings and shared phones</td><td>Links people who share a phone or number. Flags groups of 6+, reported fraud, 4+ phones in 30 days, a new SIM; a model fitted on fraud reports adds a ring-risk warning above 50%</td><td>Keyed fingerprints of phone numbers and device ids, never the numbers</td><td>Tested on made-up rings only. 3.2 million ring lookups a second on one core</td><td>Up to 3 people on one phone is normal (families). Agent and branch phones are left out</td></tr>
+      <tr><td>Cash-flow view and score</td><td>For people with no loans: steady income, money left over, loan burden, bills paid, airtime most months, an affordable instalment; 0 to 100</td><td>A statement the applicant gives; names and descriptions dropped on arrival; not kept</td><td>Airtime comes from the World Bank study the brief cites: a 2.8 times default gap. The points version is not yet checked on real outcomes</td><td>A separate score. It never changes the repayment score</td></tr>
+      <tr><td>Fairness check</td><td>Compares groups four ways: approval share (four-fifths rule), approval of people who repaid, repayment within each band, ranking power (AUC)</td><td>A consented research sample with group labels, kept apart from the service</td><td>Ready to run in the pilot; needs a consented sample</td><td>Groups under 100 are marked too small. A flag means look closer</td></tr>
+      <tr><td>Learning approvals</td><td>Lets a lender approve a small random share of weak-band applicants, to learn whether the score is wrong</td><td>A keyed hash picks them, so staff cannot choose</td><td>Counted in the pilot measures</td><td>Off by default; written agreement; at most 10%; never changes the score</td></tr>
+      <tr><td>Drift watch</td><td>Warns when this month's scores are spread differently from the tested ones (stability index)</td><td>Scores in the audit trail</td><td>Under 0.1 stable; 0.1 to 0.25 look closer; over 0.25 alarm</td><td>A prompt to recheck the model</td></tr>
+      <tr><td>Translation drafts</td><td>An open model (Gemma 4 31B) drafts Afaan Oromoo, Tigrinya and Somali: glossary first, three candidates, back-translation and a meaning check</td><td>FINline's 157 screen and message texts</td><td>Passed every check: 95 Afaan Oromoo, 85 Tigrinya, 135 Somali</td><td>Shown in the demo only, until a native speaker approves each text</td></tr>
+    </table>
+    <div class="box soft" style="margin-top:8px; padding:7px 11px;"><p class="small"><b>Where the evidence comes from.</b> So far, public repayment data from outside Ethiopia. In the pilot, the score is fitted to partner lenders' past Ethiopian loans, with names removed, and checked on held-back loans it has not seen; each lender can then calibrate default rates on its own loans.</p></div>
+  </div>
+  <div class="src"><b>Data.</b> SuperLender (public; a Nigerian digital lender, 2016 to 2017; 4,368 customers). Home Credit Default Risk (public, 2018; 263,491 applicants with 1.7 million earlier loans and 27.3 million monthly repayment records; 7.7% defaulted). Airtime: Björkegren and Grissen (2020), World Bank. AUC: the chance a random repayer scores above a random non-repayer (0.5 is a coin, 1.0 is perfect).</div>
+  <div class="foot"><span>FINline · System overview</span><span>9 / 12</span></div>
+</section>
+
+<!-- ============================================================ 10. TRUST AND RULES -->
+<section class="page">
+  <header class="top"><span class="brand"><svg viewBox="0 0 32 32"><rect width="32" height="32" rx="9" fill="#0b2545"/><path d="M7 21.5 12.5 16.5 17.5 19.5 24.5 11" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="24.5" cy="11" r="2.7" fill="#1fb985"/></svg>FINline</span><span class="sec">System overview · <b>Trust and rules</b></span></header>
+  <div class="kicker">Trust, privacy and the rules</div>
+  <h1>Consent you can check, privacy by design</h1>
+  <p class="lead">Every consent is a signed, machine-readable record. FINline holds no loan history and no Fayda numbers, and the borrower protections people have in the United States, the European Union and Singapore are built in.</p>
+
+  <div class="c">
+    <div style="display:grid; grid-template-columns: 300px 1fr; gap:16px;">
+      <div>
+        <div class="box soft" style="padding:10px 11px;">
+          <div class="h3" style="margin-bottom:6px;">The consent record a lender receives (excerpt)</div>
+<pre class="json">{
+ <span class="k">"type"</span>: <span class="s">"finline-consent/1"</span>,
+ <span class="k">"data_principal"</span>: {
+  <span class="k">"id_type"</span>: <span class="s">"fayda_number_keyed_fingerprint"</span>,
+  <span class="k">"id"</span>: <span class="s">"a75a0ae19435b135…"</span> },
+ <span class="k">"recipient"</span>: { <span class="k">"name"</span>: <span class="s">"Bank B"</span> },
+ <span class="k">"kind"</span>: <span class="s">"application"</span>,
+ <span class="k">"purpose"</span>: { <span class="k">"code"</span>: <span class="s">"credit_application"</span>,
+  <span class="k">"dpv"</span>: <span class="s">"dpv:CreditChecking"</span>,
+  <span class="k">"text"</span>: <span class="s">"Loan application at Bank B"</span> },
+ <span class="k">"data"</span>: {
+  <span class="k">"categories"</span>: [<span class="s">"repayment_record"</span>,
+   <span class="s">"score_with_reasons"</span>, <span class="s">"loans_open_elsewhere"</span>,
+   <span class="s">"warnings_to_check"</span>],
+  <span class="k">"history_months"</span>: 36,
+  <span class="k">"identity_fields"</span>: [<span class="s">"name"</span>] },
+ <span class="k">"use"</span>: { <span class="k">"max_checks"</span>: 3 },
+ <span class="k">"valid_until"</span>: <span class="s">"2026-12-06T22:10:59.735023+00:00"</span>,
+ <span class="k">"consent_given"</span>: {
+  <span class="k">"method"</span>: <span class="s">"fayda_one_time_code"</span> },
+ <span class="k">"legal_basis"</span>: <span class="s">"consent"</span>,
+ <span class="k">"rules"</span>: [<span class="s">"Personal Data Protection
+   Proclamation No. 1321/2024"</span>,
+  <span class="s">"National Bank of Ethiopia directive
+   CRB/02/2019"</span>],
+ <span class="k">"withdraw"</span>: { <span class="k">"how"</span>: [<span class="s">"the phone menu"</span>,
+  <span class="s">"the person's own page"</span>] }
+}</pre>
+        </div>
+        <p class="small" style="margin-top:7px;">Signed with FINline's Ed25519 key. Anyone, such as an auditor or the National Bank, can check it offline with the public key. A signed record proves what was agreed; whether it is still active is asked separately. Modelled on India's consent artefact and ISO/IEC TS 27560.</p>
+      </div>
+      <div>
+        <div class="grid2" style="gap:8px;">
+          <div class="box" style="padding:8px 10px;"><h3>Only the person approves</h3><p class="small">On the phone menu or their own signed-in page. A lender's system cannot send the code.</p></div>
+          <div class="box" style="padding:8px 10px;"><h3>Narrow by default</h3><p class="small">One lender, one purpose, at most 30 days and 3 checks. Withdraw any time.</p></div>
+          <div class="box" style="padding:8px 10px;"><h3>Repeat borrowing, with limits</h3><p class="small">Only a lender that already lends to the person; up to 6 months, at most 4 looks in 30 days; no Fayda details.</p></div>
+          <div class="box" style="padding:8px 10px;"><h3>Lock and fraud alert</h3><p class="small">Lock: no lender can ask; unlocking needs a Fayda code and waits 24 hours. Fraud alert: every check tells the lender to confirm the person.</p></div>
+          <div class="box" style="padding:8px 10px;"><h3>Fingerprints, not numbers</h3><p class="small">Fayda numbers, phones and device ids are kept only as keyed fingerprints. The key can sit in a vault (HashiCorp Vault or OpenBao).</p></div>
+          <div class="box" style="padding:8px 10px;"><h3>No loan copies</h3><p class="small">Loan details are fetched, scored and discarded. A file check keeps and logs nothing.</p></div>
+          <div class="box" style="padding:8px 10px;"><h3>Tamper-evident audit trail</h3><p class="small">It shows if any entry was changed or removed. An upkeep job, run every hour, checks the whole trail and can raise an alarm.</p></div>
+          <div class="box" style="padding:8px 10px;"><h3>Fair over time</h3><p class="small">A clean repayment counts for 10 years; a bad one stops counting after 5. A lender can excuse late payments in a crisis, on its own loans.</p></div>
+          <div class="box" style="padding:8px 10px;"><h3>A loan that ended badly</h3><p class="small">Restructured, settled for less, written off or in collection is never shown as repaid in full.</p></div>
+          <div class="box" style="padding:8px 10px;"><h3>Guarantors protected</h3><p class="small">A loan the person guarantees never moves their score; the lender is only told if it is overdue.</p></div>
+          <div class="box" style="padding:8px 10px;"><h3>Answers on a clock</h3><p class="small">A dispute is answered in 5 working days; a human review or a complaint in 10, each with a case number.</p></div>
+          <div class="box" style="padding:8px 10px;"><h3>Repayment facts only</h3><p class="small">The score never uses gender, ethnicity, religion, contacts or location.</p></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="h3" style="margin-top:14px;">Built around the National Bank's directives and the data protection law</div>
+    <table class="rules">
+      <tr><th>Rule</th><th>What it says</th><th>What FINline does</th></tr>
+      <tr><td>CRB/02/2019 8.1</td><td>Every lender checks the National Bank's Credit Reference System before any loan</td><td>Adds to that check; never replaces it</td></tr>
+      <tr><td>CRB 7.12</td><td>Data from the national system may not be passed on</td><td>Lenders answer only from their own loan records</td></tr>
+      <tr><td>CRB 7.1</td><td>Consent to share credit information</td><td>A Fayda-verified, signed and logged consent for each lender and purpose</td></tr>
+      <tr><td>CRB 9.1 to 9.2</td><td>Answer a borrower's dispute within 5 working days</td><td>Answer-by date in working days around Ethiopian holidays; the entry is left out of scores meanwhile</td></tr>
+      <tr><td>FCP/01/2020 5.5.3</td><td>Complaints: a tracking number and a written outcome within 10 business days</td><td>Complaints and human reviews get a case number and a 10-working-day answer date</td></tr>
+      <tr><td>FCP 5.4.7</td><td>Data used only for its purpose, or with explicit, informed consent</td><td>One consent per lender and purpose; alerts need their own separate consent</td></tr>
+      <tr><td>FCP 5.3.8</td><td>No unsolicited offers of credit</td><td>Alerts only look after an existing loan; never offers</td></tr>
+      <tr><td>CRB 6.1.7</td><td>Positive records kept at least 10 years, negative at most 7</td><td>A clean repayment counts for 10 years; a bad one stops counting after 5</td></tr>
+      <tr><td>CRB 4.4.2, FCP 5.4.9</td><td>A borrower can see their own data free of charge</td><td>The person's own view is always free</td></tr>
+      <tr><td>Proclamation 1321/2024</td><td>Consent that is specific and informed, with evidence kept</td><td>Each consent names lender, purpose and period, and sits in the tamper-evident trail</td></tr>
+    </table>
+  </div>
+  <div class="src"><b>Sources.</b> National Bank of Ethiopia directives CRB/02/2019 (Credit Reference Bureau) and FCP/01/2020 (Financial Consumer Protection), read in full on 28 November 2026. Personal Data Protection Proclamation No. 1321/2024 (5A Law Firm guide, Legal 500, 30 March 2026).</div>
+  <div class="foot"><span>FINline · System overview</span><span>10 / 12</span></div>
+</section>
+
+<!-- ============================================================ 11. SCALE AND BUSINESS -->
+<section class="page">
+  <header class="top"><span class="brand"><svg viewBox="0 0 32 32"><rect width="32" height="32" rx="9" fill="#0b2545"/><path d="M7 21.5 12.5 16.5 17.5 19.5 24.5 11" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="24.5" cy="11" r="2.7" fill="#1fb985"/></svg>FINline</span><span class="sec">System overview · <b>Scale and business</b></span></header>
+  <div class="kicker">Scale and business</div>
+  <h1>Built for the whole country, priced so a small loan can carry it</h1>
+  <p class="lead">The software is not the bottleneck: a national service needs tens of checks a second at its busiest, and one computer already runs hundreds. Lenders pay per check; borrowers never pay.</p>
+
+  <div class="c">
+    <div style="display:grid; grid-template-columns: 1fr 1fr; gap:16px;">
+      <div>
+        <div class="ctitle">Full checks a second, measured</div>
+        <div class="csub">Consent, approval, check and audit entries, end to end. Server processes sharing one PostgreSQL database.</div>
+        <svg class="chart" viewBox="0 0 340 150" width="340" height="150">
+          <line x1="30" y1="122" x2="330" y2="122" stroke="#cbd5e1"/>
+          <line x1="30" y1="111.2" x2="330" y2="111.2" stroke="#5e6e82" stroke-dasharray="2 3"/>
+          <line x1="30" y1="8" x2="48" y2="8" stroke="#5e6e82" stroke-dasharray="2 3"/>
+          <text x="53" y="10.5" fill="#5e6e82" font-size="7.6">about 53 a second: the busiest national hour (assumption)</text>
+          <rect x="52" y="85.1" width="44" height="36.9" rx="3" fill="#14325a"/><text x="74" y="80" text-anchor="middle" font-weight="700" fill="#0e1a2b">181</text><text x="74" y="135" text-anchor="middle">1 process</text>
+          <rect x="122" y="63.7" width="44" height="58.3" rx="3" fill="#14325a"/><text x="144" y="58.5" text-anchor="middle" font-weight="700" fill="#0e1a2b">286</text><text x="144" y="135" text-anchor="middle">2 processes</text>
+          <rect x="192" y="30" width="44" height="92" rx="3" fill="#14325a"/><text x="214" y="44" text-anchor="middle" font-weight="700" fill="#fff">451</text><text x="214" y="135" text-anchor="middle">4 processes</text>
+          <rect x="262" y="98.7" width="44" height="23.3" rx="3" fill="#14325a"/><text x="284" y="93.5" text-anchor="middle" font-weight="700" fill="#0e1a2b">114</text><text x="284" y="135" text-anchor="middle">8 processes</text>
+          <text x="284" y="146" text-anchor="middle" font-size="7.2" fill="#5e6e82">one write lock limits</text>
+        </svg>
+        <p class="small" style="margin-top:4px;">The audit trail stayed one unbroken chain in every run. Beyond about four processes the single database-wide write lock is the limit; 451 a second is about 8 times the busiest national hour. One server process alone: about 1,700 checks a second on SQLite, 380 on PostgreSQL. Real speed will depend on Fayda and on lenders' answers.</p>
+        <div class="grid2" style="gap:8px; margin-top:9px;">
+          <div class="box" style="padding:8px 10px;"><div class="num" style="font-size:18px;">62,000</div><p class="small">repayment scores a second, on one processor core</p></div>
+          <div class="box" style="padding:8px 10px;"><div class="num" style="font-size:18px;">61,000</div><p class="small">cash-flow scores a second, on one core</p></div>
+          <div class="box" style="padding:8px 10px;"><div class="num" style="font-size:18px;">260,000</div><p class="small">wallet transactions a second into running ledgers</p></div>
+          <div class="box" style="padding:8px 10px;"><div class="num" style="font-size:18px;">¼ core</div><p class="small">for the models at a billion transactions a day, at five times the average peak</p></div>
+        </div>
+      </div>
+      <div>
+        <div class="ctitle">Ethiopia at full use, worked backwards</div>
+        <div class="csub">Our own estimates, chosen on the high side. A = assumption.</div>
+        <table class="rules">
+          <tr><td>People</td><td>130 million (planning figure)</td></tr>
+          <tr><td>Borrowers a year</td><td>35 million (A: half of adults)</td></tr>
+          <tr><td>Checks a year</td><td>210 million (A: 6 applications each)</td></tr>
+          <tr><td>Checks a second</td><td>about 7 on average; about 53 at the busiest hour (A: peaks 8 times the average)</td></tr>
+          <tr><td>For comparison</td><td>India's whole Account Aggregator network: 32.5 million consents in October 2026, about 12 a second</td></tr>
+          <tr><td>Fayda checks</td><td>one per consent; a repeat-borrowing consent can cut them 3 to 6 times for frequent borrowers</td></tr>
+        </table>
+
+        <div class="box navy" style="margin-top:12px;">
+          <h3>Pricing, proposed for the pilot</h3>
+          <ul class="ticks small" style="color:#dbe5f1;">
+            <li><b>0.5% of the loan</b> being considered, at least <b>10 birr</b> and at most <b>1,000 birr</b>, billed monthly.</li>
+            <li><b>40% goes to the lenders whose records answered</b>, so sharing earns money.</li>
+            <li>Example: a 10,000-birr loan → a <b>50-birr</b> check: 20 birr to the answering lenders, 30 to FINline.</li>
+            <li>A 2,000-birr mobile loan at 9% to 36% a month earns at least 180 birr a month; its check costs 10 birr. A 200,000-birr bank loan at 16% earns 32,000 birr a year; its check, 1,000 birr, is about 3%.</li>
+            <li>Indian lenders pay about 10 to 12 birr per bank statement shared, close to our floor.</li>
+            <li>Borrowers never pay. Later: monthly fees for portfolio alerts and support.</li>
+          </ul>
+        </div>
+        <p class="small" style="margin-top:7px;">One million checks a year at an average of 50 birr (A) bring 50 million birr, 30 million after the lenders' share.</p>
+      </div>
+    </div>
+
+    <div class="h3" style="margin-top:14px;">The market</div>
+    <div class="grid4">
+      <div class="kpi"><div class="num" style="font-size:20px;">52 million+</div><p>on Fayda by November 2026, toward 90 million by 2027</p></div>
+      <div class="kpi"><div class="num" style="font-size:20px;">5.65 million</div><p>borrowed on telebirr in 2025/26; Michu has passed 3.2 million loan accounts</p></div>
+      <div class="kpi"><div class="num" style="font-size:20px;">2.29 million</div><p>small businesses, only 11% with access to finance</p></div>
+      <div class="kpi"><div class="num" style="font-size:20px;">49%</div><p>of adults had an account in 2024; regular payments give the rest a record</p></div>
+    </div>
+    <div class="grid2" style="margin-top:10px; gap:12px;">
+      <div class="box"><h3>Where it fits in Ethiopia</h3><p class="small">Lenders of every kind: state banks such as the Commercial Bank of Ethiopia and the Development Bank of Ethiopia, private banks, microfinance institutions, SACCOs, leasing companies and digital lenders. Bill payments at Ethio Telecom's telebirr and Ethiopian Electric Utility could start records for people with no loans, with consent; Ethiopian Insurance Corporation, for underwriting.</p></div>
+      <div class="box"><h3>Beyond Ethiopia</h3><p class="small">Fayda runs on MOSIP, the open platform the Philippines and Morocco also use, so FINline can travel with it. FaydaVerse's mandate is to scale digital public infrastructure, and Ethiopia has agreed to help Mozambique set up its own.</p></div>
+    </div>
+    <div class="grid2" style="margin-top:10px; gap:12px;">
+      <div class="box soft"><h3>What it costs to run</h3><p class="small">Per check: Fayda's fee, passed through to the lender, and phone-menu and text-message charges, to be agreed with the telecom operator. Fixed: hosting at two sites in Ethiopia, security testing, a small help and dispute desk, and legal registration. Per lender: self-service onboarding; staff handle only exceptions.</p></div>
+      <div class="box soft"><h3>Beyond the pilot</h3><p class="small">The National Bank's regulatory sandbox, led by a licensed lender with FINline as technology partner (application fee 35,000 to 100,000 birr), then a licence under the National Bank's planned private credit bureau framework. FINline never lends, holds money or takes deposits.</p></div>
+    </div>
+  </div>
+  <div class="src"><b>Sources.</b> Speed: FINline's own speed tests on one computer with made-up people, 28 and 29 November 2026. India: Sahamati dashboard, October 2026. Price logic: Addis Insight, 1 Aug 2025 (9% to 36% a month on telebirr loans); National Bank rate 16% (NBE monetary policy committee, 13 Jul 2026; Capital, 19 Jul 2026); Business Standard, 13 and 26 Oct 2026 (India). Market: Capital, 1 Nov 2026; Biometric Update, 24 Aug 2026 and 5 Aug 2026; The Reporter, 1 Aug 2026; Birr Metrics, 11 Jul 2026; UNCDF Ethiopia; Shega on Global Findex 2025; Biometric Update, 5 Mar 2024 (MOSIP). Sandbox fee: Directive FS/01/2026, Art. 29.</div>
+  <div class="foot"><span>FINline · System overview</span><span>11 / 12</span></div>
+</section>
+
+<!-- ============================================================ 12. PILOT AND VALUE -->
+<section class="page">
+  <header class="top"><span class="brand"><svg viewBox="0 0 32 32"><rect width="32" height="32" rx="9" fill="#0b2545"/><path d="M7 21.5 12.5 16.5 17.5 19.5 24.5 11" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="24.5" cy="11" r="2.7" fill="#1fb985"/></svg>FINline</span><span class="sec">System overview · <b>Pilot and value</b></span></header>
+  <div class="kicker">The pilot and the value</div>
+  <h1>Four weeks to a signed pilot, twelve weeks to proof</h1>
+  <p class="lead">Each week has one goal and one deliverable. The pilot then runs in six two-week sprints at partner lenders, against a random control group.</p>
+
+  <div class="c">
+    <div class="grid4" style="gap:12px;">
+      <div class="week"><div class="w">Week 1</div><h4>Discover and frame</h4><p>Walk through Fayda's test area with FaydaVerse's teams. Sit with loan officers. Settle the legal questions. <b>Deliverable:</b> a one-page pilot charter.</p></div>
+      <div class="week"><div class="w">Week 2</div><h4>Turn the MVP into the pilot system</h4><p>Real Fayda in the test area; partner lenders live; pricing in the code; hosting in Ethiopia; the phone menu through an operator; the score fitted to Ethiopian loans and checked on held-back loans.</p></div>
+      <div class="week"><div class="w">Week 3</div><h4>Test with people</h4><p>Applicants at a partner branch, half on basic phones; loan officers; FaydaVerse staff. Pass mark: at least 8 in 10 applicants finish consent unaided. <b>Deliverable:</b> an evidence note.</p></div>
+      <div class="week"><div class="w">Week 4</div><h4>Scope and pitch</h4><p>A written go or no-go list, a live demonstration and a signed pilot plan, presented to FaydaVerse's decision makers.</p></div>
+    </div>
+
+    <div class="box soft" style="margin-top:12px;">
+      <h3>What we demonstrate at the end of Week 4</h3>
+      <div class="grid3" style="gap:6px 14px;">
+        <p class="small">1. A full check in Fayda's test area, approved in the app and on the phone menu.</p>
+        <p class="small">2. At least three partner lenders answering from their own loan files, including one telebirr partner bank, each with its answer rate and speed.</p>
+        <p class="small">3. The score checked on partner lenders' past loans, names removed.</p>
+        <p class="small">4. Consent tested with real applicants on low-cost phones.</p>
+        <p class="small">5. Screens in all four pilot languages, approved by native speakers.</p>
+        <p class="small">6. A rehearsal of a refusal, a dispute, a lock and a withdrawn consent.</p>
+      </div>
+    </div>
+
+    <div class="h3" style="margin-top:13px;">Six two-week sprints</div>
+    <div class="sprints">
+      <div><b>1</b><span>One branch, a capped number of applicants, every check watched</span></div>
+      <div><b>2</b><span>All partner lenders; the phone menu in full use</span></div>
+      <div><b>3</b><span>Full volume, with repeat-borrowing consents and alerts</span></div>
+      <div><b>4</b><span>Full volume continues</span></div>
+      <div><b>5</b><span>First instalments of early loans fall due; disputes and complaints reviewed</span></div>
+      <div><b>6</b><span>Final measures and a scale-up decision</span></div>
+    </div>
+
+    <div class="grid2" style="margin-top:12px; gap:12px;">
+      <div class="box navy"><h3>Core metric</h3><p class="small" style="color:#dbe5f1;">The <b>approval rate of applicants with no credit bureau record</b>, FINline group against the control group.</p></div>
+      <div class="box navy"><h3>Guardrail</h3><p class="small" style="color:#dbe5f1;"><b>On-time repayment of their first instalments</b> no worse than control: more approvals must not bring worse repayment.</p></div>
+    </div>
+    <p class="small" style="margin-top:6px;">Reported alongside, every week, for both groups: usable scores, time to decision, consents completed, each lender's answer rate (at least 80%) and speed, disputes per lender, and incidents (reported to the National Bank within 24 hours).</p>
+
+    <div class="h3" style="margin-top:16px; font-size:13px;">The value</div>
+    <div class="grid3 value" style="gap:12px;">
+      <div class="box"><h3>For FaydaVerse</h3><ul class="ticks small">
+        <li>Every consent is a paid Fayda check.</li>
+        <li>A verified identity becomes a repayment record: a new product on Fayda, its sign-in and its wallet.</li>
+        <li>The same consent can carry other records, such as bills and rent.</li>
+        <li>Lenders connect themselves; staff handle only exceptions. The same platform measures challenges 02 and 01 too.</li></ul></div>
+      <div class="box"><h3>For lenders</h3><ul class="ticks small">
+        <li>A record during the visit, for people they could not judge before.</li>
+        <li>Loans open elsewhere made visible: people who opened 3+ loans in 90 days defaulted 2.9 times as often as average.</li>
+        <li>Reasons to give every applicant; a default rate calibrated on their own loans.</li>
+        <li>Join with the file they have, and earn 40% when their records answer.</li></ul></div>
+      <div class="box"><h3>For borrowers</h3><ul class="ticks small">
+        <li>Judged on repayment, not collateral.</li>
+        <li>Free to see, share and correct their record.</li>
+        <li>In control: approve on their own phone, see who looked, lock, dispute, withdraw.</li>
+        <li>Prices already depend on credit history, so a record that travels could lower them for good payers.</li></ul></div>
+    </div>
+  </div>
+  <div class="status"><b>Status.</b> Today the MVP runs on made-up people and a stand-in for Fayda; the pilot connects real Fayda and real lenders.</div>
+  <div class="foot"><span>FINline · System overview</span><span>12 / 12</span></div>
+</section>
+
+<script>
+// Callouts. A note names a point on a screenshot: data-at="elementId:x:y", x and y as shares of the element's width and
+// height. This draws a numbered pin there (unless data-nopin) and an arrow from the note's number to it. The arrow leaves
+// the number on the side that faces the point: sideways for notes beside a screenshot, upwards or downwards for notes
+// above or below one, so it never runs across the note's own words.
+(function () {
+  const NS = "http://www.w3.org/2000/svg";
+  function layout() {
+    document.querySelectorAll(".page").forEach((page, k) => {
+      const notes = page.querySelectorAll("[data-at]");
+      if (!notes.length) return;
+      const pr = page.getBoundingClientRect();
+      const svg = document.createElementNS(NS, "svg");
+      svg.setAttribute("class", "wires"); svg.setAttribute("width", pr.width); svg.setAttribute("height", pr.height);
+      const mid = "arrow" + k;
+      svg.innerHTML = `<defs><marker id="${mid}" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto"><path d="M0 0 10 5 0 10z" fill="#14325a"/></marker></defs>`;
+      notes.forEach(note => {
+        const [id, fx, fy] = note.dataset.at.split(":");
+        const el = document.getElementById(id);
+        if (!el) { console.error("no element " + id); return; }
+        const r = el.getBoundingClientRect();
+        const px = r.left - pr.left + parseFloat(fx) * r.width, py = r.top - pr.top + parseFloat(fy) * r.height;
+        const n = note.querySelector(".n"), b = n.getBoundingClientRect(), t = note.getBoundingClientRect();
+        const bx = (b.left + b.right) / 2 - pr.left, by = (b.top + b.bottom) / 2 - pr.top;
+        const nopin = !!note.dataset.nopin;
+        if (!nopin) {
+          const pin = document.createElement("span");
+          pin.className = "pin"; pin.textContent = n.textContent;
+          pin.style.left = (px - 10) + "px"; pin.style.top = (py - 10) + "px";
+          page.appendChild(pin);
+        }
+        let sx, sy;
+        const left = t.left - pr.left, right = t.right - pr.left, top = t.top - pr.top, bottom = t.bottom - pr.top;
+        if (px < left - 2) { sx = b.left - pr.left - 1; sy = by; }            // the point is to the left of the note
+        else if (px > right + 2) { sx = b.right - pr.left + 1; sy = by; }     // to the right
+        else if (py < top) { sx = bx; sy = b.top - pr.top - 1; }             // above
+        else { sx = bx; sy = b.bottom - pr.top + 1; }                        // below
+        const dx = px - sx, dy = py - sy, d = Math.hypot(dx, dy);
+        if (d < 14) return;
+        const stop = nopin ? 1.5 : 11.5;
+        const ex = px - dx / d * stop, ey = py - dy / d * stop;
+        svg.insertAdjacentHTML("beforeend",
+          `<line x1="${sx}" y1="${sy}" x2="${ex}" y2="${ey}" stroke="#fff" stroke-width="3.4" stroke-linecap="round" opacity=".85"/>` +
+          `<line x1="${sx}" y1="${sy}" x2="${ex}" y2="${ey}" stroke="#14325a" stroke-width="1.15" stroke-linecap="round" marker-end="url(#${mid})"/>`);
+      });
+      page.appendChild(svg);
+    });
+    window.__done = true;
+  }
+  const imgs = [...document.images];
+  Promise.all(imgs.map(i => i.complete ? 1 : new Promise(r => { i.onload = i.onerror = r; })))
+    .then(() => document.fonts.ready).then(() => requestAnimationFrame(layout));
+})();
+</script>
+
+</body>
+</html>

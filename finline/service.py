@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 
 from .connectors import LenderConnector
-from .consent import Consent, ConsentStore
+from .consent import REPEAT_CHECKS_PER_30_DAYS, REPEAT_MAX_CHECKS, Consent, ConsentStore
 from .fayda import FaydaError
 from .identity import IdentityProvider, KeyRing, valid_fin
 from .models import Loan
@@ -230,14 +230,16 @@ class FinlineService:
                         identity_fields: tuple[str, ...] = (), extra_data: tuple[str, ...] = ()) -> Consent:
         self._require_member(lender_id)
         key = self._key(fin)
-        if kind == "alerts":
-            if not self.ALERT_CONSENTS:
-                raise FinlineError("alerts_off", "Alert consents are switched off until a lawyer has confirmed them.")
+        if kind == "alerts" and not self.ALERT_CONSENTS:
+            raise FinlineError("alerts_off", "Alert consents are switched off until a lawyer has confirmed them.")
+        if kind in ("alerts", "repeat"):   # only for a lender the person already borrows from
             keys = self.keyring.all_keys(fin)
             holds = self.store.db.execute(f"SELECT 1 FROM directory WHERE lender_id = ? AND fin_key IN ({', '.join('?' * len(keys))})",
                                           (lender_id, *keys)).fetchone()
             if holds is None:
-                raise FinlineError("not_a_customer", "Only a lender that already lends to this person can ask for alerts.")
+                raise FinlineError("not_a_customer", "Only a lender that already lends to this person can ask for alerts."
+                                   if kind == "alerts" else
+                                   "Only a lender this person already borrows from can ask to look before each new loan.")
         if self.store.is_frozen(key):
             self.store.log("consent_blocked_locked", fin_key=key, lender_id=lender_id)
             raise FinlineError("locked", "This person has locked their record. They must unlock it first.")
@@ -253,6 +255,11 @@ class FinlineService:
         self.network.observe(key, device_id=device_id, phone=phone)
         txn_id = self._ask_fayda(self.identity.request_otp, fin)
         try:
+            if kind == "repeat":   # up to 4 checks for each month the consent runs
+                cap = min(REPEAT_MAX_CHECKS, REPEAT_CHECKS_PER_30_DAYS * -(-days // 30))
+                return self.store.start(key, lender_id, purpose, txn_id, days, kind, history_months=history_months,
+                                        max_checks=min(max_checks or cap, cap), identity_fields=tuple(identity_fields),
+                                        max_checks_cap=cap, extra_data=tuple(extra_data))
             return self.store.start(key, lender_id, purpose, txn_id, days, kind, history_months=history_months,
                                     max_checks=max_checks or self.MAX_CHECKS_PER_CONSENT,
                                     identity_fields=tuple(identity_fields), max_checks_cap=self.MAX_CHECKS_PER_CONSENT,
@@ -295,7 +302,14 @@ class FinlineService:
         self.shares.drop(consent.id)   # Fayda details the lender has not collected yet are deleted at once
 
     # ---- the check -----------------------------------------------------------------
-    def _collect(self, fin: str, skip: str | None) -> tuple[list[Loan], int, list[str], date | None, list[str]]:
+    @staticmethod
+    def _timed(fetch, fin: str) -> tuple[list[Loan], int]:
+        """One lender's answer and how long it took, in milliseconds (for the per-lender report)."""
+        start = time.monotonic()
+        found = fetch(fin)
+        return found, round((time.monotonic() - start) * 1000)
+
+    def _collect(self, fin: str, skip: str | None) -> tuple[list[Loan], int, list[str], date | None, list[str], dict]:
         loans: list[Loan] = []
         failed: list[str] = []
         oldest: date | None = None
@@ -310,17 +324,19 @@ class FinlineService:
         not_asked = sorted(lender_id for lender_id, _ in others if lender_id not in listed)
         # Every lender is asked at once, with one shared time limit, so a slow lender delays the answer
         # by at most FETCH_SECONDS however many lenders there are.
-        asked = [(lender_id, connector, self._pool.submit(connector.fetch, fin)) for lender_id, connector in targets]
+        asked = [(lender_id, connector, self._pool.submit(self._timed, connector.fetch, fin)) for lender_id, connector in targets]
         deadline = time.monotonic() + self.FETCH_SECONDS
+        answer_ms: dict[str, int] = {}
         for lender_id, connector, answer in asked:
             try:
-                loans.extend(answer.result(timeout=max(0.0, deadline - time.monotonic())))
+                found, answer_ms[lender_id] = answer.result(timeout=max(0.0, deadline - time.monotonic()))
+                loans.extend(found)
                 fresh = connector.fresh_as_of()
                 if fresh is not None and (oldest is None or fresh < oldest):
                     oldest = fresh
             except Exception:  # one lender being down or slow must not block the answer from the others
                 failed.append(lender_id)
-        return loans, len(asked), failed, oldest, not_asked
+        return loans, len(asked), failed, oldest, not_asked, answer_ms
 
     def check(self, fin: str, lender_id: str, consent_id: str, as_of: date | None = None, *,
               sim_changed_days: int | None = None, amount_requested: float | None = None,
@@ -336,6 +352,17 @@ class FinlineService:
             if self.checks_used(consent) >= consent.max_checks:   # what the person agreed to, in the consent record
                 raise FinlineError("consent_used_up", f"This consent allows {consent.max_checks} checks. "
                                       "Ask the person again.")
+            if consent.kind == "repeat":
+                if self.store.is_frozen(key):   # a lock stops repeat checks at once: the basic-phone way to stop it
+                    self.store.log("check_refused", fin_key=key, lender_id=lender_id, consent_id=consent.id,
+                                   detail={"why": "record locked"})
+                    raise FinlineError("locked", "This person has locked their record. Repeat checks are stopped.")
+                since = (datetime.now(timezone.utc) - timedelta(days=30)).isoformat()
+                recent = self.store.db.execute("SELECT COUNT(*) AS n FROM audit WHERE event = 'check_started' "
+                                               "AND consent_id = ? AND ts >= ?", (consent.id, since)).fetchone()["n"]
+                if recent >= REPEAT_CHECKS_PER_30_DAYS:
+                    raise FinlineError("repeat_limit", f"A repeat consent allows {REPEAT_CHECKS_PER_30_DAYS} checks "
+                                       "in any 30 days.")
             self.store.log("check_started", lender_id=lender_id, consent_id=consent.id)
         return self._run_check(fin, key, consent, lender_id, as_of, sim_changed_days, amount_requested, staff)
 
@@ -353,7 +380,7 @@ class FinlineService:
             self.store.log("check_refused", fin_key=key, lender_id=lender_id, consent_id=consent.id,
                            detail={"why": f"consent is {consent.status} or expired"})
             raise FinlineError("consent_inactive", "The consent is not active. Ask the person again.")
-        if consent.kind != kind:
+        if consent.kind != kind and not (kind == "application" and consent.kind == "repeat"):
             self.store.log("check_refused", fin_key=key, lender_id=lender_id, consent_id=consent.id,
                            detail={"why": f"a {consent.kind} consent cannot be used for this"})
             raise FinlineError("wrong_consent", "An alert consent gives yes/no alerts only, never a check."
@@ -400,7 +427,7 @@ class FinlineService:
                          "never for unsolicited offers of credit (FCP/01/2020 Art. 5.3.8).")}
 
     def _run_check(self, fin, key, consent, lender_id, as_of, sim_changed_days, amount_requested, staff) -> CheckResult:
-        loans, asked, failed, oldest, not_asked = self._collect(fin, skip=lender_id)
+        loans, asked, failed, oldest, not_asked, answer_ms = self._collect(fin, skip=lender_id)
         day = as_of or date.today()
         # Only the history the person agreed to share (consent_record.in_window): debts still owed always count
         loans = [l for l in loans if consent_record.in_window(l, day, consent.history_months)]
@@ -412,6 +439,7 @@ class FinlineService:
         detail = {"usable": result.usable, "band": result.band, "score": result.score, "model": result.model,
                   "reasons": [{"code": x.code, "points": x.points} for x in result.reasons],
                   "purpose": consent.purpose, "lenders_answered": asked - len(failed), "answered_by": answered_by,
+                  "answer_ms": answer_ms, "lenders_failed": sorted(failed),   # per-lender speed and misses (monitor.lender_answers)
                   "price": price_for(amount_requested), "staff": staff, "left_out": left_out,
                   "history_months": consent.history_months}
         payments = self._payments(fin, day, consent.history_months) if "regular_payments" in consent.extra_data else None

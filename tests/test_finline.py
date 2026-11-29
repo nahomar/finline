@@ -287,6 +287,9 @@ def test_pilot_metrics():
     assert m["finline"]["median_hours_to_decision"] == 2.0 and m["control"]["median_hours_to_decision"] == 48.0
     assert m["finline"]["consent_completion_rate"] == 1.0
     assert m["finline"]["no_record_with_usable_score"] == m["finline"]["applicants"]
+    # the core metric: approvals for people with no bureau record, and their first repayments as the guardrail
+    assert m["finline"]["no_record_approval_rate"] == 1.0 and m["control"]["no_record_approval_rate"] < 1.0
+    assert m["finline"]["no_record_first_instalment_on_time_rate"] == 1.0
     with pytest.raises(ValueError):
         log.record(app_id, made_up_field=1)
 
@@ -3165,7 +3168,7 @@ def test_the_borrower_app_is_served_and_every_word_comes_from_its_labels(client)
     for path in ("/v1/me/otp", "/v1/me/session", "/v1/me/session/ticket", "/v1/me/fayda/start?back=/app&consent=", "/health",
                  "/v1/me/record?language=", "/v1/me/consents?language=", "/confirm", "/withdraw", "/v1/me/holders",
                  "/v1/me/lock", "/v1/me/fraud-alert", "/v1/me/decisions/", "/review", "/v1/me/credentials",
-                 "/v1/me/credential", "/v1/me/credential-offer", "/v1/me/complaints", "/v1/me/language"):
+                 "/v1/me/credential", "/v1/me/credential-offer", "/v1/me/complaints", "/v1/me/language", "/v1/me/disputes"):
         assert path in html, path
     used = set(re.findall(r'data-label(?:-aria)?="([\w.]+)"', html)) | set(re.findall(r"\bW\.(\w+)", html))
     assert {"tag", "tab_home", "tab_requests", "tab_activity", "tab_loans", "tab_more", "demo_code"} <= used
@@ -3198,3 +3201,194 @@ def test_fayda_sign_in_returns_to_the_page_it_started_from_and_dates_are_ethiopi
     tok = real.post("/v1/me/session", json={"fin": FIN, "txn_id": otp["txn_id"], "code": mock.peek_code(otp["txn_id"])}).json()["token"]
     pending = real.get("/v1/me/consents", headers={"Authorization": "Bearer " + tok}).json()
     assert pending and all("demo_code" not in x for x in pending)                        # never for real people
+
+
+def test_a_repeat_borrowing_consent_lasts_up_to_six_months_and_stops_when_the_person_locks():
+    from finline.i18n import screen_limit
+    c = TestClient(create_app(demo=True, secret="s"))
+    A, Bk = {"X-Lender-Key": "demo-key-a"}, {"X-Lender-Key": "demo-key-b"}
+    ask = lambda h, **kw: c.post("/v1/consents", headers=h, json={"fin": FIN, "purpose": "Repeat loans", "kind": "repeat", **kw})
+    assert ask(A, days=184).json()["detail"]["code"] == "bad_consent"                    # six months at most
+    assert ask(A, days=90, identity_fields=["name"]).json()["detail"]["code"] == "bad_consent"   # no Fayda form details
+    assert ask(Bk, days=90).json()["detail"]["code"] == "not_a_customer"                 # only a lender they borrow from
+    r = ask(A, days=183).json()
+    assert r["max_checks"] == 24
+    menu = c.post("/ussd", json={"sessionId": "s1", "phoneNumber": "+251900000000", "text": "", "fin": FIN, "language": "am"}).json()["reply"]
+    assert "6" in menu and len(menu) - 4 <= screen_limit(menu[4:])                        # fits a basic phone's screen
+    me = signed_in(c, FIN)
+    mine = next(x for x in c.get("/v1/me/consents?language=en", headers=me).json() if x["consent_id"] == r["consent_id"])
+    assert mine["kind"] == "repeat" and "Locking your record stops it" in mine["scope_shown"]
+    assert c.post(f"/v1/me/consents/{r['consent_id']}/confirm", headers=me, json={"code": mine["demo_code"]}).status_code == 200
+    check = lambda: c.post("/v1/checks", headers=A, json={"fin": FIN, "consent_id": r["consent_id"]})
+    assert [check().status_code for _ in range(4)] == [200] * 4
+    assert check().json()["detail"]["code"] == "repeat_limit"                             # at most 4 in any 30 days
+    record = c.get(f"/v1/consents/{r['consent_id']}/record", headers=A).json()
+    assert record["record"]["kind"] == "repeat" and "locks their record" in record["record"]["use"]["rule"]   # signed
+    # a second repeat consent, then the person locks: checks stop at once
+    r2 = ask(A, days=30).json()
+    mine2 = next(x for x in c.get("/v1/me/consents?language=en", headers=me).json() if x["consent_id"] == r2["consent_id"])
+    c.post(f"/v1/me/consents/{r2['consent_id']}/confirm", headers=me, json={"code": mine2["demo_code"]})
+    c.post("/v1/me/lock", headers=me, json={"locked": True})
+    assert c.post("/v1/checks", headers=A, json={"fin": FIN, "consent_id": r2["consent_id"]}).json()["detail"]["code"] == "locked"
+
+
+# ================================================================ added after 0.20: every lender's own file layout
+from finline import importer
+from finline.i18n import from_ethiopian, to_ethiopian
+
+# Made up. A core banking export (Temenos T24 style): its own column names, YYYYMMDD and DD-MON-YYYY dates,
+# amounts with thousands separators, its own status words, and columns FINline does not use.
+T24_EXPORT = ("ARRANGEMENT.ID,CUSTOMER.ID,FAYDA.NUMBER,DISBURSEMENT.DATE,LOAN.AMOUNT,DUE.DATE,DUE.AMOUNT,PAID.DATE,LOAN.STATUS,BRANCH\n"
+              'AA2612100001,190001,100000000001,20260501,"3,000.00",20260531,"1,500.00",20260530,CURRENT,Bole\n'
+              'AA2612100001,190001,100000000001,20260501,"3,000.00",20260630,"1,500.00",,CURRENT,Bole\n'
+              "AA2612100002,190002,100000000002,15-JAN-2026,12000.00,15-FEB-2026,6000.00,10-MAR-2026,Rescheduled,Piassa\n"
+              "AA2612100002,190002,100000000002,15-JAN-2026,12000.00,15-MAR-2026,6000.00,20-MAR-2026,Rescheduled,Piassa\n")
+SAME_IN_FINLINE_FORMAT = ("fin,loan_id,principal,opened,due,amount,paid,status\n"
+                          "100000000001,AA2612100001,3000,2026-05-01,2026-05-31,1500,2026-05-30,normal\n"
+                          "100000000001,AA2612100001,3000,2026-05-01,2026-06-30,1500,,normal\n")
+# Made up. A microfinance sheet saved from Excel: a byte order mark, semicolons, Amharic headers, dates in the
+# Ethiopian calendar (ዓ.ም), amounts like "Br 3,000.00", and a names column that FINline leaves alone.
+MFI_SHEET = ("﻿የደንበኛ ስም;የፋይዳ ቁጥር;የብድር ቁጥር;የብድር መጠን;የተሰጠበት ቀን (ዓ.ም);የሚከፈልበት ቀን (ዓ.ም);የክፍያ መጠን;"
+             "የተከፈለበት ቀን (ዓ.ም);ሁኔታ\n"
+             "ደንበኛ 1;100000000003;M-17;Br 3,000.00;01/08/2018;01/09/2018;Br 1,500.00;30/08/2018;ንቁ\n"
+             "ደንበኛ 1;100000000003;M-17;Br 3,000.00;01/08/2018;01/10/2018;Br 1,500.00;;ንቁ\n"
+             "ደንበኛ 2;100000000004;M-18;ETB 4000;05/13/2017;05/01/2018;4000;;እንደገና የተዋቀረ\n")
+
+
+def test_ethiopian_dates_turn_into_gregorian_ones_and_back_including_pagume():
+    assert from_ethiopian(2017, 1, 1) == date(2024, 9, 11) and to_ethiopian(date(2024, 9, 11)) == (2017, 1, 1)
+    assert from_ethiopian(2016, 1, 1) == date(2023, 9, 12) and to_ethiopian(date(2023, 9, 12)) == (2016, 1, 1)
+    assert from_ethiopian(2015, 13, 6) == date(2023, 9, 11)       # 2015 E.C. was a leap year: Pagume had 6 days
+    assert from_ethiopian(2018, 9, 23) == date(2026, 5, 31)
+    for bad in ((2016, 13, 6), (2018, 2, 31), (2018, 14, 1), (2018, 1, 0)):
+        with pytest.raises(ValueError):
+            from_ethiopian(*bad)
+    d = date(1990, 1, 1)
+    while d < date(2040, 1, 1):                                    # every day for fifty years, both ways
+        assert from_ethiopian(*to_ethiopian(d)) == d, d
+        d += timedelta(days=1)
+
+
+def test_dates_amounts_and_layouts_from_many_systems_are_read():
+    pd = importer.parse_date
+    for raw in ("2026-05-31", "20260531", "31/05/2026", "31-05-2026", "31.05.2026", "31-May-2026", "31-MAY-26",
+                "May 31, 2026", "2026-05-31 00:00:00", "31/05/2026 G.C."):
+        assert pd(raw) == (date(2026, 5, 31), None), raw
+    assert pd("05/31/2026", order="mdy")[0] == date(2026, 5, 31)
+    assert (pd("23/09/2018", "ethiopian")[0] == pd("2018-09-23", "ethiopian")[0] == pd("23/09/2018 E.C.")[0]
+            == pd("ግንቦት 23 ቀን 2018 ዓ.ም")[0] == date(2026, 5, 31))
+    assert pd("31/02/2026")[1] == "not a real date" and "Pagume" in pd("06/13/2018", "ethiopian")[1]
+    assert pd("someday")[1] == "unreadable"
+    for raw, want in (("3000", 3000.0), ("3,000.00", 3000.0), ("Br 3,000", 3000.0), ("ETB 3000", 3000.0),
+                      ("3,000 ብር", 3000.0), ("(500)", -500.0)):
+        assert importer.parse_number(raw) == want, raw
+    assert importer.parse_number("3.000,50", ",") == 3000.5 and importer.parse_number("3,5") is None
+    tabbed = ("sep=\t\nLoan report (made up)\n\nAccount Number\tNational ID\tPrincipal\tStart Date\tSchedule Due Date\t"
+              "Amount Due\tSettlement Date\nL9\t1000 0000 0005\t2500\t05/01/2026\t05/31/2026\t2500\t06/02/2026\n")
+    r = check_file(tabbed)
+    assert r["passed"] and r["profile"]["delimiter"] == "\t" and r["profile"]["header_line"] == 4
+    assert r["profile"]["date_order"] == "mdy"                     # 05/31 can only be month first
+    typo = "Loan ID,FIN,Principal,Opened,Due,Amount,Paid\nL1,100000000001,10,01/05/2026,31/13/2026,10,\n"
+    assert importer.suggest_profile(typo, today=date(2026, 11, 29))["calendar"] == "gregorian"   # one typo flips nothing
+    loan_level = "Loan No,Fayda No,Loan Amount,Disbursement Date,Days Past Due\nL1,100000000001,3000,01/05/2026,0\n"
+    assert any("one row per loan" in p for p in check_file(loan_level)["problems"])   # recognised, never scored
+
+
+def test_a_core_banking_export_is_read_as_it_comes_and_gives_the_same_loans(tmp_path):
+    r = check_file(T24_EXPORT)
+    assert r["passed"] and r["rows"] == 4 and "DISBURSEMENT.DATE → opened" in r["mapping_text"]
+    assert set(r["unused"]) == {"CUSTOMER.ID", "BRANCH"}            # the bank's customer number is not the Fayda number
+    assert r["profile"]["statuses"] == {"CURRENT": "normal", "Rescheduled": "restructured"}
+    assert r["preview"][0]["fin"] == "••••••••0001" and "100000000001" not in json.dumps(r, ensure_ascii=False)
+    path, prof, same = tmp_path / "t24.csv", tmp_path / "profile.json", tmp_path / "same.csv"
+    path.write_text(T24_EXPORT, encoding="utf-8")
+    with pytest.raises(ValueError, match="profile"):
+        CsvLender("bank-t", "T", path)                             # a layout is never guessed afresh each night
+    prof.write_text(json.dumps(r["profile"]), encoding="utf-8")
+    same.write_text(SAME_IN_FINLINE_FORMAT, encoding="utf-8")
+    assert CsvLender("bank-t", "T", path, profile=prof).fetch(FIN) == CsvLender("bank-t", "T", same).fetch(FIN)
+    (other,) = CsvLender("bank-t", "T", path, profile=prof).fetch("100000000002")
+    assert other.status == "restructured" and other.opened == date(2026, 1, 15) and other.instalments[0].paid == date(2026, 3, 10)
+
+
+def test_a_microfinance_sheet_with_amharic_headers_and_ethiopian_dates_runs_in_the_connector(tmp_path):
+    r = check_file(MFI_SHEET)
+    assert r["passed"] and r["profile"]["delimiter"] == ";" and r["profile"]["calendar"] == "ethiopian"
+    assert "የተሰጠበት ቀን (ዓ.ም) → opened" in r["mapping_text"] and r["unused"] == ["የደንበኛ ስም"]
+    assert r["profile"]["statuses"] == {"ንቁ": "normal", "እንደገና የተዋቀረ": "restructured"}
+    broken = check_file(MFI_SHEET + "ደንበኛ 3;100000000005;M-19;Br 500;06/13/2018;01/01/2019;Br 500;;ንቁ\n")
+    assert not broken["passed"] and broken["problems"][0].startswith("Line 5:") and "Pagume has 5 days in 2018" in broken["problems"][0]
+    path, prof = tmp_path / "mfi.csv", tmp_path / "profile.json"
+    path.write_text(MFI_SHEET, encoding="utf-8")
+    prof.write_text(json.dumps(r["profile"], ensure_ascii=False), encoding="utf-8")
+    key = "k" * 32
+    c = TestClient(create_connector_app(FileSource(path, "mfi-c", profile=prof), key))
+    (m17,) = [Loan.from_dict({**d, "lender_id": "mfi-c"}) for d in
+              c.post("/records", headers={"Authorization": f"Bearer {key}"}, json={"fin": "100000000003"}).json()["loans"]]
+    assert m17.principal == 3000.0 and m17.opened == date(2026, 4, 9)                 # Miazia 1, 2018 E.C.
+    assert [(i.due, i.amount, i.paid) for i in m17.instalments] == [(date(2026, 5, 9), 1500.0, date(2026, 5, 8)),
+                                                                     (date(2026, 6, 8), 1500.0, None)]
+    (m18,) = CsvLender("mfi-c", "C", path, profile=json.loads(prof.read_text(encoding="utf-8"))).fetch("100000000004")
+    assert m18.status == "restructured" and m18.opened == date(2025, 9, 10)            # Pagume 5, 2017 E.C.
+
+
+def test_a_sacco_connects_with_its_cooperative_registration_and_its_own_sheet(client):
+    kinds = {k["kind"]: k for k in client.get("/v1/onboarding/kinds").json()}
+    assert set(kinds) == {"bank", "microfinance", "sacco", "digital_lender", "leasing", "other"}
+    assert kinds["sacco"]["document"] == "registration" and "cooperative authority" in kinds["sacco"]["what"]
+    assert all("National Bank of Ethiopia" in kinds[k]["what"] for k in ("bank", "microfinance", "leasing"))
+    assert "National Bank" not in kinds["sacco"]["what"]
+    p = client.post("/v1/partners", json={"name": "Example SACCO (made up)", "kind": "sacco"}).json()
+    assert p["kind"] == "sacco" and p["next_step"].startswith("Send: registration (from the cooperative authority")
+    pid, contacts = p["partner_id"], {"data_protection_contact": "a@example.et", "technical_contact": "b@example.et"}
+    first = client.post(f"/v1/partners/{pid}/documents", json={"documents": {"licence": "x", **contacts}}).json()
+    assert first["accepted"] is False and first["missing"] == ["registration"]
+    ok = client.post(f"/v1/partners/{pid}/documents", json={"documents": {"registration": "REG-000 (made up)", **contacts}}).json()
+    assert ok["accepted"] and ok["stage"] == "conformance"
+    live = client.post(f"/v1/partners/{pid}/conformance", json={"file_text": MFI_SHEET}).json()
+    assert live["live"] and "የሚከፈልበት ቀን (ዓ.ም) → due" in live["report"]["mapping_text"]
+    answer = client.post(f"/v1/partners/{pid}/questions", json={"question": "We are a savings cooperative. Who licenses us?"}).json()
+    assert answer["answer"].startswith("SACCOs") and "cooperative authority" in answer["answer"]
+    assert client.post("/v1/partners", json={"name": "Old client", "kind": "lender"}).json()["kind"] == "other"   # the old value
+    assert client.post("/v1/partners", json={"name": "Nobody", "kind": "pawnshop"}).status_code == 400
+
+
+def test_the_console_checks_a_file_staff_choose_and_keeps_nothing():
+    c = TestClient(create_app(demo=True, secret="s"))
+    assert c.post("/v1/console/file-check", json={"file_text": MFI_SHEET}).status_code == 401
+    token = c.post("/v1/console/login", json={"username": "officer@bankb", "password": "demo-officer-pass"}).json()["token"]
+    O = {"Authorization": "Bearer " + token}
+    db = c.app.state.service.store.db
+    before = db.execute("SELECT COUNT(*) AS n FROM audit").fetchone()["n"]
+    r = c.post("/v1/console/file-check", headers=O, json={"file_text": MFI_SHEET}).json()
+    assert r["passed"] and (r["rows"], r["loans"], r["people"]) == (3, 2, 2)
+    assert r["preview"][0]["fin"] == "••••••••0003" and r["preview"][0]["opened"] == {
+        "gregorian": "2026-04-09", "ethiopian": "Miazia 1, 2018 E.C."}
+    assert "100000000003" not in json.dumps(r, ensure_ascii=False)
+    assert db.execute("SELECT COUNT(*) AS n FROM audit").fetchone()["n"] == before    # nothing logged, nothing kept
+    unsure = T24_EXPORT.replace("CURRENT", "Settled", 1)          # fully paid, or accepted for less? never guessed
+    r = c.post("/v1/console/file-check", headers=O, json={"file_text": unsure}).json()
+    assert not r["passed"] and r["profile"]["statuses"]["Settled"] is None and "fully paid" in r["problems"][0]
+    fixed = {**r["profile"], "statuses": {**r["profile"]["statuses"], "Settled": "normal"}}
+    assert c.post("/v1/console/file-check", headers=O, json={"file_text": unsure, "profile": fixed}).json()["passed"]
+    assert c.post("/v1/console/file-check", headers=B, json={"file_text": T24_EXPORT}).json()["passed"]   # a lender key too
+    bad = c.post("/v1/console/file-check", headers=B, json={"file_text": T24_EXPORT, "profile": {"columns": {"name": "X"}}})
+    assert bad.status_code == 400 and bad.json()["detail"]["code"] == "bad_profile"
+    assert 'data-view="file"' in c.get("/console").text
+
+
+def test_each_lenders_answers_and_answer_time_are_counted():
+    from finline.monitor import lender_answers
+    c = TestClient(create_app(demo=True, secret="s"))
+    B, M = {"X-Lender-Key": "demo-key-b"}, None
+    r = c.post("/v1/consents", headers=B, json={"fin": FIN, "purpose": "Loan application"}).json()
+    me = signed_in(c, FIN)
+    code = next(x for x in c.get("/v1/me/consents", headers=me).json() if x["consent_id"] == r["consent_id"])["demo_code"]
+    c.post(f"/v1/me/consents/{r['consent_id']}/confirm", headers=me, json={"code": code})
+    assert c.post("/v1/checks", headers=B, json={"fin": FIN, "consent_id": r["consent_id"]}).status_code == 200
+    answers = lender_answers(c.app.state.service.store)
+    a = answers["lender-a"]                                   # Digital Lender A holds this person's loans
+    assert a["asked"] == 1 and a["answered"] == 1 and a["answer_rate"] == 1.0 and a["median_ms"] is not None
+    login = c.post("/v1/console/login", json={"username": "manager@bankb", "password": "demo-manager-pass"}).json()
+    q = c.get("/v1/admin/quality", headers={"Authorization": "Bearer " + login["token"]}).json()
+    assert q["answers"]["lender-a"]["answered"] == 1          # shown to a lender's manager

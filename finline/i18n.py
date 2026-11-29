@@ -63,6 +63,9 @@ TEXT: dict[str, dict[str, str]] = {
     "menu.ask": {
         "en": "{lender} asks to see your repayment record for: {purpose}.\n1. Agree\n2. Refuse\n9. Lock my record",
         "am": "{lender} መዝገብዎን ለማየት ይጠይቃል። ምክንያት፦ {purpose}\n1. እስማማለሁ\n2. አልስማማም\n9. ቆልፍ"},
+    "menu.ask_repeat": {
+        "en": "{lender} asks to see your record before each new loan, for {months} months.\n1. Agree\n2. Refuse\n9. Lock my record",
+        "am": "{lender} ለ{months} ወራት ከእያንዳንዱ አዲስ ብድር በፊት መዝገብዎን ለማየት ይጠይቃል።\n1. እስማማለሁ\n2. አልስማማም\n9. ቆልፍ"},
     "menu.enter_code": {"en": "Enter the 6-digit code sent to you by Fayda", "am": "ከፋይዳ የተላከልዎትን ባለ 6 አሃዝ ኮድ ያስገቡ"},
     "menu.agreed": {"en": "Agreed. {lender} can see your record until {date}.",
                     "am": "ተስማምተዋል። {lender} እስከ {date} ድረስ መዝገብዎን ማየት ይችላል።"},
@@ -211,6 +214,14 @@ TEXT: dict[str, dict[str, str]] = {
     "me.scope_alerts": {"en": "Loans from the last {months} months. Yes/no alerts, at most once a day.",
                         "am": "ባለፉት {months} ወራት የነበሩ ብድሮች። አዎ/አይደለም ማስጠንቀቂያ ብቻ፣ በቀን ቢበዛ አንድ ጊዜ።"},
     "me.scope_identity": {"en": "Details from Fayda: {fields}.", "am": "ከፋይዳ የሚሰጡ መረጃዎች፦ {fields}።"},
+    "me.scope_repeat": {"en": "Loans from the last {months} months. Before each new loan, at most 4 times in 30 days. "
+                              "Locking your record stops it at once.",
+                        "am": "ባለፉት {months} ወራት የነበሩ ብድሮች። ከእያንዳንዱ አዲስ ብድር በፊት፣ በ30 ቀን ቢበዛ 4 ጊዜ። "
+                              "መዝገብዎን ቢቆልፉ ወዲያው ይቆማል።"},
+    "message.consent_repeat": {"en": "It lets them look before each new loan, at most 4 times in 30 days. To stop it at "
+                                     "any time, lock your record from the menu (9) or withdraw it in the app.",
+                               "am": "ከእያንዳንዱ አዲስ ብድር በፊት፣ በ30 ቀን ቢበዛ 4 ጊዜ እንዲያዩ ይፈቅዳል። በማንኛውም ጊዜ ለማቆም "
+                                     "ከሜኑው መዝገብዎን ይቆልፉ (9) ወይም በመተግበሪያው ፈቃዱን ያንሱ።"},
     "me.identity_given": {"en": "received your details from Fayda: {fields}", "am": "ከፋይዳ መረጃዎን ተቀብሏል፦ {fields}"},
     "message.consent_scope": {"en": "It covers your loans from the last {months} months, for up to {checks} checks.",
                               "am": "ፈቃዱ ባለፉት {months} ወራት የነበሩ ብድሮችዎን ይሸፍናል፤ እስከ {checks} ጊዜ ብቻ ሊታይ ይችላል።"},
@@ -376,6 +387,23 @@ TEXT: dict[str, dict[str, str]] = {
     "app.tile_copy": {"en": "Signed copy", "am": "የተፈረመ ቅጂ"},
     "app.tile_improve": {"en": "Improve score", "am": "ነጥብ ማሻሻያ"},
     "app.tile_complain": {"en": "Complaint", "am": "ቅሬታ"},
+    "app.dispute": {"en": "Report a mistake", "am": "ስህተት ያሳውቁ"},
+    "app.dispute_reason": {"en": "What is wrong?", "am": "ምን ተሳስቷል?"},
+    "app.dispute.not_mine": {"en": "This loan is not mine", "am": "ይህ ብድር የእኔ አይደለም"},
+    "app.dispute.paid_on_time": {"en": "I paid on time", "am": "በጊዜው ከፍያለሁ"},
+    "app.dispute.wrong_amount": {"en": "The amount is wrong", "am": "መጠኑ ተሳስቷል"},
+    "app.dispute.wrong_dates": {"en": "The dates are wrong", "am": "ቀኖቹ ተሳስተዋል"},
+    "app.dispute.shown_open_but_closed": {"en": "I already closed this loan", "am": "ይህን ብድር አስቀድሜ ዘግቻለሁ"},
+    "app.dispute.identity_theft": {"en": "Someone used my identity", "am": "ሌላ ሰው ማንነቴን ተጠቅሟል"},
+    "app.dispute.other": {"en": "Something else", "am": "ሌላ ነገር"},
+    "app.dispute_note": {"en": "Tell us more", "am": "ተጨማሪ ይንገሩን"},
+    "app.dispute_send": {"en": "Send", "am": "ላክ"},
+    "app.dispute_sent": {"en": "Sent. {lender} must answer within 5 working days. Until then this loan is left out of your score.",
+                         "am": "ተልኳል። {lender} በ5 የሥራ ቀናት ውስጥ መመለስ አለበት። እስከዚያ ይህ ብድር በነጥብዎ ውስጥ አይቆጠርም።"},
+    "app.wants_repeat": {"en": "wants to see your record before each new loan", "am": "ከእያንዳንዱ አዲስ ብድር በፊት መዝገብዎን ማየት ይፈልጋል"},
+    "app.checks_repeat_val": {"en": "Up to 4 in any 30 days", "am": "በ30 ቀን ቢበዛ 4 ጊዜ"},
+    "app.stop_any_time": {"en": "Stop it any time", "am": "በማንኛውም ጊዜ ያቁሙ"},
+    "app.stop_val": {"en": "Withdraw here, or lock your record", "am": "እዚህ ያንሱ፣ ወይም መዝገብዎን ይቆልፉ"},
     # The same reasons when they raised the score.
     "reason_up.REPAID_LOANS": {"en": "Loans repaid in full", "am": "ሙሉ በሙሉ የተከፈሉ ብድሮች"},
     "reason_up.LOANS_REPAID": {"en": "Loans repaid in full", "am": "ሙሉ በሙሉ የተከፈሉ ብድሮች"},
@@ -600,6 +628,33 @@ def to_ethiopian(d: date) -> tuple[int, int, int]:
     n = r % 365 + 365 * (r // 1460)
     year = 4 * ((jdn - 1723856) // 1461) + r // 365 - r // 1460
     return year, n // 30 + 1, n % 30 + 1
+
+
+def ethiopian_month_days(year: int, month: int) -> int:
+    """Days in an Ethiopian month: 30, except Pagume (the 13th), which has 6 in a leap year and 5 otherwise.
+    A year is a leap year when it leaves 3 after dividing by 4 (2015 E.C. was one, 2019 E.C. is the next)."""
+    if month == 13:
+        return 6 if year % 4 == 3 else 5
+    return 30
+
+
+def from_ethiopian(year: int, month: int, day: int) -> date:
+    """(year, month, day) in the Ethiopian calendar -> Gregorian date. The inverse of to_ethiopian, through the
+    Julian day number. Raises ValueError for a day that does not exist (month 14, day 31, Pagume 6 in a common year)."""
+    if not 1 <= month <= 13:
+        raise ValueError(f"month {month} does not exist: the Ethiopian calendar has 13 months")
+    if not 1 <= day <= ethiopian_month_days(year, month):
+        if month == 13:
+            raise ValueError(f"Pagume has {ethiopian_month_days(year, 13)} days in {year} E.C.")
+        raise ValueError("an Ethiopian month has 30 days")
+    jdn = 1723856 + 365 * year + year // 4 + 30 * (month - 1) + day - 1
+    a = jdn + 32044
+    b = (4 * a + 3) // 146097
+    c = a - 146097 * b // 4
+    d = (4 * c + 3) // 1461
+    e = c - 1461 * d // 4
+    m = (5 * e + 2) // 153
+    return date(100 * b + d - 4800 + m // 10, m + 3 - 12 * (m // 10), e - (153 * m + 2) // 5 + 1)
 
 
 def show_when(timestamp: str | None, lang: str = "en") -> str | None:

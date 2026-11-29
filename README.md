@@ -46,7 +46,7 @@ With no `FINLINE_SECRET` set it starts in demo mode. Open http://127.0.0.1:8000 
 made-up applicants. Interactive API pages are at http://127.0.0.1:8000/docs.
 
 ```bash
-python -m pytest -q          # 198 automated tests
+python -m pytest -q          # 206 automated tests
 python -m finline.backtest  # scoring check on made-up borrowers
 python -m finline.train --help   # fit a scorecard on a lender's real past loans
 python -m finline.bench     # speed: people scored per second
@@ -97,6 +97,7 @@ people who defaulted 2.9 times as often as average.
 | Apps for people | Built. `GET /v1/me/summary` gives a signed-in person a short summary (no Fayda number, lender names, loan numbers or amounts) for an app such as EthioShare to show, and an assistant such as Tibeb to explain. EthioShare's side is a local draft (`ethioshare-ai/docs/finline.md`) |
 | Refusal notice | Built. The lender records its decision and gets the notice text, in English and draft Amharic, to send by text message. The service does not hold phone numbers, so it cannot send it itself |
 | Lender connecting itself | Built. A lender passes conformance with a sample file, or by giving its live HTTPS address: the service asks it about the five test people and checks every answer. Addresses inside a private network are refused |
+| Works for every institution | Built (after 0.20). Banks, microfinance institutions, SACCOs, digital lenders and leasing companies connect, each asked for the right paper: a licence from the National Bank of Ethiopia, or for a SACCO its registration from the cooperative authority (federal or regional). Their loan file can come as their own system makes it (`finline/importer.py`): core banking exports (column names of Temenos T24, Oracle Flexcube, Infosys Finacle) or Excel sheets, English or Amharic headers, Gregorian or Ethiopian dates, amounts like "Br 3,000.00", commas, semicolons or tabs. The check shows how each column was read and gives a profile the lender saves for its connector; staff can check a file in the console ("Check a file"). One row per instalment only. The column names come from the systems' published field names and common spreadsheet wording, not yet from a real lender's file |
 | Second silent challenger | Built, off by default. A 28-fact gradient-boosted model (`finline/boosted.py`) runs beside the others and is compared, never shown. Needs scikit-learn and a model file you trained, checked by its SHA-256 |
 | Learning approvals | Built, off by default. A lender that agrees in writing can let up to 10% of weak-band applicants in the FINline group be marked "approve anyway for learning". The score is never changed |
 | Basic-phone menu | Working against the gateway request shape. It answers only a gateway that sends the key in `FINLINE_USSD_KEY`. Not yet connected to a telecom operator |
@@ -126,6 +127,11 @@ people who defaulted 2.9 times as often as average.
 - Only the person can approve a consent: on the phone menu, or on their own signed-in page. A lender's system
   cannot send the person's code, so "read me your code" fraud has no way in.
 - A consent names one lender and one purpose and lasts at most 30 days. The person can withdraw it.
+  One exception, chosen by the owner on 29 November 2026: a repeat-borrowing consent, only for a lender the
+  person already borrows from, lets that lender look before each new loan for at most 6 months, at most 4 times
+  in any 30 days. It never carries Fayda's form details. The person sees every look and can stop it at any time;
+  locking the record stops it at once. One Fayda check covers it, so a person who borrows often approves once.
+  A lawyer must confirm it meets the National Bank's consent rule (CRB/02/2019 Art. 7.1) before real use.
 - Every consent is a signed, machine-readable record (`docs/CONSENT.md`). It states how far back the history goes
   (6 to 60 months, 36 unless the lender asks otherwise) and how many checks it allows (at most 3), and the
   service holds every check to it: loans finished before that window are left out, while a debt still owed always
@@ -147,6 +153,9 @@ people who defaulted 2.9 times as often as average.
 - The Fayda number is never stored, only a keyed fingerprint of it.
 - Loan details are fetched, scored and discarded. No copy of anyone's loan history is kept. In real use the
   service will not hold a lender's daily file: a lender with only a file runs the connector in its own building.
+- A file check (onboarding, or "Check a file" in the console) keeps nothing and logs nothing, and shows Fayda
+  numbers masked. A lender's file is read the way its saved profile says; a status word that could mean two things,
+  such as "Settled", is never guessed: the lender says what it means.
 - Every event goes into an audit trail that shows if an entry was changed or removed. Entries older than
   a set age (never less than 30 days) can be removed on purpose; the removal is itself logged and the rest of the trail still checks.
 - A person can see their own score, see who has looked, and dispute an entry. The lender must answer a dispute within
@@ -209,6 +218,8 @@ finline/study.py       the large real-data study
 finline/bench.py       speed test
 finline/cases.py       one tracked case per problem, across phone menu, app, counter and call centre
 finline/onboarding.py  an institution connects itself: documents, test key, file or live-connection check, live
+finline/importer.py    reads a lender's file in its own layout (core banking exports, Excel sheets, Amharic headers,
+                       Ethiopian dates) into the common rows, through a profile the lender saves
 finline/boosted.py     the 28 facts from the record format, and the 28-fact model as a second silent challenger
 finline/fairness.py    checks the score for unfair treatment of groups, on a consented research sample
 finline/i18n.py        words shown to people, by language, and the Ethiopian calendar
@@ -265,6 +276,32 @@ fin,loan_id,principal,opened,due,amount,paid
 100000000001,X1,3000,2026-05-01,2026-05-31,1000,2026-05-30
 100000000001,X1,3000,2026-05-01,2026-06-30,1000,
 ```
+
+Any other layout works too, one row per instalment: the column names of the lender's own system, in English
+or Amharic; dates like 20260531, 31/05/2026, 31-MAY-2026 or Ethiopian dates (21/09/2018 E.C., ግንቦት 21 2018 ዓ.ም);
+amounts like "Br 3,000.00" or "ETB 3000"; commas, semicolons, tabs or pipes. FINline proposes a profile that
+says how to read the file; the lender checks it, corrects any column or status word read wrongly, saves it, and
+gives it to the connector. The file never leaves the building for this either:
+
+```
+python -m finline.importer suggest loans.csv > profile.json      # then read and correct profile.json
+python -m finline.importer check loans.csv --profile profile.json
+python -m finline.connector_server --file loans.csv --profile profile.json ...
+```
+
+A profile is small JSON, for example:
+
+```
+{"finline_profile": 1, "delimiter": ";", "header_line": 1, "calendar": "ethiopian", "date_order": "dmy",
+ "decimal": ".", "columns": {"fin": "የፋይዳ ቁጥር", "loan_id": "የብድር ቁጥር", "principal": "የብድር መጠን",
+ "opened": "የተሰጠበት ቀን", "due": "የሚከፈልበት ቀን", "amount": "የክፍያ መጠን", "paid": "የተከፈለበት ቀን", "status": "ሁኔታ"},
+ "statuses": {"ንቁ": "normal", "Rescheduled": "restructured", "Settled": null}, "roles": {}}
+```
+
+`null` means FINline does not know the word: the file check names it, and the lender fills it in. Words about
+lateness alone (In arrears, NPL) are read as normal, because FINline takes lateness from the payment dates.
+A file with one row per loan and a days-past-due column is recognised, and the check asks for the repayment
+schedule instead: FINline does not score from it.
 
 ## A live lender's customer list
 

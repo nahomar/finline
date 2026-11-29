@@ -63,7 +63,10 @@ def load_lenders(path: str | Path, env: Mapping[str, str] = os.environ) -> list[
 
         [{"id": "lender-a", "name": "Lender A", "kind": "http",
           "base_url": "https://records.lender-a.et/finline", "api_key_env": "LENDER_A_API_KEY"},
-         {"id": "bank-b", "name": "Bank B", "kind": "file", "path": "/data/bank-b.csv"}]
+         {"id": "bank-b", "name": "Bank B", "kind": "file", "path": "/data/bank-b.csv",
+          "profile": "/data/bank-b-profile.json"}]
+
+    `profile` is optional: how to read a daily file in the lender's own layout (finline/importer.py).
 
     Keys are never written in the file. `api_key_env` names the environment variable that holds
     the key. A daily file is read when the service starts, so restart it after new files arrive.
@@ -92,7 +95,8 @@ def load_lenders(path: str | Path, env: Mapping[str, str] = os.environ) -> list[
             if not e.get("path"):
                 raise ValueError(f"{path.name}: {lender_id} needs the path of its daily file.")
             file_path = Path(e["path"])
-            out.append(CsvLender(lender_id, name, file_path, file_date=date.fromtimestamp(file_path.stat().st_mtime)))
+            out.append(CsvLender(lender_id, name, file_path, file_date=date.fromtimestamp(file_path.stat().st_mtime),
+                                 profile=e.get("profile")))
         else:
             raise ValueError(f"{path.name}: {lender_id} has kind {kind!r}; use 'http' or 'file'.")
     return out

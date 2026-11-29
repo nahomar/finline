@@ -7,9 +7,12 @@ one person at a time, over HTTPS, exactly as a lender with a live link does. FIN
     FINLINE_CONNECTOR_KEY=<the key FINline will send> \\
     python -m finline.connector_server --file loans.csv --lender-id mfi-c \\
         --port 8443 --ssl-keyfile key.pem --ssl-certfile cert.pem \\
+        [--profile profile.json] \\
         [--publish https://finline.example.et --publish-key-env FINLINE_MANAGER_KEY]
 
-The file has the daily-file columns (see README, "A lender's daily file"). The program re-reads it
+The file has the daily-file columns (see README, "A lender's daily file"), or any other layout its own
+system makes, read through a profile (`--profile`, made with `python -m finline.importer suggest` or the
+lender console's "Check a file" page, and corrected by the lender). The program re-reads it
 when it changes. With --publish it also sends the lender's customer list (Fayda numbers, which
 FINline turns into fingerprints on arrival) after each read, and takes off people who left the
 file, so FINline asks this lender only about its own customers.
@@ -28,6 +31,7 @@ from pathlib import Path
 from fastapi import FastAPI, Header, HTTPException
 from pydantic import BaseModel, Field
 
+from . import importer
 from .connectors import CsvLender
 from .identity import valid_fin
 
@@ -42,8 +46,9 @@ class RecordsRequest(BaseModel):
 class FileSource:
     """The lender's daily file, read again whenever it changes on disk."""
 
-    def __init__(self, path: str | Path, lender_id: str) -> None:
+    def __init__(self, path: str | Path, lender_id: str, profile: str | Path | dict | None = None) -> None:
         self.path, self.lender_id = Path(path), lender_id
+        self.profile = importer.load_profile(profile)   # read once: a profile changes only when the lender changes it
         self._lock = threading.Lock()
         self._mtime: float | None = None
         self._lender: CsvLender | None = None
@@ -56,10 +61,11 @@ class FileSource:
         with self._lock:
             if mtime == self._mtime:
                 return False
-            lender = CsvLender(self.lender_id, self.lender_id, self.path)   # raises on a broken file
+            lender = CsvLender(self.lender_id, self.lender_id, self.path, profile=self.profile)   # raises on a broken file
             self._lender, self._mtime = lender, mtime
             self.reloaded += 1
-        log.info("Daily file read: %d people.", len(self.people()))
+        log.info("Daily file read: %d people, %d rows with problems (see `python -m finline.importer check`).",
+                 len(self.people()), lender.problem_rows)
         return True
 
     def fetch(self, fin: str) -> list:
@@ -125,12 +131,13 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--ssl-keyfile")
     p.add_argument("--ssl-certfile")
     p.add_argument("--key-env", default="FINLINE_CONNECTOR_KEY")
+    p.add_argument("--profile", help="how to read a file in your own layout (JSON, see finline/importer.py)")
     p.add_argument("--publish")
     p.add_argument("--publish-key-env", default="FINLINE_MANAGER_KEY")
     a = p.parse_args(argv)
     if not (a.ssl_keyfile and a.ssl_certfile):
         raise SystemExit("Give --ssl-keyfile and --ssl-certfile: FINline talks to lenders over HTTPS only.")
-    source = FileSource(a.file, a.lender_id)
+    source = FileSource(a.file, a.lender_id, a.profile)
     app = create_connector_app(source, os.environ.get(a.key_env, ""))
     if a.publish:
         published: set[str] = set()
