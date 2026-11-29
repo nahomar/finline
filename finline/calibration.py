@@ -142,7 +142,7 @@ class Calibrations:
         defaults = people * (1 - repaid)
         low, high = wilson(defaults, people)
         return {"default_rate": round(1 - repaid, 4), "low": round(low, 4), "high": round(high, 4),
-                "people_measured": people, "scores": None, "measured_on": f"{ev['measured_on']} (whole {band} band)",
+                "people_measured": people, "scores": None, "measured_on": f"{ev['measured_on']} Measured on the {people:,} people in the {band} band.",
                 "checked_in_ethiopia": False}
 
 

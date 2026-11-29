@@ -40,7 +40,7 @@ because it changes: a signed record proves what was agreed, never that the conse
 | `consent_given` | how and when the person agreed (`fayda_one_time_code` or `fayda_sign_in`), or null while it waits | |
 | `storage` | what each side keeps | FINline keeps no loan details; Fayda details are deleted as they are handed over |
 | `legal_basis`, `rules` | consent; the Personal Data Protection Proclamation No. 1321/2024 and NBE directive CRB/02/2019 | |
-| `withdraw` | how to withdraw (phone menu, own page) and what that does | |
+| `withdraw` | how to withdraw (the person's own page; the phone menu can refuse a request or lock the record) and what that does | |
 
 ## How it lines up with India's consent artefact (from memory)
 

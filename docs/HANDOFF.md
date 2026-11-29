@@ -12,6 +12,12 @@ The application answers challenge 03. The same code also carries the measures fo
 ## State today (version 0.21)
 
 Added in 0.21 (29 November 2026), 206 tests:
+- Overview review fixes (29 Nov 2026): a restructured loan is never repaid in full, even when the new schedule is
+  paid (README rule now enforced, tested); the consent record names only the person's own page for withdrawing (the
+  menu can refuse or lock, not withdraw); the default-rate label says how many people in the band it was measured on;
+  onboarding says "FINline switches you on" when the file passes (passing does not yet register the lender: keys
+  still come from FINLINE_LENDER_KEYS); demo bills fall due on the same day each month. Still open: a cases page in
+  the console, a per-lender setting for the suggested-limit numbers, a menu option to withdraw a consent.
 - A professional identity on every screen: deep navy for trust, emerald only for good news, a quiet demo strip.
 - Any institution's loan file is read as it is (`finline/importer.py`): its own column names in English or Amharic,
   Ethiopian or Gregorian dates, "Br 3,000.00" amounts, any separator. Institution kinds in onboarding (bank,

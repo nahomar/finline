@@ -91,7 +91,7 @@ How lenders, FaydaVerse's customers, use it:
 4. The lender decides under its own policy; the score only advises. A refused applicant is told why.
 
 How borrowers use it:
-1. A text names the lender and purpose. They approve with a Fayda code on their own phone, by basic-phone menu or app. Only the person can enter the code, so a code told to a fraudster is useless.
+1. A text names the lender and purpose. They approve with a Fayda code on their own phone, by basic-phone menu or app. Only the person can enter the code, on their own phone: a lender's system cannot send it.
 2. In the app they see their score and who looked, dispute entries, withdraw consent, or ask for human review. Any phone can lock the record.
 
 How FaydaVerse staff use it:

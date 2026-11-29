@@ -24,7 +24,7 @@
 <div class="shell page-head">
   <span class="tag">Demo: nothing here is sent to a real institution</span>
   <h1>Connect your institution</h1>
-  <p class="lead">Three steps, no meetings. Your file is checked at once, and you are live when it passes.</p>
+  <p class="lead">Three steps, no meetings. Your file is checked at once; then FINline switches you on.</p>
 </div>
 
 <main class="shell">
@@ -49,7 +49,7 @@
         <textarea id="file" class="mono" rows="5">Loan No,Fayda No,Disbursement Date,Loan Amount,Due Date,Instalment Amount,Date Paid
 X1,100000000001,01/05/2026,"Br 3,000",31/05/2026,"Br 1,500",30/05/2026
 X1,100000000001,01/05/2026,"Br 3,000",30/06/2026,"Br 1,500",</textarea>
-        <button id="check">Check and go live</button><div id="m3"></div>
+        <button id="check">Check my file</button><div id="m3"></div>
         <div class="or">OR</div>
         <p class="sub">If you offer a live connection, give its address. The service asks it about the five test people and checks every answer.</p>
         <div class="field"><label for="liveurl">Your live connection (HTTPS)</label><input id="liveurl"></div>
@@ -96,11 +96,11 @@ const readAs = rep => !rep?.mapping_text ? "" : `<br><br><b>How your columns wer
   (rep.unused.length ? `<br>Not read: ${rep.unused.map(esc).join(", ")}` : "") + `<br>${rep.notes.map(esc).join("<br>")}` +
   `<br><a download="finline-profile.json" href="data:application/json,${encodeURIComponent(JSON.stringify(rep.profile, null, 1))}">Download the profile</a> to give your connector.`;
 $("check").onclick = async () => { const r = await post(`/v1/partners/${pid}/conformance`, { file_text: $("file").value });
-  if (r.live) { say("m3", `Passed: ${r.report.rows} rows read. You are live.` + readAs(r.report), true); stage(4); }
+  if (r.live) { say("m3", `Passed: ${r.report.rows} rows read. Ready: FINline switches your connection on.` + readAs(r.report), true); stage(4); }
   else say("m3", (r.report ? r.report.problems : [r.detail?.message || "Something went wrong."]).map(esc).join("<br>") + readAs(r.report), false); };
 $("liveurl").value = location.origin + "/demo/lender-api";   // the demo's own made-up lender, to try it on
 $("live").onclick = async () => { const r = await post(`/v1/partners/${pid}/live-check`, { url: $("liveurl").value, api_key: $("livekey").value });
-  if (r.live) { say("m4", `Passed: all ${r.report.people} test people answered correctly. You are live.`, true); stage(4); }
+  if (r.live) { say("m4", `Passed: all ${r.report.people} test people answered correctly. Ready: FINline switches your connection on.`, true); stage(4); }
   else say("m4", (r.report ? r.report.problems : [r.detail?.message || "Something went wrong."]).map(esc).join("<br>"), false); };
 $("ask").onclick = async () => { if (!pid) { pid = (await post("/v1/partners", { name: $("name").value, kind: $("kind").value })).partner_id; }
   const r = await post(`/v1/partners/${pid}/questions`, { question: $("q").value }); say("ans", r.answer ? esc(r.answer) : "Sent to staff. You will get an answer here.", !!r.answer); };

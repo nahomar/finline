@@ -84,7 +84,9 @@ class Loan:
         return all(i.paid is not None and i.paid <= as_of for i in self.instalments)
 
     def repaid_in_full(self, as_of: date) -> bool:
-        return self.is_closed(as_of) and self.status not in SERIOUS
+        """Paid off on its own terms. A restructured loan is never repaid in full, even when the new schedule is
+        paid (README rule), and neither is one settled, written off or in collection."""
+        return self.is_closed(as_of) and self.status == "normal"
 
     def has_ended(self, as_of: date) -> bool:
         """Closed, or finished badly (written off, settled, in collections). Used for forgetting."""

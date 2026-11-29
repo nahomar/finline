@@ -119,8 +119,9 @@ def demo_payments(as_of: date) -> dict[str, dict]:
     def monthly(provider: str, kind: str, ref: str, months: int, amount: float, late: dict[int, int | None] = None):
         late = late or {}
         out = []
-        for k in range(months, 0, -1):
-            due = as_of - timedelta(days=30 * k)
+        for k in range(months - 1, -1, -1):                     # k months ago; the latest falls due this month
+            y, m = divmod(as_of.year * 12 + as_of.month - 1 - k, 12)   # the same day each month, as bills fall due
+            due = date(y, m + 1, min(as_of.day, 28))
             delay = late.get(k, 0)
             out.append(Payment(due, amount, None if delay is None else due + timedelta(days=delay)))
         return PaymentAccount(provider, kind, ref, tuple(out))

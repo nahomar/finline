@@ -1327,6 +1327,7 @@ def test_a_restructured_or_settled_loan_no_longer_looks_spotless():
 def test_statuses_change_what_counts_as_repaid_and_open():
     from finline.score import facts
     assert facts(history_with("settled"), TODAY)["loans_repaid"] == 3          # closed, but not repaid in full
+    assert facts(history_with("restructured"), TODAY)["loans_repaid"] == 3     # README rule: never repaid in full
     f = facts(history_with("written_off"), TODAY)
     assert f["loans_repaid"] == 3 and f["loans_open_now"] == 1                 # still owed
     assert f["worst_status"] == "written_off"

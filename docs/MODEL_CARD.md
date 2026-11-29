@@ -89,7 +89,7 @@ changed:
 
 | Status | Counts as at least | Repaid in full? | Still owed? |
 | --- | --- | --- | --- |
-| restructured | 31 days late | Yes, if the new schedule is paid | Until paid |
+| restructured | 31 days late | No, even when the new schedule is paid | Until paid |
 | settled | 91 days late | No | No |
 | written_off | 91 days late | No | Yes |
 | in_collection | 91 days late | No | Yes |
