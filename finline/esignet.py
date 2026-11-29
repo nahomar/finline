@@ -130,12 +130,16 @@ class ESignet:
             key = jose.key_for_kid(self._keyset(refresh=True), kid)    # Fayda may have rotated its key
         return jose.verify(token, key, algs=("RS256", "ES256"))[1]
 
-    def authorize_url(self, state: str, nonce: str, verifier: str, ui_locales: str = "am en") -> str:
+    def authorize_url(self, state: str, nonce: str, verifier: str, ui_locales: str = "am en",
+                      extra_claims: tuple[str, ...] = ()) -> str:
+        """extra_claims: details a lender's consent asks for (name, birthdate, ...). They are voluntary: Fayda's
+        own page shows them to the person, who may refuse any of them."""
         challenge = jose.b64url(hashlib.sha256(verifier.encode()).digest())
+        wanted = {self.s.id_claim: {"essential": True}, **{c: {"essential": False} for c in extra_claims}}
         query = {"response_type": "code", "client_id": self.s.client_id, "redirect_uri": self.s.redirect_uri,
                  "scope": self.s.scope, "state": state, "nonce": nonce, "code_challenge": challenge,
                  "code_challenge_method": "S256", "acr_values": self.s.acr_values, "ui_locales": ui_locales,
-                 "claims": json.dumps({"userinfo": {self.s.id_claim: {"essential": True}}, "id_token": {}})}
+                 "claims": json.dumps({"userinfo": wanted, "id_token": {}})}
         return f"{self.metadata()['authorization_endpoint']}?{urlencode(query)}"
 
     def _assertion(self, audience: str) -> str:

@@ -16,6 +16,7 @@ import hmac
 import json
 import logging
 import secrets
+import time
 from urllib.parse import parse_qs, urlencode
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -25,7 +26,7 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from pydantic import AwareDatetime, BaseModel, Field
 
 from . import credentials as vc
-from . import deadlines, jose, limits
+from . import consent_record, deadlines, jose, limits
 from .calibration import Calibrations
 from .cases import CaseTracker
 from .config import ROLES, Settings
@@ -38,7 +39,8 @@ from .pilot import PilotLog
 from .score import band_evidence, load_model
 from .service import CheckResult, FinlineError, FinlineService
 from .sessions import Sessions
-from .synth import demo_people
+from .identity_share import from_esignet
+from .synth import DEMO_DETAILS, demo_people
 
 WEB = Path(__file__).resolve().parent.parent / "web"
 SESSION_MINUTES = 10
@@ -56,6 +58,9 @@ class ConsentRequest(BaseModel):
     purpose: str = Field(min_length=3, max_length=200)
     days: int = Field(default=7, ge=1, le=365)                        # application: at most 30; alerts: at most 365
     kind: str = Field(default="application", pattern="^(application|alerts)$")
+    history_months: int = Field(default=36, ge=6, le=60)              # how far back the record may go
+    max_checks: int | None = Field(default=None, ge=1, le=10)         # checks this consent allows (the service caps it)
+    identity_fields: list[str] = Field(default_factory=list, max_length=5)   # details Fayda fills in, if the person agrees
     device_id: str | None = Field(default=None, max_length=200)   # optional; only a fingerprint is kept
     phone: str | None = Field(default=None, max_length=30)        # optional; only a fingerprint is kept
 
@@ -246,6 +251,24 @@ class ApplicationUpdate(BaseModel):
     first_instalment_on_time: bool | None = None
 
 
+def scope_text(consent, lang: str, where: str) -> str:
+    """What a consent covers, in the person's language: how far back, how many checks, which Fayda details.
+    where="message" for the text message asking for consent, "me" for the person's own page."""
+    from .i18n import t
+    if consent is None:
+        return ""
+    if consent.kind == "alerts":
+        parts = [t("me.scope_alerts", lang, months=consent.history_months)]
+    elif where == "message":
+        parts = [t("message.consent_scope", lang, months=consent.history_months, checks=consent.max_checks)]
+    else:
+        parts = [t("me.scope", lang, months=consent.history_months, checks=consent.max_checks)]
+    if consent.identity_fields:
+        fields = ", ".join(t(f"field.{f}", lang) for f in consent.identity_fields)
+        parts.append(t("message.consent_identity" if where == "message" else "me.scope_identity", lang, fields=fields))
+    return " ".join(parts)
+
+
 def _check_json(c: CheckResult, model) -> dict:
     r = c.result
     return {
@@ -299,7 +322,9 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
         raise RuntimeError(FILE_STAYS_WITH_LENDER)
     keyring = KeyRing(secret)
     store = ConsentStore(db_path, chain_key=keyring.audit_key())
-    identity = identity or MockFayda()   # FaydaPlatform once FaydaVerse issues partner credentials
+    # FaydaPlatform once FaydaVerse issues partner credentials. In the demo the stand-in also holds made-up
+    # details for the five made-up people, to fill a lender's form (identity_share.py).
+    identity = identity or MockFayda(details_by_fin=DEMO_DETAILS if demo else None)
     peek = getattr(identity, "peek_code", None)   # only the stand-in can show a code on screen
     service = FinlineService(store, identity, keyring, model=load_model(model),
                               challenger=load_model(challenger) if challenger else None, challenger2=challenger2)
@@ -362,7 +387,7 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
         if not issuer_pem:
             log.warning("Signed records use a key derived from the secret. Set FINLINE_ISSUER_KEY to an Ed25519 key.")
 
-    app = FastAPI(title="FINline", version="0.16.0")
+    app = FastAPI(title="FINline", version="0.17.0")
     app.state.service, app.state.pilot, app.state.identity, app.state.demo = service, pilot, identity, demo
     app.state.cases, app.state.onboarding, app.state.sessions = cases, onboarding, sessions
     app.state.records, app.state.calibrations, app.state.sign_ins = records, calibrations, sign_ins
@@ -384,7 +409,8 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
         status = {"no_consent": 403, "consent_inactive": 403, "not_a_member": 403, "locked": 403,
                   "not_allowed": 403, "bad_code": 401, "too_many": 429, "already_decided": 409,
                   "identity_failed": 503, "not_locked": 409, "consent_used_up": 403, "pilot_full": 403,
-                  "alerts_off": 403, "not_a_customer": 403, "wrong_consent": 403}.get(exc.code, 400)
+                  "alerts_off": 403, "not_a_customer": 403, "wrong_consent": 403, "no_details": 404,
+                  "details_gone": 410}.get(exc.code, 400)
         return HTTPException(status, {"code": exc.code, "message": exc.message})
 
     def _who(x_lender_key: str) -> tuple[str, str]:
@@ -496,14 +522,18 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
     def request_consent(body: ConsentRequest, lender_id: str = Depends(lender)) -> dict:
         try:
             c = service.request_consent(body.fin, lender_id, body.purpose, body.days,
-                                        device_id=body.device_id, phone=body.phone, kind=body.kind)
+                                        device_id=body.device_id, phone=body.phone, kind=body.kind,
+                                        history_months=body.history_months, max_checks=body.max_checks,
+                                        identity_fields=tuple(body.identity_fields))
         except FinlineError as exc:
             raise fail(exc)
         from .i18n import t
         out = {"consent_id": c.id, "status": c.status, "expires_at": c.expires_at.isoformat(),
-               "lender": service.lenders[lender_id].name, "purpose": c.purpose}
-        message = {lang: t("message.consent", lang, lender=out["lender"], purpose=c.purpose, days=body.days,
-                           code="{code}") for lang in ("en", "am")}
+               "lender": service.lenders[lender_id].name, "purpose": c.purpose, "history_months": c.history_months,
+               "max_checks": c.max_checks, "identity_fields": list(c.identity_fields),
+               "consent_record": f"/v1/consents/{c.id}/record"}
+        message = {lang: " ".join([t("message.consent", lang, lender=out["lender"], purpose=c.purpose, days=body.days,
+                                     code="{code}"), scope_text(c, lang, "message")]) for lang in ("en", "am")}
         if demo and peek:
             out["demo_code"] = peek(c.txn_id)  # in real use this goes to the person's phone only
             out["demo_message"] = {lang: text.replace("{code}", out["demo_code"]) for lang, text in message.items()}
@@ -518,6 +548,11 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
             raise fail(exc)
         used_model = service.thin_file_model if c.thin_file else service.model
         out = _check_json(c, used_model)
+        consent = service.store.get(body.consent_id)
+        out["consent"] = {"consent_id": consent.id, "history_months": consent.history_months,
+                          "history_from": consent_record.window_start(date.today(), consent.history_months).isoformat(),
+                          "checks_used": service.checks_used(consent), "max_checks": consent.max_checks,
+                          "record": f"/v1/consents/{consent.id}/record"}
         months = body.term_months
         out["default_rate"] = calibrations.default_rate(lender_id, used_model, out["score"], out["band"])
         out["suggested_limit"] = limits.suggest(out["usable"], out["band"], out["largest_loan_repaid"],
@@ -736,8 +771,10 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
                       "lowered_by": [reason_phrase(c, language) for c in h["detail"].get("lowered_by", [])]}
                      for h in history if h["event"] == "decision"]
         looked = [{"when": h["when"], "shown": show_when(h["when"], language), "event": h["event"], "lender_id": h["lender_id"],
-                   "detail": {"purpose": h["detail"].get("purpose")}}   # not the silent model's score or staff ids
-                  for h in history if h["event"] in ("check", "check_refused", "record_verified", "cashflow_viewed", "alert_checked")]
+                   "detail": ({"fields": h["detail"].get("fields")} if h["event"] == "identity_given"   # field names, never values
+                              else {"purpose": h["detail"].get("purpose")})}   # not the silent model's score or staff ids
+                  for h in history if h["event"] in ("check", "check_refused", "record_verified", "cashflow_viewed", "alert_checked",
+                                                     "identity_given")]
         return {
             "usable": result.usable, "score": result.score, "band": result.band,
             "band_label": t(f"band.{result.band}", language) if result.band else None,
@@ -805,8 +842,11 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
                  datetime.fromisoformat(who["started_at"]) > datetime.now(timezone.utc) - timedelta(minutes=FRESH_SIGN_IN_MINUTES))
         if body.code is None and not fresh:
             raise HTTPException(401, {"code": "code_needed", "message": "Type the code Fayda sent you, or sign in with Fayda again."})
+        via_fayda = body.code is None and fresh
+        held = fayda_details.pop(service._key(fin), None) if via_fayda else None   # what Fayda's page released
+        details = held[0] if held and held[1] > time.time() else None
         try:
-            c = service.confirm_consent(consent_id, fin, body.code, fayda_sign_in=body.code is None and fresh)
+            c = service.confirm_consent(consent_id, fin, body.code, fayda_sign_in=via_fayda, details=details)
         except FinlineError as exc:
             raise fail(exc)
         return {"consent_id": c.id, "status": c.status, "expires_at": c.expires_at.isoformat()}
@@ -815,7 +855,56 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
     def me_consents(fin: str = Depends(person), language: str = "en") -> list[dict]:
         """Every lender allowed to see the record, for what and until when, with a withdraw for each."""
         from .i18n import show_when
-        return [{**c, "until_shown": show_when(c["expires_at"], language)} for c in service.my_consents(fin)]
+        return [{**c, "until_shown": show_when(c["expires_at"], language),
+                 "scope_shown": scope_text(service.store.get(c["consent_id"]), language, "me")}
+                for c in service.my_consents(fin)]
+
+    # ---- the consent as a standard, signed record (consent_record.py, docs/CONSENT.md) ---------------
+    def consent_record_json(consent) -> dict:
+        record = consent_record.build(consent, lender_name=getattr(service.lenders.get(consent.lender_id), "name",
+                                                                    consent.lender_id),
+                                      issuer_url=issuer_url, given=service.consent_given(consent))
+        return {"record": record, "signed": consent_record.sign(record, records.key, records.kid),
+                "status": consent_record.status(consent), "checks_used": service.checks_used(consent),
+                "check_key_at": f"{issuer_url}/.well-known/jwt-vc-issuer"}
+
+    @app.get("/v1/consents/{consent_id}/identity")
+    def lender_identity(consent_id: str, lender_id: str = Depends(lender)) -> dict:
+        """Fill the application form from Fayda: the details the person agreed to give this lender, verified by
+        Fayda, given once. FINline deletes its sealed copy as it hands them over (identity_share.py)."""
+        try:
+            out = service.identity_for(consent_id, lender_id)
+        except FinlineError as exc:
+            raise fail(exc)
+        note = "Verified by Fayda and given once: FINline no longer holds them."
+        return {**out, "note": note + (" Demo mode: these details are made up." if demo else "")}
+
+    @app.get("/v1/consents/{consent_id}/record")
+    def lender_consent_record(consent_id: str, lender_id: str = Depends(lender)) -> dict:
+        """The consent this lender holds, as a signed record it can keep with the loan file."""
+        consent = service.store.get(consent_id)
+        if consent is None or consent.lender_id != lender_id:
+            raise HTTPException(404, {"code": "no_consent", "message": "This lender holds no such consent."})
+        return consent_record_json(consent)
+
+    @app.get("/v1/me/consents/{consent_id}/record")
+    def my_consent_record(consent_id: str, fin: str = Depends(person)) -> dict:
+        consent = service.store.get(consent_id)
+        if consent is None or consent.fin_key not in service._keys(fin):
+            raise HTTPException(404, {"code": "no_consent", "message": "No such consent for this person."})
+        return consent_record_json(consent)
+
+    @app.post("/v1/consent-records/verify")
+    def verify_consent_record(body: dict) -> dict:
+        """Anyone holding a signed consent record can check it: FINline's signature, and whether the consent
+        is still active now (a signed record never proves that by itself: the person may have withdrawn)."""
+        token = str(body.get("signed", ""))[:20000]
+        try:
+            record = consent_record.verify(token, records.jwk)
+        except Exception:   # noqa: BLE001 - any failure is the same answer: not a FINline consent record
+            return {"valid": False, "problems": ["The signature does not check out, or this is not a FINline consent record."]}
+        consent = service.store.get(record["id"])
+        return {"valid": True, "record": record, "status_now": consent_record.status(consent) if consent else "unknown"}
 
     @app.get("/v1/me/holders")
     def me_holders(fin: str = Depends(person)) -> dict:
@@ -1230,13 +1319,23 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
         return result
 
     # ---- Sign in with Fayda (eSignet) --------------------------------------------------------
+    fayda_details: dict[str, tuple[dict, float]] = {}   # fin_key -> (details Fayda's page released, until); memory only
+    signin_for: dict[str, tuple[str, float]] = {}        # state -> (consent the sign-in was started for, until)
+
     @app.get("/v1/me/fayda/start")
-    def fayda_start(language: str = "am"):
+    def fayda_start(language: str = "am", consent: str = ""):
+        """consent: start the sign-in to agree to this request. If it asks Fayda for details for the lender's form,
+        Fayda's page asks the person for exactly those, as Singpass does for Myinfo."""
         if esignet is None:
             raise HTTPException(404, {"code": "fayda_sign_in_off", "message": "Sign in with Fayda is not connected yet."})
         state, nonce, verifier = sign_ins.start()
+        wanted = service.store.get(consent) if consent else None
+        extra = wanted.identity_fields if wanted is not None and wanted.status == "pending" else ()
+        if wanted is not None:
+            signin_for[state] = (wanted.id, time.time() + 600)
         try:
-            url = esignet.authorize_url(state, nonce, verifier, ui_locales=f"{language if language in ('am', 'en') else 'am'} en")
+            url = esignet.authorize_url(state, nonce, verifier, ui_locales=f"{language if language in ('am', 'en') else 'am'} en",
+                                        extra_claims=extra)
         except ESignetError as exc:
             raise HTTPException(503, {"code": "fayda_unreachable", "message": str(exc)})
         return RedirectResponse(url, status_code=302)
@@ -1250,14 +1349,22 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
             return RedirectResponse("/me#fayda=failed", status_code=302)
         nonce, verifier = found
         try:
-            fin = esignet.fin(esignet.exchange(code, verifier, nonce))
+            claims = esignet.exchange(code, verifier, nonce)
+            fin = esignet.fin(claims)
         except ESignetError as exc:
             log.warning("Sign in with Fayda failed: %s", exc)
             return RedirectResponse("/me#fayda=failed", status_code=302)
         store.log("fayda_sign_in", fin_key=service._key(fin))
+        for_consent = signin_for.pop(state, None)
+        agree = ""
+        if for_consent and for_consent[1] > time.time():
+            details = from_esignet(claims)
+            if details:   # kept in memory only, for the agreement that follows within minutes
+                fayda_details[service._key(fin)] = (details, time.time() + FRESH_SIGN_IN_MINUTES * 60)
+            agree = f"&agree={for_consent[0]}"
         # A short one-use ticket in the page address (after #, so it is never sent to a server);
         # the page swaps it at once for a session.
-        return RedirectResponse(f"/me#ticket={tickets.start(fin, method='fayda_sign_in')}", status_code=302)
+        return RedirectResponse(f"/me#ticket={tickets.start(fin, method='fayda_sign_in')}{agree}", status_code=302)
 
     @app.post("/v1/me/session/ticket")
     def me_session_ticket(body: TicketRequest) -> dict:

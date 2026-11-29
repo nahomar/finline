@@ -229,3 +229,20 @@ ul.tips li::before { content: "↗"; position: absolute; left: 14px; top: 9px; c
   table.cards-sm td::before { content: attr(data-th); color: var(--quiet); font-size: .76rem; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; text-align: left; }
   table.cards-sm td > div { min-width: 120px; }
 }
+
+/* ---- consent scope, Fayda fill-in, consent record ---- */
+fieldset { border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px 14px; margin: 14px 0 0; min-width: 0; }
+legend { font-size: .8rem; font-weight: 500; color: var(--quiet); padding: 0 6px; }
+.checks { display: flex; flex-wrap: wrap; gap: 8px 18px; }
+.checks label { display: flex; gap: 7px; align-items: center; margin: 0; color: var(--ink); font-size: .9rem; font-weight: 500; }
+.form-box { margin-top: 16px; border: 1px dashed var(--line-2); border-radius: 12px; padding: 14px; background: var(--surface-2); }
+.form-box .grid2 { display: grid; gap: 10px 14px; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); margin-top: 10px; }
+.form-box input[readonly] { background: var(--surface); border-color: color-mix(in srgb, var(--good) 45%, var(--line-2)); }
+.verified { display: flex; align-items: center; gap: 5px; font-size: .72rem; font-weight: 700; color: var(--good); margin-top: 6px; }
+.verified::before { content: "✓"; width: 15px; height: 15px; border-radius: 50%; background: var(--good-soft); display: grid; place-items: center; font-size: .65rem; }
+dl.kv { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; margin: 12px 0 0; font-size: .86rem; }
+dl.kv dt { color: var(--quiet); } dl.kv dd { margin: 0; overflow-wrap: anywhere; }
+details.raw { margin-top: 10px; font-size: .8rem; }
+details.raw summary { cursor: pointer; color: var(--brand); font-weight: 600; }
+pre.json { background: var(--surface-2); border: 1px solid var(--line); border-radius: 10px; padding: 12px; overflow: auto; max-height: 320px;
+  font: .72rem/1.5 var(--mono); margin: 8px 0 0; }

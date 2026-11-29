@@ -34,6 +34,7 @@ def run(service: FinlineService, sessions: Sessions, *, audit_keep_days: int | N
     out = {"lenders_back": service.retry_missed(),
            "links_forgotten": service.network.purge(LINK_KEEP_DAYS),
            "sessions_removed": sessions.purge(),
+           "fayda_details_deleted": service.shares.purge_expired(),   # details no lender collected within a day
            "audit_entries_removed": service.store.purge(audit_keep_days) if audit_keep_days else 0}
     out["audit_intact"] = service.store.verify_audit_chain()
     out["rows_on_old_keys"] = service.rows_on_old_keys()

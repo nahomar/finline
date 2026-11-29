@@ -2483,7 +2483,7 @@ class FakeESignet:
                 return httpx.Response(401)
             if self.mode == "encrypted":
                 return httpx.Response(200, text="a.b.c.d.e", headers={"content-type": "application/jwt"})
-            claims = {"sub": "psut-123", "name": "Made Up Person"}
+            claims = {"sub": "psut-123", "name": "Made Up Person", "birthdate": "1990-01-01"}
             if self.mode != "no_fin":
                 claims["individual_id"] = self.fin
             return httpx.Response(200, text=jose.sign(claims, self.key, {"kid": "fayda-1"}), headers={"content-type": "application/jwt"})
@@ -2949,3 +2949,118 @@ def test_a_persons_record_names_the_lenders_instead_of_showing_their_ids(client)
     record = client.get("/v1/me/record", headers=me).json()
     assert record["loans"] and record["lender_names"]["lender-a"] == "Digital Lender A"
     assert set(record["lender_names"]) >= {l["lender_id"] for l in record["loans"]}
+
+
+# ================================================================ added with version 0.17: the consent as a standard record
+def test_a_consent_is_a_signed_record_anyone_can_check_and_its_status_stays_live(client):
+    import json as _json
+    from finline import jose
+    r = client.post("/v1/consents", headers=B, json={"fin": FIN, "purpose": "Loan application at Bank B",
+                                                     "history_months": 24, "max_checks": 2}).json()
+    assert r["history_months"] == 24 and r["max_checks"] == 2 and r["consent_record"].endswith("/record")
+    assert "last 24 months, for up to 2 checks" in r["demo_message"]["en"] and "24" in r["demo_message"]["am"]
+    waiting = client.get(r["consent_record"], headers=B).json()
+    assert waiting["status"] == "pending" and waiting["record"]["consent_given"] is None
+    assert client.post("/ussd", json={**MENU, "text": "1*" + r["demo_code"]}).json()["reply"].startswith("END Agreed")
+    got = client.get(r["consent_record"], headers=B).json()
+    rec = got["record"]
+    assert got["status"] == "active" and rec["type"] == "finline-consent/1" and rec["recipient"]["id"] == "lender-b"
+    assert rec["data"]["history_months"] == 24 and rec["use"]["max_checks"] == 2 and rec["purpose"]["code"] == "credit_application"
+    assert rec["consent_given"]["method"] == "fayda_one_time_code" and FIN not in _json.dumps(rec)   # never the Fayda number
+    jwk = client.get("/.well-known/jwt-vc-issuer").json()["jwks"]["keys"][0]
+    header, offline = jose.verify(got["signed"], jwk, algs=("EdDSA",), typ="finline-consent+jwt")   # offline, with the public key
+    assert offline == rec
+    check = client.post("/v1/consent-records/verify", json={"signed": got["signed"]}).json()
+    assert check["valid"] and check["status_now"] == "active"
+    head, body, sig = got["signed"].split(".")
+    forged = ".".join([head, jose.b64url(_json.dumps({**rec, "use": {"max_checks": 99}}).encode()), sig])
+    assert client.post("/v1/consent-records/verify", json={"signed": forged}).json()["valid"] is False
+    assert client.get(r["consent_record"], headers=A).status_code == 404          # another lender cannot fetch it
+    otp = client.post("/v1/me/otp", json={"fin": FIN}).json()
+    me = {"Authorization": "Bearer " + client.post("/v1/me/session", json={"fin": FIN, "txn_id": otp["txn_id"], "code": otp["demo_code"]}).json()["token"]}
+    mine = client.get("/v1/me/consents?language=en", headers=me).json()
+    line = next(c for c in mine if c["consent_id"] == r["consent_id"])
+    assert line["scope_shown"] == "Loans from the last 24 months. Up to 2 checks." and line["max_checks"] == 2
+    assert client.get(f"/v1/me/consents/{r['consent_id']}/record", headers=me).json()["record"] == rec
+    client.post(f"/v1/me/consents/{r['consent_id']}/withdraw", headers=me)
+    after = client.post("/v1/consent-records/verify", json={"signed": got["signed"]}).json()
+    assert after["valid"] and after["status_now"] == "withdrawn"   # still genuinely signed, but no longer active
+
+
+def test_a_check_is_held_to_what_the_consent_record_says(svc):
+    s, identity = svc
+    old_done = loan("OLD", opened_days_ago=5 * 365)                               # repaid long ago
+    old_owed = Loan("OWED", "lender-a", 900.0, TODAY - timedelta(days=4 * 365),
+                    (Instalment(TODAY - timedelta(days=4 * 365 - 30), 900.0, None),), status="written_off")
+    s.lenders["lender-a"].add(FIN, old_done)
+    s.lenders["lender-a"].add(FIN, old_owed)
+    def checked(months, checks=1):
+        c = s.request_consent(FIN, "lender-b", "Loan application", 7, history_months=months, max_checks=checks)
+        c = s.confirm_consent(c.id, FIN, identity.peek_code(c.txn_id))
+        return c, s.check(FIN, "lender-b", c.id, as_of=TODAY).result.facts
+    c, short = checked(12)
+    _, long = checked(60)
+    assert long["loans_total"] == short["loans_total"] + 1                        # the loan repaid 5 years ago: only in 60
+    assert short["worst_status"] == "written_off" == long["worst_status"]           # a debt still owed is never hidden
+    seen = s.store.db.execute("SELECT detail FROM audit WHERE event = 'check' AND consent_id = ?", (c.id,)).fetchone()
+    assert '"history_months": 12' in seen["detail"]
+    with pytest.raises(FinlineError) as used_up:
+        s.check(FIN, "lender-b", c.id, as_of=TODAY)
+    assert used_up.value.code == "consent_used_up"
+    from finline.consent_record import in_window
+    assert not in_window(old_done, TODAY, 12) and in_window(old_done, TODAY, 60) and in_window(old_owed, TODAY, 12)
+    for bad in ({"history_months": 3}, {"history_months": 61}, {"max_checks": 4}, {"identity_fields": ("photo",)}):
+        with pytest.raises(FinlineError):
+            s.request_consent(FIN, "lender-b", "Loan application", 7, **bad)
+
+
+def test_a_lenders_form_is_filled_from_fayda_once_and_only_with_what_the_person_agreed(client):
+    r = client.post("/v1/consents", headers=B, json={"fin": FIN, "purpose": "Loan application",
+                                                     "identity_fields": ["name", "birthdate", "address"]}).json()
+    assert r["identity_fields"] == ["name", "birthdate", "address"]
+    assert "Fayda will also give them your full name, date of birth, address." in r["demo_message"]["en"]
+    url = f"/v1/consents/{r['consent_id']}/identity"
+    assert client.get(url, headers=B).json()["detail"]["code"] == "consent_inactive"     # not before the person agrees
+    assert client.post("/ussd", json={**MENU, "text": "1*" + r["demo_code"]}).json()["reply"].startswith("END Agreed")
+    got = client.get(url, headers=B).json()
+    assert got["details"] == {"name": "Hirut Demo", "birthdate": "1991-03-14", "address": "Kirkos, Addis Ababa"}   # made up
+    assert got["verified_by"] == "Fayda" and got["missing"] == [] and "gender" not in got["details"]
+    again = client.get(url, headers=B)
+    assert again.status_code == 410 and again.json()["detail"]["code"] == "details_gone"   # once only
+    assert client.get(url, headers=A).status_code == 404                                   # never to another lender
+    record = client.get(r["consent_record"], headers=B).json()["record"]
+    assert record["data"]["identity_fields"] == ["name", "birthdate", "address"]
+    otp = client.post("/v1/me/otp", json={"fin": FIN}).json()
+    me = {"Authorization": "Bearer " + client.post("/v1/me/session", json={"fin": FIN, "txn_id": otp["txn_id"], "code": otp["demo_code"]}).json()["token"]}
+    given = [h for h in client.get("/v1/me/record", headers=me).json()["who_has_looked"] if h["event"] == "identity_given"]
+    assert given and given[0]["detail"] == {"fields": ["address", "birthdate", "name"]}       # names of fields, never values
+    plain = client.post("/v1/consents", headers=B, json={"fin": FIN, "purpose": "Loan application"}).json()
+    assert client.get(f"/v1/consents/{plain['consent_id']}/identity", headers=B).status_code == 404
+    assert client.post("/v1/consents", headers=B, json={"fin": FIN, "purpose": "Loan", "identity_fields": ["photo"]}).status_code == 400
+    w = client.post("/v1/consents", headers=B, json={"fin": FIN, "purpose": "Loan application", "identity_fields": ["name"]}).json()
+    client.post("/ussd", json={**MENU, "text": "1*" + w["demo_code"]})
+    client.post(f"/v1/me/consents/{w['consent_id']}/withdraw", headers=me)                    # withdrawn before collection
+    assert client.get(f"/v1/consents/{w['consent_id']}/identity", headers=B).status_code == 403
+    sealed = client.app.state.service.shares.db.execute("SELECT sealed FROM identity_shares WHERE consent_id = ?",
+                                                        (w["consent_id"],)).fetchone()["sealed"]
+    assert sealed is None                                                                     # its sealed copy is gone
+
+
+def test_fayda_sign_in_asks_only_for_the_details_a_consent_names_and_fills_the_form():
+    fake = FakeESignet()
+    c = TestClient(create_app(demo=True, secret="s", esignet=ESignet(fake.settings(), transport=httpx.MockTransport(fake.handler))))
+    plain_claims = parse_qs(urlparse(c.get("/v1/me/fayda/start", follow_redirects=False).headers["location"]).query)["claims"][0]
+    assert "birthdate" not in plain_claims                                           # an ordinary sign-in asks for nothing extra
+    r = c.post("/v1/consents", headers=B, json={"fin": FIN, "purpose": "Loan application", "identity_fields": ["name", "birthdate"]}).json()
+    loc = c.get(f"/v1/me/fayda/start?consent={r['consent_id']}", follow_redirects=False).headers["location"]
+    wanted = json.loads(parse_qs(urlparse(loc).query)["claims"][0])["userinfo"]
+    assert wanted["birthdate"] == {"essential": False} and wanted["name"] == {"essential": False}   # the person may refuse
+    assert "address" not in wanted
+    code, state = fake.authorize(loc)
+    back = c.get(f"/v1/me/fayda/callback?code={code}&state={state}", follow_redirects=False).headers["location"]
+    assert back.startswith("/me#ticket=") and back.endswith(f"&agree={r['consent_id']}")
+    tok = c.post("/v1/me/session/ticket", json={"ticket": back.split("ticket=", 1)[1].split("&", 1)[0]}).json()["token"]
+    me = {"Authorization": f"Bearer {tok}"}
+    assert c.post(f"/v1/me/consents/{r['consent_id']}/confirm", headers=me, json={}).json()["status"] == "active"
+    got = c.get(f"/v1/consents/{r['consent_id']}/identity", headers=B).json()
+    assert got["details"] == {"name": "Made Up Person", "birthdate": "1990-01-01"} and got["source"] == "fayda_sign_in"

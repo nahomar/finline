@@ -58,6 +58,22 @@ def make_people(n: int, as_of: date, seed: int = 7, lender_id: str = "lender-a",
 
 
 # Five named cases for the demo screen. FINs are invented and belong to nobody.
+# What the stand-in Fayda says about the five demo people when a lender asks to fill in its form (version 0.17).
+# All made up: the surname "Demo" marks them, and the phone numbers are not real.
+DEMO_DETAILS = {
+    "100000000001": {"name": "Hirut Demo", "birthdate": "1991-03-14", "gender": "female",
+                     "address": "Kirkos, Addis Ababa", "phone_number": "+251900000001"},
+    "100000000002": {"name": "Dawit Demo", "birthdate": "1987-09-02", "gender": "male",
+                     "address": "Bahir Dar, Amhara", "phone_number": "+251900000002"},
+    "100000000003": {"name": "Meseret Demo", "birthdate": "1995-12-21", "gender": "female",
+                     "address": "Adama, Oromia", "phone_number": "+251900000003"},
+    "100000000004": {"name": "Abdi Demo", "birthdate": "1983-06-30", "gender": "male",
+                     "address": "Dire Dawa", "phone_number": "+251900000004"},
+    "100000000005": {"name": "Selam Demo", "birthdate": "2001-01-09", "gender": "female",
+                     "address": "Mekelle, Tigray", "phone_number": "+251900000005"},
+}
+
+
 def demo_people(as_of: date) -> dict[str, dict]:
     def paid_loan(lid: str, opened_days_ago: int, principal: float, n: int, late_by: tuple[int, ...] = ()) -> Loan:
         opened = as_of - timedelta(days=opened_days_ago)

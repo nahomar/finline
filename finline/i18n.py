@@ -206,6 +206,21 @@ TEXT: dict[str, dict[str, str]] = {
     "me.lock": {"en": "Lock my record", "am": "መዝገቤን ቆልፍ"},
     "me.consents": {"en": "Who may see my record", "am": "መዝገቤን እንዲያይ የተፈቀደለት"},
     "me.consent_line": {"en": "{lender}, for: {purpose}. Until {until}.", "am": "{lender}፣ ምክንያት፦ {purpose}። እስከ {until}።"},
+    "me.scope": {"en": "Loans from the last {months} months. Up to {checks} checks.",
+                 "am": "ባለፉት {months} ወራት የነበሩ ብድሮች። እስከ {checks} ጊዜ ብቻ።"},
+    "me.scope_alerts": {"en": "Loans from the last {months} months. Yes/no alerts, at most once a day.",
+                        "am": "ባለፉት {months} ወራት የነበሩ ብድሮች። አዎ/አይደለም ማስጠንቀቂያ ብቻ፣ በቀን ቢበዛ አንድ ጊዜ።"},
+    "me.scope_identity": {"en": "Details from Fayda: {fields}.", "am": "ከፋይዳ የሚሰጡ መረጃዎች፦ {fields}።"},
+    "me.identity_given": {"en": "received your details from Fayda: {fields}", "am": "ከፋይዳ መረጃዎን ተቀብሏል፦ {fields}"},
+    "message.consent_scope": {"en": "It covers your loans from the last {months} months, for up to {checks} checks.",
+                              "am": "ፈቃዱ ባለፉት {months} ወራት የነበሩ ብድሮችዎን ይሸፍናል፤ እስከ {checks} ጊዜ ብቻ ሊታይ ይችላል።"},
+    "message.consent_identity": {"en": "Fayda will also give them your {fields}.",
+                                 "am": "ፋይዳ እነዚህንም መረጃዎች ይሰጣቸዋል፦ {fields}።"},
+    "field.name": {"en": "full name", "am": "ሙሉ ስም"},
+    "field.birthdate": {"en": "date of birth", "am": "የትውልድ ቀን"},
+    "field.gender": {"en": "sex", "am": "ጾታ"},
+    "field.address": {"en": "address", "am": "አድራሻ"},
+    "field.phone_number": {"en": "phone number", "am": "ስልክ ቁጥር"},
     "me.withdraw": {"en": "Withdraw", "am": "ፈቃዴን አንሳ"},
     "me.no_consents": {"en": "No lender may see your record now.", "am": "አሁን መዝገብዎን እንዲያይ የተፈቀደለት አበዳሪ የለም።"},
     "me.holders": {"en": "Lenders that hold my loans", "am": "ብድሮቼን የያዙ አበዳሪዎች"},
@@ -306,7 +321,7 @@ def labels(page: str, lang: str = "en") -> dict[str, str]:
     Blanks such as {score} are left for the page to fill."""
     prefix = f"{page}."
     out = {k[len(prefix):]: _text(k, lang) for k in TEXT if k.startswith(prefix)}
-    out.update({k: _text(k, lang) for k in TEXT if k.split(".")[0] in ("band", "status")})
+    out.update({k: _text(k, lang) for k in TEXT if k.split(".")[0] in ("band", "status", "field")})
     return out
 
 

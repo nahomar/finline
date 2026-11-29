@@ -1,4 +1,4 @@
-# How the United States, Europe and Singapore handle this, and what we took
+# How the United States, Europe, Singapore, India, Brazil and Kenya handle this, and what we took
 
 Checked on 28 November 2026. Where a fact comes from memory and not from a page read that day, it
 says so. `docs/ROADMAP.md` has the longer story of how US credit reporting grew.
@@ -41,6 +41,38 @@ moments things go wrong: a stolen identity, a refusal, a forgotten consent, a bi
 | Credit bureaus are licensed by the central bank under the Credit Bureau Act, in force since 31 May 2021 ([Singapore Statutes](https://sso.agc.gov.sg/Act/CBA2016), [Allen & Gledhill](https://www.allenandgledhill.com/sg/publication/articles/18866/credit-bureau-act-2016-in-operation-from-31-may-2021-mas-issues-notices-for-licensed-credit-bureaus)) | The National Bank question in README is the same question |
 | Veritas: an industry method, led by the central bank, to test credit scores for unfair treatment of groups ([MAS Veritas](https://www.mas.gov.sg/schemes-and-initiatives/veritas), [Veritas methodology](https://www.mas.gov.sg/-/media/MAS/News/Media-Releases/2021/%20Veritas-Document-1-FEAT-Fairness-Principles-Assessment-Methodology.pdf)) | **Taken in 0.9:** `python -m finline.fairness`, run on a consented research sample with group labels kept apart from the service |
 
+## India: Account Aggregators and the Unified Lending Interface
+
+Checked on 29 November 2026.
+
+| What they do | In FINline |
+| --- | --- |
+| Account Aggregators: 17 licensed companies (Finvu, OneMoney, PhonePe and others) carry a person's bank and investment data from the bank to a lender, encrypted, without reading or keeping it. Since June 2026 Sahamati is their self-regulating body ([Sahamati](https://sahamati.org.in/), [Department of Financial Services](https://financialservices.gov.in/account-aggregator-framework)) | The same design: records stay with the lenders and are fetched once per consent. FINline also scores them, which India's system leaves to the lender |
+| Scale: about 500 million consents fulfilled by September 2026; 2.88 billion accounts able to share; 8.4% of retail and small-business lending by value ([Sahamati newsletter](https://sahamati.org.in/varta-the-sahamati-newsletter-january-2026/), [Business Standard](https://www.business-standard.com/finance/news/nbfcs-lead-account-aggregator-consents-in-fy25-with-60-share-125100600872_1.html)) | A prototype with made-up lenders |
+| The consent artefact: one standard signed record with the purpose, the data, the date range, how often, and until when | **Taken in 0.17:** the consent record (`docs/CONSENT.md`), with the date range and the number of checks enforced |
+| Open technical standards, so many companies can build and compete | Not yet: FINline's API is its own. Publishing it as an open specification is the next step |
+| The Unified Lending Interface: the central bank's own platform connecting lenders, by consent, to land records, tax filings and the KYC registry; 1.4 million loans by April 2025 ([IIM Bangalore](https://www.iimb.ac.in/sites/default/files/2025-09/digitalisation-bank-credit.pdf)) | Wider data is on the roadmap (`docs/ROADMAP.md`) |
+
+## Singapore: forms filled from the national ID (Myinfo)
+
+| What they do | In FINline |
+| --- | --- |
+| A bank's form has a "Retrieve Myinfo with Singpass" button. The Singpass app shows the person what will be shared; they approve with face or fingerprint, and the form comes back filled with government-verified details ([DBS](https://www.dbs.com.sg/personal/deposits/bank-with-ease/dbs-myinfo), [Singpass Myinfo FAQ](https://docs.developer.singpass.gov.sg/docs/products/singpass-myinfo/faq)) | **Taken in 0.17:** a lender names the details it wants; Fayda's own sign-in page shows them to the person, who agrees; the lender collects them once. Made-up details in the demo; the real route is untested against Fayda |
+
+## Brazil: Open Finance, the positive register and Registrato
+
+| What they do | In FINline |
+| --- | --- |
+| Open Finance: data sharing by consent, approved in the person's own bank app; 208 million active consents in July 2026. Since October 2026 each partner company that receives the data needs its own consent ([Let's Money](https://www.letsmoney.com.br/noticias/open-finance-208-milhoes-consentimentos-governanca/), [Rio Times](https://www.riotimesonline.com/brazil-open-finance-partner-consent-rules-22-october-2026/)) | Already the rule: one consent names one lender |
+| Cadastro Positivo: on-time payments go to licensed bureaus automatically unless the person opts out ([Idec](https://idec.org.br/cadastro-positivo/perguntas-e-respostas)) | The opposite choice: nothing moves without the person's consent each time |
+| Registrato: the central bank's free site where a person sees every loan they hold anywhere ([Serasa](https://www.serasaexperian.com.br/conteudos/registrato-saiba-como-monitorar-a-sua-vida-financeira-e-receber-valores-esquecidos-em-bancos/)) | Built: the person's own page is free |
+
+## Kenya: three central credit bureaus
+
+| What they do | In FINline |
+| --- | --- |
+| TransUnion, Metropol and Creditinfo hold central databases every lender reports to; people check by phone menu, text message or app, free once a year per bureau ([The Kenya Times](https://thekenyatimes.com/explainers/how-to-check-your-crb-status-in-kenya-and-find-out-if-you-are-blacklisted/), [Creditinfo Kenya](https://ke.creditinfo.com/?p=6249)) | No central copy, by design; the phone menu works on any phone, as Kenya's do |
+
 ## Where we were lacking, and what changed
 
 | Lacking | Taken from | Now |
@@ -50,6 +82,8 @@ moments things go wrong: a stolen identity, a refusal, a forgotten consent, a bi
 | A refused person could not ask for a human | EU consumer credit rules | `POST /v1/me/decisions/{consent}/review` → a case for the deciding lender |
 | A person could not see or withdraw an active consent (the security review found this too) | Singapore SGFinDex | `GET /v1/me/consents` with a withdraw button; `GET /v1/me/holders` |
 | No bias test of the score | Singapore Veritas, EU AI Act | `finline/fairness.py` |
+| Consent was not one standard, signed record, and did not say how far back or how often | India's consent artefact, ISO/IEC TS 27560 | 0.17: `finline-consent/1`, enforced (`docs/CONSENT.md`) |
+| A lender typed the applicant's details by hand | Singapore Myinfo | 0.17: filled from Fayda once, with the person's agreement |
 
 ## Not taken yet
 

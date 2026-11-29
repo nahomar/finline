@@ -41,8 +41,22 @@
         <select id="who"></select>
         <label for="why" style="margin-top:14px">Purpose shown to the applicant</label>
         <input id="why" value="Loan application at Bank B">
+        <div class="row" style="margin-top:14px">
+          <div class="grow"><label for="months">History to see</label><select id="months"><option value="12">Last 12 months</option>
+            <option value="24">Last 24 months</option><option value="36" selected>Last 36 months</option><option value="60">Last 60 months</option></select></div>
+          <div class="grow"><label for="checks">Checks this consent allows</label><select id="checks"><option>1</option><option>2</option><option selected>3</option></select></div>
+        </div>
+        <fieldset><legend>Fill the application form from Fayda. The applicant sees each one before agreeing.</legend>
+          <div class="checks" id="fields">
+            <label><input type="checkbox" data-field="name" checked> Full name</label>
+            <label><input type="checkbox" data-field="birthdate" checked> Date of birth</label>
+            <label><input type="checkbox" data-field="gender"> Sex</label>
+            <label><input type="checkbox" data-field="address" checked> Address</label>
+            <label><input type="checkbox" data-field="phone_number"> Phone number</label>
+          </div></fieldset>
         <button id="ask">Ask for consent</button>
         <div id="m1"></div>
+        <div id="rec"></div>
       </div>
 
       <div class="step off" id="s2">
@@ -55,6 +69,11 @@
 
       <div class="step off" id="s3">
         <h3><span class="num">3</span>See the record</h3>
+        <div class="form-box" id="formBox" style="margin:0 0 4px" hidden>
+          <div class="row" style="align-items:center;justify-content:space-between"><b>Application form</b>
+            <button id="fill" class="sm">Fill from Fayda</button></div>
+          <div class="grid2" id="form"></div><div id="m5"></div>
+        </div>
         <div class="row"><button id="check">Run the check</button>
           <button id="nocheck" class="plain" title="Shows that a check is refused without consent">Try without consent</button></div>
         <div id="m3"></div>
@@ -77,7 +96,8 @@
 <script>
 const KEY = { "X-Lender-Key": "demo-key-b", "Content-Type": "application/json" };
 const $ = id => document.getElementById(id);
-let consentId = null, fin = null;
+let consentId = null, fin = null, fields = [];
+const FIELD_NAMES = { name: "Full name", birthdate: "Date of birth", gender: "Sex", address: "Address", phone_number: "Phone number" };
 
 async function call(method, path, body, headers = KEY) {
   const r = await fetch(path, { method, headers, body: body ? JSON.stringify(body) : undefined });
@@ -102,6 +122,7 @@ function reset() {
   consentId = null; enable("s2", false); enable("s3", true);
   ["m1", "m2", "m3"].forEach(m => say(m, ""));
   $("result").innerHTML = ""; $("code").value = ""; $("hist").innerHTML = ""; $("refuse").hidden = true;
+  $("rec").innerHTML = ""; $("formBox").hidden = true; $("form").innerHTML = ""; $("m5").innerHTML = ""; fields = []; $("fill").disabled = false;
   $("screen").innerHTML = '<p class="empty">No messages yet</p>';
   enable("s3", false); stage(0);
 }
@@ -110,8 +131,12 @@ $("who").onchange = reset;
 $("ask").onclick = async () => {
   reset(); fin = $("who").value;
   try {
-    const c = await call("POST", "/v1/consents", { fin, purpose: $("why").value, days: 7 });
-    consentId = c.consent_id;
+    const chosen = [...document.querySelectorAll("#fields input:checked")].map(i => i.dataset.field);
+    const c = await call("POST", "/v1/consents", { fin, purpose: $("why").value, days: 7, history_months: Number($("months").value),
+                                                  max_checks: Number($("checks").value), identity_fields: chosen });
+    consentId = c.consent_id; fields = c.identity_fields;
+    $("rec").innerHTML = `<button id="seeRecord" class="plain sm" style="margin-top:12px">See the signed consent record</button><div id="recOut"></div>`;
+    $("seeRecord").onclick = showRecord;
     $("screen").innerHTML = '<p class="from">FINline · text message</p>';
     bubble(esc(c.demo_message.am)); bubble(esc(c.demo_message.en)); bubble(`Code: <b>${esc(c.demo_code)}</b>`);
     say("m1", "Request sent to the applicant's phone.", true);
@@ -130,8 +155,37 @@ $("confirm").onclick = async () => {
     bubble(esc(reply));
     const ok = reply.startsWith("Agreed");
     say("m2", ok ? "Consent recorded on the applicant's phone. You can run the check." : esc(reply), ok);
-    if (ok) stage(2);
+    if (ok) { stage(2); if (fields.length) $("formBox").hidden = false; }
   } catch (e) { say("m2", esc(e.message), false); }
+};
+
+// The consent as a standard, signed record (finline-consent/1): what the lender keeps with the loan file.
+async function showRecord() {
+  const r = await call("GET", `/v1/consents/${consentId}/record`);
+  const rec = r.record, given = rec.consent_given;
+  $("recOut").innerHTML = `<dl class="kv">
+      <dt>Status now</dt><dd><span class="badge ${r.status === "active" ? "good" : r.status === "pending" ? "fair" : "bad"}">${esc(r.status)}</span></dd>
+      <dt>Who may look</dt><dd>${esc(rec.recipient.name)}</dd>
+      <dt>Purpose</dt><dd>${esc(rec.purpose.text)} <span class="muted">(${esc(rec.purpose.code)})</span></dd>
+      <dt>Data</dt><dd>${rec.data.categories.map(esc).join(", ")}${rec.data.identity_fields.length ? "; from Fayda: " + rec.data.identity_fields.map(f => esc(FIELD_NAMES[f] || f)).join(", ") : ""}</dd>
+      <dt>History</dt><dd>Last ${rec.data.history_months} months</dd>
+      <dt>Checks</dt><dd>${r.checks_used} of ${rec.use.max_checks} used</dd>
+      <dt>Valid until</dt><dd>${esc(rec.valid_until.slice(0, 10))}</dd>
+      <dt>Agreed</dt><dd>${given ? esc(given.at.slice(0, 16).replace("T", " ")) + " · " + esc(given.method.replaceAll("_", " ")) : "not yet"}</dd>
+    </dl>
+    <details class="raw"><summary>Machine-readable record and its signature</summary><pre class="json">${esc(JSON.stringify(rec, null, 2))}</pre>
+      <pre class="json">${esc(r.signed)}</pre><p class="fine">Anyone can check the signature with FINline's public key at ${esc(r.check_key_at)}.</p></details>`;
+}
+
+// Fill the application form from Fayda, as Singapore's Myinfo fills a bank's form from Singpass: once, only what was agreed.
+$("fill").onclick = async () => {
+  try {
+    const d = await call("GET", `/v1/consents/${consentId}/identity`);
+    $("form").innerHTML = fields.map(f => `<div><label>${esc(FIELD_NAMES[f] || f)}</label>
+      <input readonly value="${esc(d.details[f] ?? "")}" placeholder="Not given">${d.details[f] ? '<span class="verified">Verified by Fayda</span>' : ""}</div>`).join("");
+    $("m5").innerHTML = `<p class="fine">${esc(d.note)}</p>`;
+    $("fill").disabled = true;
+  } catch (e) { $("m5").innerHTML = `<div class="msg err">${esc(e.message)}</div>`; }
 };
 
 function render(r) {
@@ -150,6 +204,7 @@ function render(r) {
       <div><dt>Lenders that answered</dt><dd>${r.lenders_answered} of ${r.lenders_asked}</dd></div>
       <div><dt>Data as of</dt><dd>${esc(r.data_as_of)}</dd></div>
       <div><dt>Score model</dt><dd>${esc(r.model)}</dd></div>
+      ${r.consent ? `<div><dt>History used</dt><dd>from ${esc(r.consent.history_from)}</dd></div><div><dt>Checks on this consent</dt><dd>${r.consent.checks_used} of ${r.consent.max_checks}</dd></div>` : ""}
     </dl>
     ${r.band_evidence ? `<p class="fine">When this model was tested, ${r.band_evidence.did_not_repay_per_100} in 100 people in the ${esc(r.band)} band did not repay their next loan. Measured on ${esc(r.band_evidence.measured_on)}</p>` : ""}
     ${r.signals.map(x => `<div class="msg warn">Check: ${esc(x.text)}</div>`).join("")}

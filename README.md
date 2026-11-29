@@ -46,7 +46,7 @@ With no `FINLINE_SECRET` set it starts in demo mode. Open http://127.0.0.1:8000 
 made-up applicants. Interactive API pages are at http://127.0.0.1:8000/docs.
 
 ```bash
-python -m pytest -q          # 189 automated tests
+python -m pytest -q          # 193 automated tests
 python -m finline.backtest  # scoring check on made-up borrowers
 python -m finline.train --help   # fit a scorecard on a lender's real past loans
 python -m finline.bench     # speed: people scored per second
@@ -100,6 +100,8 @@ people who defaulted 2.9 times as often as average.
 | Learning approvals | Built, off by default. A lender that agrees in writing can let up to 10% of weak-band applicants in the FINline group be marked "approve anyway for learning". The score is never changed |
 | Basic-phone menu | Working against the gateway request shape. It answers only a gateway that sends the key in `FINLINE_USSD_KEY`. Not yet connected to a telecom operator |
 | Languages | Done the way telebirr, Singapore (Singpass) and India (Bhashini) do it (`docs/LANGUAGES.md`): a person picks a language once from a menu in each language's own script, the choice is kept, and every screen and the refusal notice come from that language's templates. English is complete and Amharic is a draft. Afaan Oromoo, Tigrinya and Somali have machine drafts from an open model run on our own GPU job (`tools/translate/`), with a glossary first, automatic checks, a translation back into English and a meaning check: 95 of 157 texts in Afaan Oromoo, 85 in Tigrinya and 135 in Somali passed. Drafts show in the demo only. A native speaker approves each text through a checked spreadsheet (`python -m finline.i18n export om`, then `import`) before a real borrower sees it; until then, English. `GET /v1/languages` shows what is waiting |
+| Consent record | Built (0.17): every consent as a signed JSON record (`finline-consent/1`, `docs/CONSENT.md`), checkable offline with FINline's public key, with a live status call. The history window and check limit it states are enforced. Modelled on India's consent artefact and ISO/IEC TS 27560; not certified against either |
+| Forms filled from Fayda | Built (0.17), the way Singapore's Myinfo works. In the demo the details are made up. The real route asks Fayda's own sign-in page (eSignet) for exactly the details a consent names; it is written to eSignet's published claims and tested against a fake eSignet only |
 | Dates | Shown to people in the Ethiopian calendar |
 | Lender that was down | Remembered and retried by `python -m finline.jobs`, run on a timer |
 | Sign-ins | Kept in the database, so a restart does not sign people out. The Fayda number is not stored with them |
@@ -119,6 +121,13 @@ people who defaulted 2.9 times as often as average.
 - Only the person can approve a consent: on the phone menu, or on their own signed-in page. A lender's system
   cannot send the person's code, so "read me your code" fraud has no way in.
 - A consent names one lender and one purpose and lasts at most 30 days. The person can withdraw it.
+- Every consent is a signed, machine-readable record (`docs/CONSENT.md`). It states how far back the history goes
+  (6 to 60 months, 36 unless the lender asks otherwise) and how many checks it allows (at most 3), and the
+  service holds every check to it: loans finished before that window are left out, while a debt still owed always
+  counts. A signed record never proves that a consent is still active; its status is asked for separately.
+- Fayda fills in a lender's form only with the details the consent names and the person agreed to (name, date of
+  birth, sex, address, phone number; never the photo, the fingerprints or the Fayda number). FINline keeps them
+  sealed for at most a day, gives them to the lender once, and deletes them.
 - An alert consent is separate, and off for real people until a lawyer confirms it. It is asked for on its own, says that
   refusing does not affect the loan, lasts at most 12 months, and can be withdrawn at any time. Only a lender that
   already lends to the person may ask for one. It answers at most once a day, with yes/no alerts only (more than

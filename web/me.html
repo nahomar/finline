@@ -95,7 +95,7 @@ const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const fmt = (s, v) => String(s ?? "").replace(/\{(\w+)\}/g, (_, k) => v[k] ?? "");
 const J = { "Content-Type": "application/json" };
-let token = null, locked = false, unlocksAt = null, alertOn = false, W = {}, names = {};   // W: this page's labels in the chosen language (from /v1/labels)
+let token = null, locked = false, unlocksAt = null, alertOn = false, W = {}, names = {}, faydaOn = false;   // W: this page's labels in the chosen language (from /v1/labels)
 const name = id => names[id] || id;
 const STATUS = { normal: "good", settled: "", restructured: "fair", in_collection: "bad", written_off: "bad" };
 async function call(method, path, body, headers = J) {
@@ -139,7 +139,9 @@ async function show() {
         h.event === "check" ? fmt(W.looked_for, { purpose: h.detail.purpose || "" })
         : h.event === "record_verified" ? W.verified_record
         : h.event === "cashflow_viewed" ? W.cashflow_viewed
-        : h.event === "alert_checked" ? W.alert_checked : W.was_refused)}<span class="when">${esc(h.shown)}</span></li>`).join("")
+        : h.event === "alert_checked" ? W.alert_checked
+        : h.event === "identity_given" ? fmt(W.identity_given, { fields: (h.detail.fields || []).map(f => W["field." + f] || f).join(", ") })
+        : W.was_refused)}<span class="when">${esc(h.shown)}</span></li>`).join("")
     : `<li>${esc(W.none)}</li>`;
   $("decisions").innerHTML = p.decisions.map(d => `<li class="who-line"><b>${esc(name(d.lender_id))}</b> · ${esc(
       d.approved ? W.approved : d.lowered_by.length ? fmt(W.refused, { reasons: d.lowered_by.join("; ") }) : W.refused_clean)}<span class="when">${esc(d.shown)}</span>${
@@ -149,10 +151,11 @@ async function show() {
   $("consents").innerHTML = consents.length
     ? consents.map(c => c.status === "pending"
       ? `<li>${esc(c.kind === "alerts" ? fmt(W.asks_alerts, { lender: c.lender, months: c.months }) : fmt(W.asks, { lender: c.lender, purpose: c.purpose }))}
-           <span class="row"><input id="code-${esc(c.consent_id)}" class="code-input" inputmode="numeric" maxlength="6" placeholder="${esc(W.code)}" aria-label="${esc(W.code)}">
-           <button class="sm" data-agree="${esc(c.consent_id)}">${esc(W.agree)}</button>
+           <span class="when">${esc(c.scope_shown)}</span>
+           <span class="row">${c.identity_fields.length && faydaOn ? "" : `<input id="code-${esc(c.consent_id)}" class="code-input" inputmode="numeric" maxlength="6" placeholder="${esc(W.code)}" aria-label="${esc(W.code)}">`}
+           <button class="sm" data-agree="${esc(c.consent_id)}" data-via-fayda="${c.identity_fields.length && faydaOn ? 1 : ""}">${esc(c.identity_fields.length && faydaOn ? W.signin_fayda : W.agree)}</button>
            <button class="plain sm" data-withdraw="${esc(c.consent_id)}">${esc(W.refuse)}</button></span></li>`
-      : `<li>${esc(fmt(W.consent_line, { lender: c.lender, purpose: c.purpose, until: c.until_shown }))}<br><button class="plain sm" data-withdraw="${esc(c.consent_id)}">${esc(W.withdraw)}</button></li>`).join("")
+      : `<li>${esc(fmt(W.consent_line, { lender: c.lender, purpose: c.purpose, until: c.until_shown }))}<span class="when">${esc(c.scope_shown)}</span><button class="plain sm" data-withdraw="${esc(c.consent_id)}">${esc(W.withdraw)}</button></li>`).join("")
     : `<li>${esc(W.no_consents)}</li>`;
   const holders = await call("GET", "/v1/me/holders", null, auth);
   $("holders").innerHTML = (holders.hold_your_records.map(n => `<li>${esc(n)}</li>`).join("") || "<li>–</li>") +
@@ -188,8 +191,11 @@ document.addEventListener("click", async (ev) => {
   const auth = { ...J, Authorization: "Bearer " + token };
   try {
     if (a) {
+      // A request that asks Fayda for details for the lender's form: agree on Fayda's own page, which shows the
+      // person exactly those details (as Singpass does for Myinfo), then come back here signed in.
+      if (a.dataset.viaFayda) { location.href = `/v1/me/fayda/start?consent=${encodeURIComponent(a.dataset.agree)}&language=${$("lang").value}`; return; }
       // Just after "Sign in with Fayda" no code is needed: that sign-in was itself a Fayda check.
-      const code = $("code-" + a.dataset.agree).value.trim() || null;
+      const code = $("code-" + a.dataset.agree)?.value.trim() || null;
       await call("POST", `/v1/me/consents/${encodeURIComponent(a.dataset.agree)}/confirm`, { code }, auth);
       return show();
     }
@@ -254,7 +260,7 @@ $("complainSend").onclick = async () => {
 
 // ---- Sign in with Fayda (eSignet): Fayda sends the person back with a one-use ticket after # -----
 $("fayda").onclick = () => { location.href = "/v1/me/fayda/start?language=" + $("lang").value; };
-call("GET", "/health").then(h => { $("fayda").hidden = !h.fayda_sign_in; });
+call("GET", "/health").then(h => { $("fayda").hidden = !h.fayda_sign_in; faydaOn = !!h.fayda_sign_in; });
 (async () => {
   const hash = new URLSearchParams(location.hash.slice(1));
   if (hash.has("ticket") || hash.has("fayda")) history.replaceState(null, "", location.pathname);
@@ -262,7 +268,12 @@ call("GET", "/health").then(h => { $("fayda").hidden = !h.fayda_sign_in; });
   if (hash.has("ticket")) {
     try {
       token = (await call("POST", "/v1/me/session/ticket", { ticket: hash.get("ticket") })).token;
-      await applyLabels(); await show();
+      await applyLabels();
+      if (hash.get("agree")) {   // back from Fayda's page to agree to this request: no second code needed
+        await call("POST", `/v1/me/consents/${encodeURIComponent(hash.get("agree"))}/confirm`, { code: null },
+                   { ...J, Authorization: "Bearer " + token });
+      }
+      await show();
     } catch (e) { $("msg").innerHTML = `<div class="msg err">${esc(e.message)}</div>`; }
   }
 })();

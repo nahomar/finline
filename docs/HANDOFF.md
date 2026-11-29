@@ -9,7 +9,20 @@ at one lender is shown to the next lender as a score with reasons. Records stay 
 The application answers challenge 03. The same code also carries the measures for challenge 02
 (institutions connect in days) and challenge 01 (failed checks resolved), which is the selling point.
 
-## State today (version 0.16)
+## State today (version 0.17)
+
+Added in 0.17: consent as a standard record, and forms filled from Fayda (193 tests). Every consent is a signed
+JSON record (`finline-consent/1`, `finline/consent_record.py`, `docs/CONSENT.md`) modelled on India's Account
+Aggregator consent and ISO/IEC TS 27560: who may see what, for what, how far back (6 to 60 months), how many
+checks (1 to 3), until when, how to withdraw. It is signed with the same Ed25519 key as wallet records; anyone can
+check it (`POST /v1/consent-records/verify`, which also gives the live status). The service enforces what it says:
+loans finished before the window are left out, debts still owed always count, the check limit is per consent.
+A lender can also ask Fayda to fill in its application form (name, date of birth, sex, address, phone number),
+as Singapore's Myinfo does: the person sees them in the text message and on their page, agrees, and the lender
+collects them once (`GET /v1/consents/{id}/identity`); FINline keeps them sealed (AES-GCM) for at most a day
+(`finline/identity_share.py`). With Sign in with Fayda, eSignet's own page asks for exactly those details. The
+demo uses made-up details (`synth.DEMO_DETAILS`). The demo screen shows the scope choices, the signed record and
+the form; the person's page shows each consent's scope and which details went to whom.
 
 Added in 0.16: one look for every screen (189 tests). `web/assets/finline.css` holds the design (light and dark,
 phone first, Ge'ez fonts listed), `finline.js` draws the score gauge and the reason bars, `mark.svg` is the mark;

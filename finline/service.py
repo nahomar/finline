@@ -23,7 +23,7 @@ from .identity import IdentityProvider, KeyRing, valid_fin
 from .models import Loan
 from .monitor import Signal, record_signals, request_signals
 from .network import Network
-from . import policy
+from . import consent_record, policy
 from .billing import price_for
 from .monitor import amount_signal
 from .score import PointsTable, ScoreModel, ScoreResult
@@ -88,6 +88,8 @@ class FinlineService:
                  challenger2: ScoreModel | None = None) -> None:
         self.store, self.identity = store, identity
         self.keyring = KeyRing(secret)
+        from .identity_share import IdentityShares
+        self.shares = IdentityShares(store.db, self.keyring.secret)
         self._fresh: set[str] = set()   # people already moved to the newest key in this process
         self.lenders: dict[str, LenderConnector] = {}
         self.model: ScoreModel = model or PointsTable()      # the model lenders see ("champion")
@@ -200,7 +202,9 @@ class FinlineService:
 
     # ---- consent -------------------------------------------------------------------
     def request_consent(self, fin: str, lender_id: str, purpose: str, days: int = 7, *,
-                        device_id: str | None = None, phone: str | None = None, kind: str = "application") -> Consent:
+                        device_id: str | None = None, phone: str | None = None, kind: str = "application",
+                        history_months: int = consent_record.DEFAULT_HISTORY_MONTHS, max_checks: int | None = None,
+                        identity_fields: tuple[str, ...] = ()) -> Consent:
         self._require_member(lender_id)
         key = self._key(fin)
         if kind == "alerts":
@@ -226,11 +230,14 @@ class FinlineService:
         self.network.observe(key, device_id=device_id, phone=phone)
         txn_id = self._ask_fayda(self.identity.request_otp, fin)
         try:
-            return self.store.start(key, lender_id, purpose, txn_id, days, kind)
+            return self.store.start(key, lender_id, purpose, txn_id, days, kind, history_months=history_months,
+                                    max_checks=max_checks or self.MAX_CHECKS_PER_CONSENT,
+                                    identity_fields=tuple(identity_fields), max_checks_cap=self.MAX_CHECKS_PER_CONSENT)
         except ValueError as exc:
             raise FinlineError("bad_consent", str(exc)) from exc
 
-    def confirm_consent(self, consent_id: str, fin: str, code: str | None, *, fayda_sign_in: bool = False) -> Consent:
+    def confirm_consent(self, consent_id: str, fin: str, code: str | None, *, fayda_sign_in: bool = False,
+                        details: dict | None = None) -> Consent:
         """The person agrees, with the Fayda code sent for this request. fayda_sign_in=True instead
         means the person signed in on Fayda's own page moments ago (the API checks how recently),
         which is itself a Fayda check, so no second code is asked for."""
@@ -245,6 +252,14 @@ class FinlineService:
                            consent_id=consent.id)
             raise FinlineError("bad_code", "The code did not match.")
         self.store.activate(consent, how="fayda_sign_in" if fayda_sign_in else "code")
+        if consent.identity_fields:   # the lender's form, filled from Fayda (identity_share.py)
+            source = "fayda_sign_in" if details is not None else "fayda"
+            if details is None:
+                ask = getattr(self.identity, "details", None)
+                details = ask(fin, consent.identity_fields) if ask else {}
+            given = self.shares.put(consent, details or {}, source)
+            self.store.log("identity_ready", fin_key=consent.fin_key, lender_id=consent.lender_id, consent_id=consent.id,
+                           detail={"fields": given, "asked": list(consent.identity_fields)})
         return self.store.get(consent_id)  # type: ignore[return-value]
 
     def withdraw_consent(self, consent_id: str, fin: str) -> None:
@@ -253,6 +268,7 @@ class FinlineService:
         if consent is None or consent.fin_key not in keys:
             raise FinlineError("no_consent", "No such consent for this person.")
         self.store.revoke(consent)
+        self.shares.drop(consent.id)   # Fayda details the lender has not collected yet are deleted at once
 
     # ---- the check -----------------------------------------------------------------
     def _collect(self, fin: str, skip: str | None) -> tuple[list[Loan], int, list[str], date | None, list[str]]:
@@ -293,10 +309,8 @@ class FinlineService:
             if (self.MAX_CHECKS_PER_LENDER_30_DAYS is not None and self.store.count_recent(
                     "check_started", lender_id=lender_id, minutes=30 * 24 * 60) >= self.MAX_CHECKS_PER_LENDER_30_DAYS):
                 raise FinlineError("too_many", "This lender has reached its pilot limit of checks for 30 days.")
-            used = self.store.db.execute("SELECT COUNT(*) AS n FROM audit WHERE event = 'check_started' AND consent_id = ?",
-                                         (consent.id,)).fetchone()["n"]
-            if used >= self.MAX_CHECKS_PER_CONSENT:
-                raise FinlineError("consent_used_up", f"One consent allows {self.MAX_CHECKS_PER_CONSENT} checks. "
+            if self.checks_used(consent) >= consent.max_checks:   # what the person agreed to, in the consent record
+                raise FinlineError("consent_used_up", f"This consent allows {consent.max_checks} checks. "
                                       "Ask the person again.")
             self.store.log("check_started", lender_id=lender_id, consent_id=consent.id)
         return self._run_check(fin, key, consent, lender_id, as_of, sim_changed_days, amount_requested, staff)
@@ -334,6 +348,7 @@ class FinlineService:
                 raise FinlineError("too_many", "Alerts can be checked once a day.")
         loans, *_ = self._collect(fin, skip=lender_id)
         day = as_of or date.today()
+        loans = [l for l in loans if consent_record.in_window(l, day, consent.history_months)]
         disputed = {(r["lender_id"], r["loan_id"]) for r in self.store.db.execute(
             "SELECT lender_id, loan_id FROM disputes WHERE fin_key = ? AND status = 'open'", (key,))}
         counted, _ = policy.apply(loans, day, self.forbearance, disputed)
@@ -363,6 +378,8 @@ class FinlineService:
     def _run_check(self, fin, key, consent, lender_id, as_of, sim_changed_days, amount_requested, staff) -> CheckResult:
         loans, asked, failed, oldest, not_asked = self._collect(fin, skip=lender_id)
         day = as_of or date.today()
+        # Only the history the person agreed to share (consent_record.in_window): debts still owed always count
+        loans = [l for l in loans if consent_record.in_window(l, day, consent.history_months)]
         answered_by = sorted({l.lender_id for l in loans})
         disputed = {(r["lender_id"], r["loan_id"]) for r in self.store.db.execute(
             "SELECT lender_id, loan_id FROM disputes WHERE fin_key = ? AND status = 'open'", (key,))}
@@ -371,7 +388,8 @@ class FinlineService:
         detail = {"usable": result.usable, "band": result.band, "score": result.score, "model": result.model,
                   "reasons": [{"code": x.code, "points": x.points} for x in result.reasons],
                   "purpose": consent.purpose, "lenders_answered": asked - len(failed), "answered_by": answered_by,
-                  "price": price_for(amount_requested), "staff": staff, "left_out": left_out}
+                  "price": price_for(amount_requested), "staff": staff, "left_out": left_out,
+                  "history_months": consent.history_months}
         for slot, silent in (("challenger", self.challenger), ("challenger2", self.challenger2)):
             if silent is None:
                 continue
@@ -590,11 +608,44 @@ class FinlineService:
         for c in self.store.consents_for(self._keys(fin)):
             state = "expired" if c.status != "revoked" and c.expires_at <= datetime.now(timezone.utc) else c.status
             out.append({"consent_id": c.id, "lender_id": c.lender_id, "kind": c.kind,
+                        "history_months": c.history_months, "max_checks": c.max_checks,
+                        "checks_used": self.checks_used(c), "identity_fields": list(c.identity_fields),
                         "months": max(1, round((c.expires_at - c.created_at).days / 30)),
                         "lender": getattr(self.lenders.get(c.lender_id), "name", c.lender_id),
                         "purpose": c.purpose, "status": state, "expires_at": c.expires_at.isoformat(),
                         "can_withdraw": state in ("pending", "active")})
         return out
+
+    def identity_for(self, consent_id: str, lender_id: str) -> dict:
+        """The Fayda-verified details for this lender's form, once, under an active consent that names them."""
+        consent = self.store.get(consent_id)
+        if consent is None or consent.lender_id != lender_id or not consent.identity_fields:
+            raise FinlineError("no_details", "This consent does not ask Fayda for any details.")
+        if not consent.is_active():
+            raise FinlineError("consent_inactive", "The consent is not active. Ask the person again.")
+        got = self.shares.take(consent.id, lender_id)
+        if got is None:
+            raise FinlineError("no_details", "No details are waiting for this consent.")
+        if "gone" in got:
+            raise FinlineError("details_gone", "These details were given once already, or were not collected within "
+                               "a day. Ask the person again.")
+        self.store.log("identity_given", fin_key=consent.fin_key, lender_id=lender_id, consent_id=consent.id,
+                       detail={"fields": sorted(got["details"])})
+        return {"consent_id": consent.id, "details": got["details"], "verified_by": "Fayda", "source": got["source"],
+                "asked": list(consent.identity_fields), "missing": [f for f in consent.identity_fields if f not in got["details"]]}
+
+    def checks_used(self, consent: Consent) -> int:
+        return self.store.db.execute("SELECT COUNT(*) AS n FROM audit WHERE event = 'check_started' AND consent_id = ?",
+                                     (consent.id,)).fetchone()["n"]
+
+    def consent_given(self, consent: Consent) -> dict | None:
+        """How and when the person agreed, from the audit trail; None while the request waits."""
+        r = self.store.db.execute("SELECT ts, detail FROM audit WHERE event = 'consent_given' AND consent_id = ? "
+                                  "ORDER BY ts LIMIT 1", (consent.id,)).fetchone()
+        if r is None:
+            return None
+        how = json.loads(r["detail"] or "{}").get("how", "code")
+        return {"method": "fayda_sign_in" if how == "fayda_sign_in" else "fayda_one_time_code", "at": r["ts"]}
 
     def lender_names(self, lender_ids) -> dict[str, str]:
         """Display names of connected lenders; an id the service does not know stays as it is."""

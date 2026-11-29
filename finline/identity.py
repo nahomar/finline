@@ -214,10 +214,17 @@ class MockFayda:
     MAX_ATTEMPTS = 3
     CODE_MINUTES = 10
 
-    def __init__(self, clock=time.monotonic) -> None:
+    def __init__(self, clock=time.monotonic, details_by_fin: dict | None = None) -> None:
         self._pending: dict[str, tuple[str, str, int, float]] = {}  # txn_id -> (fin, code, attempts, expires)
         self._lock = threading.Lock()
         self._clock = clock
+        self._details = details_by_fin or {}   # made-up identity details, demo only (synth.DEMO_DETAILS)
+
+    def details(self, fin: str, fields: tuple[str, ...]) -> dict:
+        """The stand-in's made-up details for a lender's form. A real Fayda gives them only through its own
+        sign-in page (eSignet), where the person chooses what to release."""
+        known = self._details.get(fin, {})
+        return {f: known[f] for f in fields if f in known}
 
     def _forget_expired(self) -> None:
         now = self._clock()
