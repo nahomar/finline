@@ -20,9 +20,9 @@ The language corpora for Tibeb are in `ethioshare-ai/tools/lang-data/SOURCES.md`
 
 | Figure | Value | Date | Source |
 |---|---|---|---|
-| Bank non-performing loans (NPL) | 3.1% (3.9% a year earlier); provisions 80% of NPLs | June 2025 | NBE Financial Stability Report, March 2026, as reported by BusinessDay: https://businessday.ng/africa/article/ethiopian-banks-deliver-biggest-ever-earnings-as-sector-expands/ |
+| Bank non-performing loans (NPL) | 3.1%, under the NBE's 5% maximum; provisions 80% of NPLs; a few banks above 5% | June 2025 | NBE Financial Stability Report, March 2026, printed page 24 (checked against the report itself, 28 November 2026): https://nbe.gov.et/wp-content/uploads/2026/03/FInancial-Stability-Report_MARCH_2026_.pdf |
 | Bank NPL, World Bank series | 5.41% (2020: 3.43%) | 2021 (latest in the series) | https://api.worldbank.org/v2/country/ETH/indicator/FB.AST.NPER.ZS?format=json |
-| Microfinance NPL | 3.3%; 59 MFIs; loans ETB 48.9 bn; deposits ETB 41.8 bn; assets ETB 81.7 bn | June 2025 | NBE FSR March 2026 via Businessfront (secondary): https://businessfront.com/?p=14651 |
+| Microfinance NPL | 3.3%, best in five years (NBE requires under 5%); provisions 77.4%; 59 MFIs; assets ETB 81.7 bn; loans ETB 48.9 bn; deposits ETB 41.8 bn | June 2025 | NBE Financial Stability Report, March 2026, printed pages 25-26 (checked against the report itself) |
 | Adults with an account (Findex) | 48.8% (2021 round: 46.5%); mobile-money account 9.5%; borrowed any money 53.7% | 2024 survey (Findex 2025) | https://api.worldbank.org/v2/country/ETH/indicator/account.t.d?source=28&format=json |
 | Inflation, year on year | 14.6% (food 14.1%, non-food 15.4%) | October 2026 | ESS via Rio Times (one source): https://www.riotimesonline.com/ethiopia-inflation-october-2026/ ; World Bank annual 2025: 13.2% |
 | Exchange rate, USD | buying 161.45, selling 163.07 ETB | 27 November 2026 | NBE API: https://api.nbe.gov.et/api/filter-exchange-rates?date=2026-11-27 |

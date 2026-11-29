@@ -164,6 +164,12 @@ numbers (`POST /v1/lender/calibration`). The scores are cut into ten equal group
 smoothed so a higher score never shows a higher default rate. That lender's checks then use its own
 rates. This is the first place Ethiopian evidence can enter the score's meaning.
 
+For scale: the National Bank reports bad loans (non-performing, 90 days or more overdue) of 3.1% at
+banks and 3.3% at microfinance institutions in June 2025 (Financial Stability Report, March 2026,
+pages 24-26), against its 5% maximum. These are shares of the loans on the books at one date, not the
+share of borrowers who ever default. They are not the same measure as the default rates in the
+studies above (7.7% in the Home Credit study, 21.8% in the Nigerian test), and are lower for that reason.
+
 A suggested limit comes with every check too (`limits.py`): the starter amount with no record, then
 1, 1.5 or 2 times the largest loan repaid in full for the weak, fair and strong bands, cut to what
 the person's income can carry when the lender sends a cash-flow view. A rule a credit officer can
