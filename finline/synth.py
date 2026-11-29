@@ -108,3 +108,33 @@ def demo_people(as_of: date) -> dict[str, dict]:
                                    open_loan("D2", 70, 3000, 3, unpaid_from=2), open_loan("D3", 35, 2000, 2, unpaid_from=1)]},
         "100000000005": {"label": "No loan history anywhere", "loans": []},
     }
+
+
+def demo_payments(as_of: date) -> dict[str, dict]:
+    """Made-up regular payments for the demo people (version 0.18): a made-up electricity company and a made-up
+    Equb. The person with no loans anywhere has a clean record of bills and Equb contributions: the case wider
+    data is for."""
+    from .payments import Payment, PaymentAccount
+
+    def monthly(provider: str, kind: str, ref: str, months: int, amount: float, late: dict[int, int | None] = None):
+        late = late or {}
+        out = []
+        for k in range(months, 0, -1):
+            due = as_of - timedelta(days=30 * k)
+            delay = late.get(k, 0)
+            out.append(Payment(due, amount, None if delay is None else due + timedelta(days=delay)))
+        return PaymentAccount(provider, kind, ref, tuple(out))
+
+    power = {
+        "100000000001": [monthly("provider-power", "electricity", "P-001", 18, 210.0)],
+        "100000000002": [monthly("provider-power", "electricity", "P-002", 12, 340.0, {4: 9})],
+        "100000000003": [monthly("provider-power", "electricity", "P-003", 18, 180.0, {2: 15, 5: 12, 9: 20, 11: None})],
+        "100000000005": [monthly("provider-power", "electricity", "P-005", 18, 150.0)],
+    }
+    equb = {
+        "100000000002": [monthly("provider-equb", "equb", "E-002", 12, 1000.0)],
+        "100000000005": [monthly("provider-equb", "equb", "E-005", 12, 500.0)],
+    }
+    return {"provider-power": {"name": "City Power (made up)", "accounts": power},
+            "provider-equb": {"name": "Merkato Equb (made up)", "accounts": equb}}
+

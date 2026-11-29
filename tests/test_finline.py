@@ -3064,3 +3064,41 @@ def test_fayda_sign_in_asks_only_for_the_details_a_consent_names_and_fills_the_f
     assert c.post(f"/v1/me/consents/{r['consent_id']}/confirm", headers=me, json={}).json()["status"] == "active"
     got = c.get(f"/v1/consents/{r['consent_id']}/identity", headers=B).json()
     assert got["details"] == {"name": "Made Up Person", "birthdate": "1990-01-01"} and got["source"] == "fayda_sign_in"
+
+
+# ================================================================ added with version 0.18: wider data and several servers
+def test_regular_payments_come_only_with_consent_inside_the_window_and_never_change_the_score(client):
+    def run(fin, payments, months=36):
+        r = client.post("/v1/consents", headers=B, json={"fin": fin, "purpose": "Loan application", "history_months": months,
+                                                         "regular_payments": payments}).json()
+        assert client.post("/ussd", json={**MENU, "fin": fin, "text": "1*" + r["demo_code"]}).json()["reply"].startswith("END Agreed")
+        return r, client.post("/v1/checks", headers=B, json={"fin": fin, "consent_id": r["consent_id"]}).json()
+    r, with_p = run(FIN, True)
+    assert r["regular_payments"] and "regular payments, such as bills, rent and Equb" in r["demo_message"]["en"]
+    assert "regular_payments" in client.get(r["consent_record"], headers=B).json()["record"]["data"]["categories"]
+    _, without = run(FIN, False)
+    assert without["regular_payments"] is None                                       # not asked without consent
+    assert (with_p["score"], with_p["band"]) == (without["score"], without["band"])   # beside the score, never in it
+    power = next(k for k in with_p["regular_payments"]["kinds"] if k["kind"] == "electricity")
+    assert power["due"] == power["on_time"] == 18 and power["providers"] == ["City Power (made up)"]
+    _, thin = run("100000000005", True)                                             # no loans anywhere
+    assert thin["usable"] is False and thin["regular_payments"]["on_time_share"] == 1.0
+    assert {k["kind"] for k in thin["regular_payments"]["kinds"]} == {"electricity", "equb"}
+    _, late = run("100000000003", True)
+    late_power = next(k for k in late["regular_payments"]["kinds"] if k["kind"] == "electricity")
+    assert late_power["unpaid"] == 1 and late_power["late"] == 3 and "1 unpaid" in late_power["text"]
+    _, short = run(FIN, True, months=12)                                            # the window applies to payments too
+    assert next(k for k in short["regular_payments"]["kinds"] if k["kind"] == "electricity")["due"] == 12
+    alerts = client.post("/v1/consents", headers=A, json={"fin": FIN, "purpose": "Alerts", "days": 365, "kind": "alerts",
+                                                          "regular_payments": True})
+    assert alerts.status_code == 400                                                 # only an application consent
+
+
+def test_several_servers_share_one_database_without_forking_the_audit_trail(tmp_path):
+    import sys
+    from finline.bench import servers_run
+    # Under FINLINE_TEST_PG the server processes get the real PostgreSQL address (the test setup's redirection
+    # lives in this process only); otherwise one SQLite file shared by all of them.
+    pg = getattr(sys.modules.get("conftest") or sys.modules.get("tests.conftest"), "PG", None)
+    r = servers_run(pg or str(tmp_path / "shared.db"), servers=3, checks=40, workers=4)
+    assert r["checks"] == 120 and r["audit_intact"] and r["audit_entries"] == 120 * 5

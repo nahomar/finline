@@ -9,7 +9,17 @@ at one lender is shown to the next lender as a score with reasons. Records stay 
 The application answers challenge 03. The same code also carries the measures for challenge 02
 (institutions connect in days) and challenge 01 (failed checks resolved), which is the selling point.
 
-## State today (version 0.17)
+## State today (version 0.18)
+
+Added in 0.18: wider data and several servers (195 tests). Payment providers (utilities, Equb platforms, SACCOs,
+schools, landlords: `finline/payments.py`) answer, never ask, when a consent includes regular payments; the lender
+sees, per kind, months covered and payments on time, late and unpaid, beside the score and never in it. In the demo
+a made-up electricity company and a made-up Equb hold histories; the person with no loans now shows 18 of 18 bills
+and 12 of 12 Equb contributions on time. `python -m finline.bench --servers N` runs several server processes on one
+database: the audit trail never forks; 4 processes made about 450 full checks a second, 8 fell to 114 (the one
+database-wide write lock; far above national need, see `docs/AT_SCALE.md`). The test found that servers starting
+together could race to create the same table on PostgreSQL: every table change now takes the database lock. The
+Fayda sign-in state added in 0.17 moved from memory into the database, so any server can finish a sign-in.
 
 Added in 0.17: consent as a standard record, and forms filled from Fayda (193 tests). Every consent is a signed
 JSON record (`finline-consent/1`, `finline/consent_record.py`, `docs/CONSENT.md`) modelled on India's Account

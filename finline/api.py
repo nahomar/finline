@@ -16,7 +16,6 @@ import hmac
 import json
 import logging
 import secrets
-import time
 from urllib.parse import parse_qs, urlencode
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -40,7 +39,8 @@ from .score import band_evidence, load_model
 from .service import CheckResult, FinlineError, FinlineService
 from .sessions import Sessions
 from .identity_share import from_esignet
-from .synth import DEMO_DETAILS, demo_people
+from .payments import InMemoryProvider
+from .synth import DEMO_DETAILS, demo_payments, demo_people
 
 WEB = Path(__file__).resolve().parent.parent / "web"
 SESSION_MINUTES = 10
@@ -61,6 +61,7 @@ class ConsentRequest(BaseModel):
     history_months: int = Field(default=36, ge=6, le=60)              # how far back the record may go
     max_checks: int | None = Field(default=None, ge=1, le=10)         # checks this consent allows (the service caps it)
     identity_fields: list[str] = Field(default_factory=list, max_length=5)   # details Fayda fills in, if the person agrees
+    regular_payments: bool = False                                    # bills, rent, Equb, savings (payments.py), if the person agrees
     device_id: str | None = Field(default=None, max_length=200)   # optional; only a fingerprint is kept
     phone: str | None = Field(default=None, max_length=30)        # optional; only a fingerprint is kept
 
@@ -263,6 +264,8 @@ def scope_text(consent, lang: str, where: str) -> str:
         parts = [t("message.consent_scope", lang, months=consent.history_months, checks=consent.max_checks)]
     else:
         parts = [t("me.scope", lang, months=consent.history_months, checks=consent.max_checks)]
+    if "regular_payments" in consent.extra_data:
+        parts.append(t("message.consent_payments" if where == "message" else "me.scope_payments", lang))
     if consent.identity_fields:
         fields = ", ".join(t(f"field.{f}", lang) for f in consent.identity_fields)
         parts.append(t("message.consent_identity" if where == "message" else "me.scope_identity", lang, fields=fields))
@@ -369,6 +372,8 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
         service.register_lender(InMemoryLender(
             "lender-a", "Digital Lender A", {fin: p["loans"] for fin, p in people.items()}))
         service.register_lender(InMemoryLender("lender-b", "Bank B"))
+        for provider_id, made_up in demo_payments(date.today()).items():   # wider data: made-up payment providers
+            service.register_provider(InMemoryProvider(provider_id, made_up["name"], made_up["accounts"]))
         keys.update({_hash_key("demo-key-a"): "lender-a", _hash_key("demo-key-b"): "lender-b",
                      _hash_key("demo-key-ops"): "service:operator"})
     else:
@@ -387,7 +392,7 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
         if not issuer_pem:
             log.warning("Signed records use a key derived from the secret. Set FINLINE_ISSUER_KEY to an Ed25519 key.")
 
-    app = FastAPI(title="FINline", version="0.17.0")
+    app = FastAPI(title="FINline", version="0.18.0")
     app.state.service, app.state.pilot, app.state.identity, app.state.demo = service, pilot, identity, demo
     app.state.cases, app.state.onboarding, app.state.sessions = cases, onboarding, sessions
     app.state.records, app.state.calibrations, app.state.sign_ins = records, calibrations, sign_ins
@@ -524,13 +529,15 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
             c = service.request_consent(body.fin, lender_id, body.purpose, body.days,
                                         device_id=body.device_id, phone=body.phone, kind=body.kind,
                                         history_months=body.history_months, max_checks=body.max_checks,
-                                        identity_fields=tuple(body.identity_fields))
+                                        identity_fields=tuple(body.identity_fields),
+                                        extra_data=("regular_payments",) if body.regular_payments else ())
         except FinlineError as exc:
             raise fail(exc)
         from .i18n import t
         out = {"consent_id": c.id, "status": c.status, "expires_at": c.expires_at.isoformat(),
                "lender": service.lenders[lender_id].name, "purpose": c.purpose, "history_months": c.history_months,
                "max_checks": c.max_checks, "identity_fields": list(c.identity_fields),
+               "regular_payments": "regular_payments" in c.extra_data,
                "consent_record": f"/v1/consents/{c.id}/record"}
         message = {lang: " ".join([t("message.consent", lang, lender=out["lender"], purpose=c.purpose, days=body.days,
                                      code="{code}"), scope_text(c, lang, "message")]) for lang in ("en", "am")}
@@ -549,6 +556,7 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
         used_model = service.thin_file_model if c.thin_file else service.model
         out = _check_json(c, used_model)
         consent = service.store.get(body.consent_id)
+        out["regular_payments"] = c.payments   # beside the score, never in it (payments.py)
         out["consent"] = {"consent_id": consent.id, "history_months": consent.history_months,
                           "history_from": consent_record.window_start(date.today(), consent.history_months).isoformat(),
                           "checks_used": service.checks_used(consent), "max_checks": consent.max_checks,
@@ -843,8 +851,7 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
         if body.code is None and not fresh:
             raise HTTPException(401, {"code": "code_needed", "message": "Type the code Fayda sent you, or sign in with Fayda again."})
         via_fayda = body.code is None and fresh
-        held = fayda_details.pop(service._key(fin), None) if via_fayda else None   # what Fayda's page released
-        details = held[0] if held and held[1] > time.time() else None
+        details = service.shares.claim(service._key(fin)) if via_fayda else None   # what Fayda's page released
         try:
             c = service.confirm_consent(consent_id, fin, body.code, fayda_sign_in=via_fayda, details=details)
         except FinlineError as exc:
@@ -1319,20 +1326,15 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
         return result
 
     # ---- Sign in with Fayda (eSignet) --------------------------------------------------------
-    fayda_details: dict[str, tuple[dict, float]] = {}   # fin_key -> (details Fayda's page released, until); memory only
-    signin_for: dict[str, tuple[str, float]] = {}        # state -> (consent the sign-in was started for, until)
-
     @app.get("/v1/me/fayda/start")
     def fayda_start(language: str = "am", consent: str = ""):
         """consent: start the sign-in to agree to this request. If it asks Fayda for details for the lender's form,
         Fayda's page asks the person for exactly those, as Singpass does for Myinfo."""
         if esignet is None:
             raise HTTPException(404, {"code": "fayda_sign_in_off", "message": "Sign in with Fayda is not connected yet."})
-        state, nonce, verifier = sign_ins.start()
         wanted = service.store.get(consent) if consent else None
         extra = wanted.identity_fields if wanted is not None and wanted.status == "pending" else ()
-        if wanted is not None:
-            signin_for[state] = (wanted.id, time.time() + 600)
+        state, nonce, verifier = sign_ins.start(consent_id=wanted.id if wanted is not None else None)
         try:
             url = esignet.authorize_url(state, nonce, verifier, ui_locales=f"{language if language in ('am', 'en') else 'am'} en",
                                         extra_claims=extra)
@@ -1347,7 +1349,7 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
         found = sign_ins.take(state) if state else None
         if error or not code or found is None:
             return RedirectResponse("/me#fayda=failed", status_code=302)
-        nonce, verifier = found
+        nonce, verifier, for_consent = found
         try:
             claims = esignet.exchange(code, verifier, nonce)
             fin = esignet.fin(claims)
@@ -1355,13 +1357,12 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
             log.warning("Sign in with Fayda failed: %s", exc)
             return RedirectResponse("/me#fayda=failed", status_code=302)
         store.log("fayda_sign_in", fin_key=service._key(fin))
-        for_consent = signin_for.pop(state, None)
         agree = ""
-        if for_consent and for_consent[1] > time.time():
+        if for_consent:
             details = from_esignet(claims)
-            if details:   # kept in memory only, for the agreement that follows within minutes
-                fayda_details[service._key(fin)] = (details, time.time() + FRESH_SIGN_IN_MINUTES * 60)
-            agree = f"&agree={for_consent[0]}"
+            if details:   # sealed in the database for the agreement that follows within minutes
+                service.shares.hold(service._key(fin), details, FRESH_SIGN_IN_MINUTES)
+            agree = f"&agree={for_consent}"
         # A short one-use ticket in the page address (after #, so it is never sent to a server);
         # the page swaps it at once for a session.
         return RedirectResponse(f"/me#ticket={tickets.start(fin, method='fayda_sign_in')}{agree}", status_code=302)

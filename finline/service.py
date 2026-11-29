@@ -34,6 +34,9 @@ class FinlineError(Exception):
         super().__init__(message)
         self.code, self.message = code, message
 
+    def __reduce__(self):   # so the error survives being passed between processes (several servers, job pools)
+        return (FinlineError, (self.code, self.message))
+
 
 @dataclass(frozen=True)
 class CheckResult:
@@ -46,6 +49,7 @@ class CheckResult:
     left_out: dict | None = None
     not_asked: tuple[str, ...] = ()     # connected lenders never asked, because they have sent no customer list
     thin_file: bool = False             # scored by the thin-file model: the record was too short for the main one
+    payments: dict | None = None        # the regular-payments view, when the consent includes it (payments.py)
 
 
 FORBEARANCE_SCHEMA = """
@@ -92,6 +96,7 @@ class FinlineService:
         self.shares = IdentityShares(store.db, self.keyring.secret)
         self._fresh: set[str] = set()   # people already moved to the newest key in this process
         self.lenders: dict[str, LenderConnector] = {}
+        self.providers: dict = {}   # payment providers: they answer, never ask (payments.py)
         self.model: ScoreModel = model or PointsTable()      # the model lenders see ("champion")
         self.challenger = challenger                          # scored silently and logged, never shown
         # Thin files: the points table needs three instalments due, but most telebirr loans are repaid in one
@@ -109,6 +114,24 @@ class FinlineService:
         store.db.execute("CREATE TABLE IF NOT EXISTS directory_lenders (lender_id TEXT PRIMARY KEY, updated_at TEXT NOT NULL)")
         store.db.execute("CREATE TABLE IF NOT EXISTS retries (consent_id TEXT, lender_id TEXT, since TEXT, "
                          "PRIMARY KEY (consent_id, lender_id))")
+
+    def register_provider(self, provider) -> None:
+        """A payment provider (utility, Equb, SACCO, school): it answers under consents that include
+        regular payments, and never asks (payments.py)."""
+        self.providers[provider.provider_id] = provider
+
+    def _payments(self, fin: str, day: date, months: int) -> dict:
+        from .payments import summarise
+        asked = [(pid, self._pool.submit(p.fetch, fin)) for pid, p in self.providers.items()]
+        deadline, accounts, failed = time.monotonic() + self.FETCH_SECONDS, [], []
+        for pid, answer in asked:
+            try:
+                accounts.extend(answer.result(timeout=max(0.0, deadline - time.monotonic())))
+            except Exception:   # one provider being down must not block the answer
+                failed.append(pid)
+        view = summarise(accounts, day, consent_record.window_start(day, months),
+                         {pid: p.name for pid, p in self.providers.items()})
+        return {**view, "providers_asked": len(asked), "providers_failed": failed}
 
     def register_lender(self, connector: LenderConnector) -> None:
         self.lenders[connector.lender_id] = connector
@@ -204,7 +227,7 @@ class FinlineService:
     def request_consent(self, fin: str, lender_id: str, purpose: str, days: int = 7, *,
                         device_id: str | None = None, phone: str | None = None, kind: str = "application",
                         history_months: int = consent_record.DEFAULT_HISTORY_MONTHS, max_checks: int | None = None,
-                        identity_fields: tuple[str, ...] = ()) -> Consent:
+                        identity_fields: tuple[str, ...] = (), extra_data: tuple[str, ...] = ()) -> Consent:
         self._require_member(lender_id)
         key = self._key(fin)
         if kind == "alerts":
@@ -232,7 +255,8 @@ class FinlineService:
         try:
             return self.store.start(key, lender_id, purpose, txn_id, days, kind, history_months=history_months,
                                     max_checks=max_checks or self.MAX_CHECKS_PER_CONSENT,
-                                    identity_fields=tuple(identity_fields), max_checks_cap=self.MAX_CHECKS_PER_CONSENT)
+                                    identity_fields=tuple(identity_fields), max_checks_cap=self.MAX_CHECKS_PER_CONSENT,
+                                    extra_data=tuple(extra_data))
         except ValueError as exc:
             raise FinlineError("bad_consent", str(exc)) from exc
 
@@ -390,6 +414,10 @@ class FinlineService:
                   "purpose": consent.purpose, "lenders_answered": asked - len(failed), "answered_by": answered_by,
                   "price": price_for(amount_requested), "staff": staff, "left_out": left_out,
                   "history_months": consent.history_months}
+        payments = self._payments(fin, day, consent.history_months) if "regular_payments" in consent.extra_data else None
+        if payments is not None:   # counts only, never amounts or account numbers
+            detail["payments"] = {"due": payments["due"], "on_time": payments["on_time"],
+                                  "kinds": [k["kind"] for k in payments["kinds"]]}
         for slot, silent in (("challenger", self.challenger), ("challenger2", self.challenger2)):
             if silent is None:
                 continue
@@ -412,7 +440,8 @@ class FinlineService:
         signals = tuple(alert + request_signals(self.store, self.keyring.all_keys(fin)) + record_signals(loans, day)
                         + self.network.signals(key, sim_changed_days=sim_changed_days)
                         + amount_signal(result.facts.get("largest_loan_repaid", 0.0), amount_requested))
-        return CheckResult(result, asked, asked - len(failed), tuple(failed), oldest, signals, left_out, tuple(not_asked), thin)
+        return CheckResult(result, asked, asked - len(failed), tuple(failed), oldest, signals, left_out, tuple(not_asked), thin,
+                           payments)
 
     def _score(self, loans: list[Loan], day: date):
         result = self.model.score(loans, day)

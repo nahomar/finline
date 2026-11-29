@@ -31,7 +31,8 @@ CREATE TABLE IF NOT EXISTS consents (
     kind TEXT NOT NULL DEFAULT 'application',
     history_months INTEGER NOT NULL DEFAULT 36,
     max_checks INTEGER NOT NULL DEFAULT 3,
-    identity_fields TEXT NOT NULL DEFAULT ''
+    identity_fields TEXT NOT NULL DEFAULT '',
+    extra_data TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS languages (
     fin_key TEXT PRIMARY KEY,
@@ -114,6 +115,8 @@ HISTORY_MONTHS = (6, 60)          # how far back a lender may ask to see; 36 unl
 # Details a lender may ask Fayda to fill in on its application form, each one agreed by the person.
 # Never the photo or fingerprints, and never the Fayda number itself (the lender already typed it).
 IDENTITY_FIELDS = ("name", "birthdate", "gender", "address", "phone_number")
+# Wider data a lender may ask for on top of the repayment record, each one shown to the person (payments.py).
+EXTRA_DATA = ("regular_payments",)
 
 # A lock lifts only a day after the person asks. Someone who has stolen or swapped the person's SIM
 # could otherwise unlock and borrow in minutes. Locking again during the wait cancels the unlock.
@@ -139,6 +142,7 @@ class Consent:
     history_months: int = 36              # how far back the record may go (consent_record.in_window)
     max_checks: int = 3                   # checks this consent allows in all (application consents)
     identity_fields: tuple[str, ...] = ()  # Fayda-verified details the person agreed to give this lender
+    extra_data: tuple[str, ...] = ()       # wider data the person agreed to share as well (EXTRA_DATA)
 
     def is_active(self, at: datetime | None = None) -> bool:
         return self.status == "active" and (at or now()) < self.expires_at
@@ -171,6 +175,7 @@ class ConsentStore:
         self.db.add_column("consents", "history_months", "INTEGER NOT NULL DEFAULT 36")  # tables made before 0.17
         self.db.add_column("consents", "max_checks", "INTEGER NOT NULL DEFAULT 3")
         self.db.add_column("consents", "identity_fields", "TEXT NOT NULL DEFAULT ''")
+        self.db.add_column("consents", "extra_data", "TEXT NOT NULL DEFAULT ''")   # tables made before 0.18
         self.db.executescript(SCHEMA)
         self._checked: tuple[int, str] | None = None   # last entry the quick check has reached
 
@@ -261,7 +266,7 @@ class ConsentStore:
     # ---- consents ------------------------------------------------------------------
     def start(self, fin_key: str, lender_id: str, purpose: str, txn_id: str, days: int, kind: str = "application", *,
               history_months: int = 36, max_checks: int = MAX_CHECKS, identity_fields: tuple[str, ...] = (),
-              max_checks_cap: int = MAX_CHECKS) -> Consent:
+              max_checks_cap: int = MAX_CHECKS, extra_data: tuple[str, ...] = ()) -> Consent:
         if not purpose.strip():
             raise ValueError("A consent must state its purpose.")
         if kind not in KINDS:
@@ -278,20 +283,26 @@ class ConsentStore:
         if identity_fields and kind != "application":
             raise ValueError("Only an application consent can ask for details from Fayda.")
         fields = tuple(f for f in IDENTITY_FIELDS if f in identity_fields)   # one order, no repeats
+        if set(extra_data) - set(EXTRA_DATA):
+            raise ValueError(f"A consent can add only: {', '.join(EXTRA_DATA)}.")
+        if extra_data and kind != "application":
+            raise ValueError("Only an application consent can add wider data.")
+        extra = tuple(x for x in EXTRA_DATA if x in extra_data)
         created = now()
         consent = Consent(secrets.token_hex(8), fin_key, lender_id, purpose.strip(), txn_id,
                           created, created + timedelta(days=days), "pending", kind, history_months,
-                          max_checks if kind == "application" else 0, fields)
+                          max_checks if kind == "application" else 0, fields, extra)
         self.db.execute(
             "INSERT INTO consents (id, fin_key, lender_id, purpose, txn_id, created_at, expires_at, status, kind, "
-            "history_months, max_checks, identity_fields) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+            "history_months, max_checks, identity_fields, extra_data) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (consent.id, fin_key, lender_id, consent.purpose, txn_id, created.isoformat(),
-             consent.expires_at.isoformat(), "pending", kind, history_months, consent.max_checks, ",".join(fields)),
+             consent.expires_at.isoformat(), "pending", kind, history_months, consent.max_checks, ",".join(fields),
+             ",".join(extra)),
         )
         self.db.commit()
         self.log("consent_requested", fin_key=fin_key, lender_id=lender_id, consent_id=consent.id,
                  detail={"purpose": consent.purpose, "days": days, "kind": kind, "history_months": history_months,
-                         "max_checks": consent.max_checks, "identity_fields": list(fields)})
+                         "max_checks": consent.max_checks, "identity_fields": list(fields), "extra_data": list(extra)})
         return consent
 
     def get(self, consent_id: str) -> Consent | None:
@@ -301,7 +312,8 @@ class ConsentStore:
         return Consent(r["id"], r["fin_key"], r["lender_id"], r["purpose"], r["txn_id"],
                        datetime.fromisoformat(r["created_at"]), datetime.fromisoformat(r["expires_at"]), r["status"],
                        r["kind"], int(r["history_months"]), int(r["max_checks"]),
-                       tuple(f for f in (r["identity_fields"] or "").split(",") if f))
+                       tuple(f for f in (r["identity_fields"] or "").split(",") if f),
+                       tuple(x for x in (r["extra_data"] or "").split(",") if x))
 
     def _set_status(self, consent_id: str, status: str) -> None:
         self.db.execute("UPDATE consents SET status = ? WHERE id = ?", (status, consent_id))

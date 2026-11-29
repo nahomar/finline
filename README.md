@@ -46,12 +46,13 @@ With no `FINLINE_SECRET` set it starts in demo mode. Open http://127.0.0.1:8000 
 made-up applicants. Interactive API pages are at http://127.0.0.1:8000/docs.
 
 ```bash
-python -m pytest -q          # 193 automated tests
+python -m pytest -q          # 195 automated tests
 python -m finline.backtest  # scoring check on made-up borrowers
 python -m finline.train --help   # fit a scorecard on a lender's real past loans
 python -m finline.bench     # speed: people scored per second
 python -m finline.bench --service [--db postgresql://...]   # speed of a whole check, with the database
 python -m finline.bench --scale   # every model at national size: cores needed for 1 billion transactions a day
+python -m finline.bench --servers 4 --db embedded   # several server processes sharing one PostgreSQL
 FINLINE_TEST_PG=embedded python -m pytest -q   # every test again on PostgreSQL (pip install pgserver)
 python -m finline.study <folder> out.json   # the large real-data study
 ```
@@ -102,6 +103,8 @@ people who defaulted 2.9 times as often as average.
 | Languages | Done the way telebirr, Singapore (Singpass) and India (Bhashini) do it (`docs/LANGUAGES.md`): a person picks a language once from a menu in each language's own script, the choice is kept, and every screen and the refusal notice come from that language's templates. English is complete and Amharic is a draft. Afaan Oromoo, Tigrinya and Somali have machine drafts from an open model run on our own GPU job (`tools/translate/`), with a glossary first, automatic checks, a translation back into English and a meaning check: 95 of 157 texts in Afaan Oromoo, 85 in Tigrinya and 135 in Somali passed. Drafts show in the demo only. A native speaker approves each text through a checked spreadsheet (`python -m finline.i18n export om`, then `import`) before a real borrower sees it; until then, English. `GET /v1/languages` shows what is waiting |
 | Consent record | Built (0.17): every consent as a signed JSON record (`finline-consent/1`, `docs/CONSENT.md`), checkable offline with FINline's public key, with a live status call. The history window and check limit it states are enforced. Modelled on India's consent artefact and ISO/IEC TS 27560; not certified against either |
 | Forms filled from Fayda | Built (0.17), the way Singapore's Myinfo works. In the demo the details are made up. The real route asks Fayda's own sign-in page (eSignet) for exactly the details a consent names; it is written to eSignet's published claims and tested against a fake eSignet only |
+| Wider data: regular payments | Built (0.18): utilities, Equb platforms, SACCOs, schools and landlords can answer as payment providers (`finline/payments.py`) under a consent that includes regular payments; the lender sees months covered and payments on time, late and unpaid, per kind, beside the score. Two made-up providers in the demo; no real provider connected and no HTTP provider connector yet |
+| Several servers | Measured (0.18): several server processes sharing one PostgreSQL never fork the audit trail; 4 processes on one MacBook made about 450 full checks a second. All sign-in state, including Fayda's released details, is in the database. Beyond about 4 servers the one database-wide write lock is the limit (`docs/AT_SCALE.md`) |
 | Dates | Shown to people in the Ethiopian calendar |
 | Lender that was down | Remembered and retried by `python -m finline.jobs`, run on a timer |
 | Sign-ins | Kept in the database, so a restart does not sign people out. The Fayda number is not stored with them |
@@ -147,6 +150,9 @@ people who defaulted 2.9 times as often as average.
   loan (Art. 8.1); it does not replace it.
 - The score uses repayment facts only: no gender, ethnicity, religion, contacts or location.
 - A loan the person guarantees is someone else's: it never changes their score. The lender is told if it is overdue.
+- Regular payments that are not loans (bills, rent, Equb, savings, school fees) are fetched only when the consent
+  includes them, only inside its history window, and are shown beside the score, never in it, until a model using
+  them has been tested on real repayment outcomes. Payment providers answer; they never ask.
 - The cash-flow view is separate from the score and never changes it. It reads only dates, amounts, balances and a
   few neutral kinds; descriptions and names are dropped on arrival, and the statement is not kept.
 - A signed record holds no Fayda number. The person chooses which facts to show, can stop it working, and sees every

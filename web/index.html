@@ -54,6 +54,8 @@
             <label><input type="checkbox" data-field="address" checked> Address</label>
             <label><input type="checkbox" data-field="phone_number"> Phone number</label>
           </div></fieldset>
+        <fieldset><legend>Wider data, shown beside the score and never in it</legend>
+          <div class="checks"><label><input type="checkbox" id="payments" checked> Regular payments: bills, rent, Equb, savings</label></div></fieldset>
         <button id="ask">Ask for consent</button>
         <div id="m1"></div>
         <div id="rec"></div>
@@ -133,7 +135,8 @@ $("ask").onclick = async () => {
   try {
     const chosen = [...document.querySelectorAll("#fields input:checked")].map(i => i.dataset.field);
     const c = await call("POST", "/v1/consents", { fin, purpose: $("why").value, days: 7, history_months: Number($("months").value),
-                                                  max_checks: Number($("checks").value), identity_fields: chosen });
+                                                  max_checks: Number($("checks").value), identity_fields: chosen,
+                                                  regular_payments: $("payments").checked });
     consentId = c.consent_id; fields = c.identity_fields;
     $("rec").innerHTML = `<button id="seeRecord" class="plain sm" style="margin-top:12px">See the signed consent record</button><div id="recOut"></div>`;
     $("seeRecord").onclick = showRecord;
@@ -188,10 +191,22 @@ $("fill").onclick = async () => {
   } catch (e) { $("m5").innerHTML = `<div class="msg err">${esc(e.message)}</div>`; }
 };
 
+// Regular payments that are not loans (payments.py): beside the score, never in it.
+function paymentsView(p) {
+  if (!p) return "";
+  if (!p.kinds.length) return `<div class="msg info">No regular payments found for this person at the connected providers.</div>`;
+  return `<div class="form-box"><b>Regular payments</b> <span class="muted">since ${esc(p.from)}</span>
+    <ul class="reasons" style="margin-top:8px">${p.kinds.map(k => {
+      const share = k.due ? k.on_time / k.due : 0;
+      return `<li class="${share >= 0.9 ? "up" : "down"}"><span>${esc(k.text)} <span class="muted">· ${k.providers.map(esc).join(", ")}</span></span>
+        <span class="pts ${share >= 0.9 ? "up" : "down"}">${Math.round(100 * share)}%</span><span class="bar"><i style="width:${Math.round(100 * share)}%"></i></span></li>`;
+    }).join("")}</ul><p class="fine">${esc(p.note)}</p></div>`;
+}
+
 function render(r) {
   $("refuse").hidden = false;
   if (!r.usable) {
-    $("result").innerHTML = `<div class="msg warn">${esc(r.note)}</div>`;
+    $("result").innerHTML = `<div class="msg warn">${esc(r.note)}</div>${paymentsView(r.regular_payments)}`;
     return;
   }
   $("result").innerHTML = `
@@ -206,6 +221,7 @@ function render(r) {
       <div><dt>Score model</dt><dd>${esc(r.model)}</dd></div>
       ${r.consent ? `<div><dt>History used</dt><dd>from ${esc(r.consent.history_from)}</dd></div><div><dt>Checks on this consent</dt><dd>${r.consent.checks_used} of ${r.consent.max_checks}</dd></div>` : ""}
     </dl>
+    ${paymentsView(r.regular_payments)}
     ${r.band_evidence ? `<p class="fine">When this model was tested, ${r.band_evidence.did_not_repay_per_100} in 100 people in the ${esc(r.band)} band did not repay their next loan. Measured on ${esc(r.band_evidence.measured_on)}</p>` : ""}
     ${r.signals.map(x => `<div class="msg warn">Check: ${esc(x.text)}</div>`).join("")}
     <p class="fine">${esc(r.advice_only)}</p>`;

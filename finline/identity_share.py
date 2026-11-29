@@ -37,6 +37,11 @@ CREATE TABLE IF NOT EXISTS identity_shares (
     expires_at TEXT NOT NULL,
     given_at TEXT
 );
+CREATE TABLE IF NOT EXISTS fayda_released (
+    fin_key TEXT PRIMARY KEY,
+    sealed TEXT NOT NULL,
+    expires_at TEXT NOT NULL
+);
 """
 
 
@@ -102,6 +107,24 @@ class IdentityShares:
         self.db.commit()
         return {"details": details, "source": r["source"], "made_at": r["made_at"]}
 
+    def hold(self, fin_key: str, details: dict, minutes: int) -> None:
+        """Details Fayda's sign-in page just released, sealed, for the agreement that follows within minutes.
+        In the database, not in one server's memory, so any server can finish the agreement."""
+        until = (_now() + timedelta(minutes=minutes)).isoformat()
+        self.db.execute("INSERT INTO fayda_released (fin_key, sealed, expires_at) VALUES (?,?,?) ON CONFLICT (fin_key) "
+                        "DO UPDATE SET sealed = excluded.sealed, expires_at = excluded.expires_at",
+                        (fin_key, self._seal(fin_key, details), until))
+        self.db.commit()
+
+    def claim(self, fin_key: str) -> dict | None:
+        """Take (and delete) what Fayda's page released for this person, if it has not expired."""
+        with self.db.transaction():
+            r = self.db.execute("SELECT sealed, expires_at FROM fayda_released WHERE fin_key = ?", (fin_key,)).fetchone()
+            self.db.execute("DELETE FROM fayda_released WHERE fin_key = ?", (fin_key,))
+        if r is None or datetime.fromisoformat(r["expires_at"]) <= _now():
+            return None
+        return self._open(fin_key, r["sealed"])
+
     def drop(self, consent_id: str) -> None:
         """The person withdrew before the lender collected them: delete the sealed copy at once."""
         self.db.execute("UPDATE identity_shares SET sealed = NULL WHERE consent_id = ? AND given_at IS NULL", (consent_id,))
@@ -110,5 +133,7 @@ class IdentityShares:
     def purge_expired(self) -> int:
         cur = self.db.execute("UPDATE identity_shares SET sealed = NULL WHERE sealed IS NOT NULL AND expires_at <= ?",
                               (_now().isoformat(),))
+        gone = getattr(cur, "rowcount", 0) or 0
+        cur = self.db.execute("DELETE FROM fayda_released WHERE expires_at <= ?", (_now().isoformat(),))
         self.db.commit()
-        return getattr(cur, "rowcount", 0) or 0
+        return gone + (getattr(cur, "rowcount", 0) or 0)

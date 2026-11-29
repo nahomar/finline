@@ -62,7 +62,7 @@ def build(consent, *, lender_name: str, issuer_url: str, given: dict | None) -> 
         "recipient": {"id": consent.lender_id, "name": lender_name},
         "kind": kind,
         "purpose": {**PURPOSE[kind], "text": consent.purpose},
-        "data": {"categories": list(DATA[kind]), "history_months": consent.history_months,
+        "data": {"categories": list(DATA[kind]) + list(consent.extra_data), "history_months": consent.history_months,
                  "identity_fields": list(consent.identity_fields)},
         "use": {"max_checks": consent.max_checks if kind == "application" else None, "rule": USE[kind]},
         "requested_at": consent.created_at.isoformat(),

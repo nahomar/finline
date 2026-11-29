@@ -38,7 +38,8 @@ CREATE TABLE IF NOT EXISTS fayda_sign_ins (
     state_hash TEXT PRIMARY KEY,
     nonce TEXT NOT NULL,
     verifier TEXT NOT NULL,
-    expires_at TEXT NOT NULL
+    expires_at TEXT NOT NULL,
+    consent_id TEXT
 );
 """
 STATE_MINUTES = 10
@@ -194,23 +195,27 @@ class SignIns:
 
     def __init__(self, db: "str | Database") -> None:
         self.db = connect(db)
+        self.db.add_column("fayda_sign_ins", "consent_id", "TEXT")   # tables made before 0.18
         self.db.executescript(SCHEMA)
 
-    def start(self) -> tuple[str, str, str]:
+    def start(self, consent_id: str | None = None) -> tuple[str, str, str]:
+        """consent_id: the request the person started this sign-in to agree to (kept in the database, so any
+        server can finish the sign-in)."""
         state, nonce, verifier = secrets.token_urlsafe(24), secrets.token_urlsafe(24), secrets.token_urlsafe(48)
         until = (datetime.now(timezone.utc) + timedelta(minutes=STATE_MINUTES)).isoformat()
-        self.db.execute("INSERT INTO fayda_sign_ins VALUES (?,?,?,?)",
-                        (hashlib.sha256(state.encode()).hexdigest(), nonce, verifier, until))
+        self.db.execute("INSERT INTO fayda_sign_ins (state_hash, nonce, verifier, expires_at, consent_id) VALUES (?,?,?,?,?)",
+                        (hashlib.sha256(state.encode()).hexdigest(), nonce, verifier, until, consent_id))
         return state, nonce, verifier
 
-    def take(self, state: str) -> tuple[str, str] | None:
+    def take(self, state: str) -> tuple[str, str, str | None] | None:
         h = hashlib.sha256(state.encode()).hexdigest()
         with self.db.transaction():
-            r = self.db.execute("SELECT nonce, verifier, expires_at FROM fayda_sign_ins WHERE state_hash = ?", (h,)).fetchone()
+            r = self.db.execute("SELECT nonce, verifier, expires_at, consent_id FROM fayda_sign_ins WHERE state_hash = ?",
+                                (h,)).fetchone()
             self.db.execute("DELETE FROM fayda_sign_ins WHERE state_hash = ?", (h,))
         if r is None or r["expires_at"] <= datetime.now(timezone.utc).isoformat():
             return None
-        return r["nonce"], r["verifier"]
+        return r["nonce"], r["verifier"], r["consent_id"]
 
     def purge(self) -> int:
         return self.db.execute("DELETE FROM fayda_sign_ins WHERE expires_at <= ?",

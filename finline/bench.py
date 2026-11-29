@@ -9,6 +9,7 @@
         processor cores a billion transactions and 100 million people a day would need.
 
     python -m finline.bench --service [--db PATH_OR_POSTGRESQL_URL] [--checks 2000] [--workers 8]
+    python -m finline.bench --servers 4 [--db embedded|PATH|URL] [--checks 500]   several server processes, one database
         The whole path a lender's check takes: consent request, the person's approval, the check
         (lenders asked, rules, score, warnings, audit entries), with several checks at once. This is
         what a lender would see, and it includes the database. Default database: a SQLite file.
@@ -98,7 +99,8 @@ def scale_run(people: int = 50_000, seed: int = 5) -> dict:
     }
 
 
-def service_run(db: str | None = None, checks: int = 2000, workers: int = 8) -> dict:
+def service_run(db: str | None = None, checks: int = 2000, workers: int = 8, *, fin_prefix: str = "3",
+                verify: bool = True) -> dict:
     """End-to-end checks against the service, `workers` at a time."""
     from .connectors import InMemoryLender
     from .consent import ConsentStore
@@ -112,7 +114,7 @@ def service_run(db: str | None = None, checks: int = 2000, workers: int = 8) -> 
     service = FinlineService(store, identity, keyring)
     service.MAX_CHECKS_PER_LENDER_PER_HOUR = 10 ** 9
     people = make_people(checks, as_of, seed=5)
-    fins = [f"3{i:011d}" for i in range(checks)]
+    fins = [f"{fin_prefix}{i:0{12 - len(fin_prefix)}d}" for i in range(checks)]   # always 12 digits
     service.register_lender(InMemoryLender("lender-a", "A", {f: list(p.loans) for f, p in zip(fins, people)}))
     service.register_lender(InMemoryLender("lender-b", "B"))
 
@@ -123,15 +125,53 @@ def service_run(db: str | None = None, checks: int = 2000, workers: int = 8) -> 
         service.check(fin, "lender-b", c.id, as_of=as_of)
         return time.perf_counter() - t0
 
-    t0 = time.perf_counter()
+    started, t0 = time.time(), time.perf_counter()
     with ThreadPoolExecutor(workers) as pool:
         latencies = sorted(pool.map(one, fins))
-    secs = time.perf_counter() - t0
+    secs, ended = time.perf_counter() - t0, time.time()
     q = lambda p: round(1000 * latencies[min(len(latencies) - 1, int(p * len(latencies)))], 1)
     return {"database": store.db.kind, "checks": checks, "workers": workers, "seconds": round(secs, 2),
             "full_checks_per_second": round(checks / secs, 1),
             "check_ms": {"median": round(1000 * statistics.median(latencies), 1), "p95": q(0.95), "p99": q(0.99)},
-            "audit_intact": store.verify_audit_chain()}
+            "audit_intact": store.verify_audit_chain() if verify else None, "started": started, "ended": ended,
+            "latencies": latencies if not verify else None}
+
+
+def _one_server(job: tuple) -> dict:
+    db, index, checks, workers = job
+    return service_run(db, checks, workers, fin_prefix=f"{40 + index:02d}", verify=False)
+
+
+def servers_run(db: str | None = None, servers: int = 4, checks: int = 500, workers: int = 8) -> dict:
+    """Several server processes sharing one database, as app servers behind a load balancer would. Each process
+    builds its own service and makes `checks` full checks for its own made-up people; afterwards the whole
+    audit trail is checked, to show that writers in separate processes never fork the chain.
+    db="embedded" starts a throwaway PostgreSQL (needs `pip install pgserver`)."""
+    import multiprocessing as mp
+    from .consent import ConsentStore
+    from .identity import KeyRing
+    server = None
+    if db == "embedded":
+        import pgserver
+        server = pgserver.get_server(tempfile.mkdtemp(prefix="finline-bench-pg-"), cleanup_mode="delete")
+        db = server.get_uri()
+    db = db or tempfile.mktemp(suffix=".db", prefix="finline-bench-")
+    ConsentStore(db, chain_key=KeyRing("bench-secret").audit_key())     # tables made once, before the servers start
+    with mp.get_context("spawn").Pool(servers) as pool:
+        parts = pool.map(_one_server, [(db, i, checks, workers) for i in range(servers)])
+    secs = max(p["ended"] for p in parts) - min(p["started"] for p in parts)
+    latencies = sorted(x for p in parts for x in p["latencies"])
+    q = lambda f: round(1000 * latencies[min(len(latencies) - 1, int(f * len(latencies)))], 1)
+    store = ConsentStore(db, chain_key=KeyRing("bench-secret").audit_key())
+    out = {"database": store.db.kind, "servers": servers, "checks": servers * checks, "workers_per_server": workers,
+           "seconds": round(secs, 2), "full_checks_per_second": round(servers * checks / secs, 1),
+           "per_server": [p["full_checks_per_second"] for p in parts],
+           "check_ms": {"median": round(1000 * statistics.median(latencies), 1), "p95": q(0.95), "p99": q(0.99)},
+           "audit_entries": store.db.execute("SELECT COUNT(*) AS n FROM audit").fetchone()["n"],
+           "audit_intact": store.verify_audit_chain()}
+    if server is not None:
+        server.cleanup()
+    return out
 
 
 if __name__ == "__main__":
@@ -139,6 +179,11 @@ if __name__ == "__main__":
     if "--scale" in args:
         n = int(args[args.index("--people") + 1]) if "--people" in args else 50_000
         print(json.dumps(scale_run(n), indent=1))
+        sys.exit(0)
+    if "--servers" in args:
+        opt = lambda name, default: args[args.index(name) + 1] if name in args else default
+        r = servers_run(opt("--db", None), int(opt("--servers", 4)), int(opt("--checks", 500)), int(opt("--workers", 8)))
+        print(json.dumps(r, indent=1))
         sys.exit(0)
     if "--service" in args:
         opt = lambda name, default: args[args.index(name) + 1] if name in args else default

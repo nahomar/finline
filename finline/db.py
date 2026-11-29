@@ -226,6 +226,11 @@ class PgDatabase(Database):
             cur.execute(sql)
 
     def execute(self, sql: str, params: Sequence[Any] = ()) -> Rows:
+        if self._depth == 0 and sql.lstrip().upper().startswith(("CREATE", "ALTER")):
+            # Several servers starting together must not create the same table at the same moment: PostgreSQL's
+            # IF NOT EXISTS is not safe against that race, so schema changes take the write lock too.
+            with self.transaction():
+                return self.execute(sql, params)
         with self._lock:
             with self._conn.cursor() as cur:
                 if sql.lstrip().upper().startswith(("CREATE", "ALTER")):
@@ -294,7 +299,7 @@ class PgDatabase(Database):
                     self.execute(f"DELETE FROM {table} WHERE ctid = ?::tid", (r["id"],))
 
     def add_column(self, table: str, column: str, declaration: str) -> None:
-        with self._lock:
+        with self.transaction():   # look and add as one step, so two servers starting together cannot both add it
             have = {r["name"] for r in self.execute(
                 "SELECT column_name AS name FROM information_schema.columns WHERE table_schema = current_schema() "
                 "AND table_name = ?", (table,))}
