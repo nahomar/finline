@@ -639,6 +639,7 @@ class FinlineService:
             out.append({"consent_id": c.id, "lender_id": c.lender_id, "kind": c.kind,
                         "history_months": c.history_months, "max_checks": c.max_checks,
                         "checks_used": self.checks_used(c), "identity_fields": list(c.identity_fields),
+                        "extra_data": list(c.extra_data),
                         "months": max(1, round((c.expires_at - c.created_at).days / 30)),
                         "lender": getattr(self.lenders.get(c.lender_id), "name", c.lender_id),
                         "purpose": c.purpose, "status": state, "expires_at": c.expires_at.isoformat(),

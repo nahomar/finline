@@ -3189,6 +3189,7 @@ def test_fayda_sign_in_returns_to_the_page_it_started_from_and_dates_are_ethiopi
     r = c.post("/v1/consents", headers=B, json={"fin": FIN, "purpose": "Loan application"}).json()
     waiting = next(x for x in c.get("/v1/me/consents", headers=me).json() if x["consent_id"] == r["consent_id"])
     assert waiting["demo_code"] == r["demo_code"]                                         # demo only
+    assert waiting["extra_data"] == [] and waiting["history_months"] and waiting["max_checks"]   # the app lists each one
     mock = MockFayda()
     real = TestClient(create_app(demo=False, secret="s", lender_keys={"k": "lender-b"}, identity=mock,
                                  lenders=[InMemoryLender("lender-b", "Bank B")]))

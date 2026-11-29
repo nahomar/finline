@@ -9,7 +9,15 @@ at one lender is shown to the next lender as a score with reasons. Records stay 
 The application answers challenge 03. The same code also carries the measures for challenge 02
 (institutions connect in days) and challenge 01 (failed checks resolved), which is the selling point.
 
-## State today (version 0.19)
+## State today (version 0.20)
+
+Changed in 0.20: the borrower app (`/app`) redesigned to look and work like the phone payment apps people in
+Ethiopia already use. A green header shows the score as a payment app shows a balance, with a button to hide it;
+one tap on a gold bar opens a waiting request; six service tiles; plain lists with hairlines instead of cards.
+A request reads as short labelled lines (for, loans it sees, checks, also, from Fayda), the code goes in six
+boxes, and Refuse and Agree sit side by side. The demo opens in Amharic, with English one tap away in the header.
+Bigger type, Ethiopian dates in lists, no web fonts or images. 23 new `app.*` labels (English and draft Amharic).
+Not yet: testing with real borrowers on low-cost Android phones.
 
 Added in 0.19: the product screens (198 tests). `/app` is the borrower app, phone first (Home, Requests, Activity,
 Loans, More), every word from the translation tables (64 new `app.*` keys, English and draft Amharic); requests show
