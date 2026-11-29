@@ -91,18 +91,55 @@ td { padding: 5px 6px; border-bottom: 1px solid var(--line); vertical-align: top
 .mono { font-family: var(--mono); }
 .good { color: var(--em); font-weight: 700; }
 
-/* basic phone */
-.fp { position: absolute; width: 132px; height: 246px; background: #1b2433; border-radius: 22px 22px 26px 26px; padding: 16px 10px 0; z-index: 1;
-  box-shadow: 0 12px 24px -16px rgba(14, 26, 43, .7), inset 0 0 0 2px #2a3547; }
-.fp::before { content: ""; position: absolute; left: 50%; top: 7px; width: 30px; height: 3px; margin-left: -15px; border-radius: 2px; background: #3a4659; }
-.scr { height: 128px; background: #eef2f6; border-radius: 5px; padding: 6px 7px; font-size: 8.6px; line-height: 1.32; color: #0e1a2b;
-  overflow: hidden; white-space: pre-line; border: 2px solid #0d131d; position: relative; }
+/* basic phone: a real feature phone, drawn in CSS */
+.fp { position: absolute; width: 132px; height: 246px; z-index: 1; border-radius: 24px 24px 30px 30px; padding: 0 9px;
+  background: linear-gradient(160deg, #3b414b 0%, #23272e 38%, #15181d 100%); overflow: hidden;
+  box-shadow: 0 14px 26px -14px rgba(14, 26, 43, .75), inset 0 1px 0 rgba(255,255,255,.18), inset 0 0 0 1.5px #0c0e12; }
+.fp-ear { width: 28px; height: 3px; border-radius: 3px; background: #0b0d11; margin: 6px auto 4px; box-shadow: 0 1px 0 rgba(255,255,255,.08); }
+.fp-bezel { background: #07090c; border-radius: 6px; padding: 3px; box-shadow: inset 0 0 0 1px #1f242c; }
+.fp-lcd { background: #fbfcfe; border-radius: 3px; overflow: hidden; display: flex; flex-direction: column; height: 128px; }
+.fp-status { display: flex; align-items: center; justify-content: space-between; height: 11px; padding: 0 4px; background: #0b2545; color: #fff;
+  font: 600 6.4px/11px var(--font); }
+.fp-status .sig { display: flex; align-items: flex-end; gap: 1px; height: 6px; }
+.fp-status .sig i { display: block; width: 1.6px; background: #fff; }
+.fp-status .sig i:nth-child(1) { height: 2px; } .fp-status .sig i:nth-child(2) { height: 3.4px; } .fp-status .sig i:nth-child(3) { height: 4.8px; } .fp-status .sig i:nth-child(4) { height: 6px; }
+.fp-status .bat { width: 10px; height: 5px; border: 1px solid #fff; border-radius: 1px; position: relative; padding: .6px; }
+.fp-status .bat::after { content: ""; position: absolute; right: -2.4px; top: 1.2px; width: 1.4px; height: 2px; background: #fff; }
+.fp-status .bat i { display: block; width: 70%; height: 100%; background: #6fe0a8; }
+.fp-title { height: 12px; padding: 0 5px; background: #e6edf6; color: #0b2545; font: 750 6.8px/12px var(--font); border-bottom: 1px solid #cfd9e6; letter-spacing: .02em; }
+.scr { flex: 1; padding: 3px 5px 3px; font-size: 7.6px; line-height: 1.3; color: #0e1a2b; overflow: hidden; white-space: pre-line; position: relative; background: #fff; }
 .scr .ln { display: block; }
-.scr .rp { position: absolute; left: 6px; right: 6px; bottom: 5px; height: 15px; border: 1px solid #8a99ad; border-radius: 3px; background: #fff;
-  font: 600 8.5px/13px var(--mono); padding: 0 4px; color: #0e1a2b; }
-.keys { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px 6px; margin-top: 9px; padding: 0 4px; }
-.keys span { height: 13px; border-radius: 6px; background: #2c3749; color: #9fb0c6; font-size: 7px; line-height: 13px; text-align: center; }
-.keys .soft { background: #344156; }
+.scr .rp { position: absolute; left: 5px; right: 5px; bottom: 3px; height: 13px; border: 1px solid #7d8fa6; border-radius: 2px; background: #fff;
+  font: 650 8px/11px var(--mono); padding: 0 4px; color: #0e1a2b; }
+.scr .rp::after { content: ""; display: inline-block; width: 1px; height: 8px; background: #0b2545; margin-left: 2px; vertical-align: -1px; }
+.fp-soft { display: flex; justify-content: space-between; height: 12px; padding: 0 5px; background: #e6edf6; border-top: 1px solid #cfd9e6;
+  font: 700 6.8px/12px var(--font); color: #0b2545; }
+.fp-nav { display: grid; grid-template-columns: 1fr 34px 1fr; grid-template-rows: 10px 10px; gap: 3px 6px; margin: 5px 2px 4px; align-items: center; }
+.fp-nav .sk { height: 7px; border-radius: 4px; background: #4a515c; box-shadow: inset 0 1px 0 rgba(255,255,255,.12); }
+.fp-nav .dpad { grid-row: 1 / span 2; grid-column: 2; width: 34px; height: 23px; border-radius: 50%; background: #2f343c;
+  box-shadow: inset 0 0 0 1.5px #464c56, inset 0 2px 3px rgba(255,255,255,.08); display: grid; place-items: center; }
+.fp-nav .dpad b { width: 14px; height: 10px; border-radius: 4px; background: #555c67; color: #e6ecf3; font: 700 5px/10px var(--font); text-align: center; }
+.fp-nav .call { grid-column: 1; grid-row: 2; height: 8px; border-radius: 4px; background: #1f9d5c; }
+.fp-nav .end { grid-column: 3; grid-row: 2; height: 8px; border-radius: 4px; background: #d23b3b; }
+.fp-keys { display: grid; grid-template-columns: repeat(3, 1fr); gap: 2px 5px; padding: 0 2px; }
+.fp-keys span { height: 12px; border-radius: 5px; background: linear-gradient(#3a4049, #2b3038); box-shadow: inset 0 1px 0 rgba(255,255,255,.12), 0 1px 0 #0c0e12;
+  display: flex; align-items: baseline; justify-content: center; gap: 2px; }
+.fp-keys b { color: #f1f4f8; font: 700 7.2px/12px var(--font); }
+.fp-keys i { color: #9aa6b6; font: 600 4.2px/12px var(--font); font-style: normal; letter-spacing: .02em; }
+.fp.big { width: 180px; height: 296px; padding: 0 12px; }
+.fp.big .fp-lcd { height: 160px; }
+.fp.big .scr { font-size: 9.6px; line-height: 1.45; }
+.fp.big .fp-status { height: 13px; font-size: 7.4px; line-height: 13px; }
+.fp.big .fp-title, .fp.big .fp-soft { height: 14px; font-size: 7.8px; line-height: 14px; }
+.fp.big .fp-nav { grid-template-rows: 11px 11px; grid-template-columns: 1fr 42px 1fr; margin: 6px 4px 5px; }
+.fp.big .fp-nav .dpad { width: 42px; height: 25px; }
+.fp.big .fp-keys span { height: 14px; } .fp.big .fp-keys b { font-size: 8.2px; line-height: 14px; } .fp.big .fp-keys i { font-size: 4.8px; line-height: 14px; }
+/* the text message, as a phone shows it */
+.sms { background: #f4f6f9; border: 1px solid #dfe6ee; border-radius: 10px; padding: 6px 9px 8px; }
+.sms-head { display: flex; align-items: center; gap: 6px; margin-bottom: 5px; }
+.sms-av { width: 16px; height: 16px; border-radius: 50%; background: #0b2545; color: #fff; display: grid; place-items: center; font: 800 8px var(--font); }
+.sms-head b { font-size: 9.4px; color: #0e1a2b; } .sms-head i { font-style: normal; font-size: 8px; color: var(--quiet); margin-left: 5px; }
+.sms-body { background: #fff; border: 1px solid #e2e8f0; border-radius: 3px 10px 10px 10px; padding: 6px 8px; font-size: 8.8px; line-height: 1.42; color: #0e1a2b; }
 .en { position: absolute; font-size: 8.8px; line-height: 1.35; color: var(--ink2); font-style: italic; }
 .en b { font-style: normal; color: var(--quiet); font-size: 7.6px; letter-spacing: .07em; text-transform: uppercase; display: block; margin-bottom: 1px; }
 
@@ -163,7 +200,7 @@ pre.json .k { color: #14325a; font-weight: 700; } pre.json .s { color: #0e7a55; 
 .sprints b { display: block; font-size: 9px; color: var(--navy); }
 .sprints span { font-size: 8.6px; color: var(--ink2); line-height: 1.35; display: block; }
 .phone, .shot, .fp, .browser, .pin { box-shadow: none !important; }
-.fp { border: 2px solid #2a3547; }
+
 .pin { border: 1.6px solid #fff; width: 20px; height: 20px; line-height: 16.8px; }
 </style>
 </head>
@@ -179,13 +216,10 @@ pre.json .k { color: #14325a; font-weight: 700; } pre.json .s { color: #0e7a55; 
 
   <div class="browser" style="left:252px; top:300px; width:470px;"><div class="bar"><i></i><i></i><i></i></div><img src="img/con-decision.jpg" alt="Lender console decision screen"></div>
   <div class="phone" style="left:64px; top:286px; width:170px; height:350px; z-index:2;"><img src="img/app-home-en.jpg" alt="Borrower app home"></div>
-  <div class="fp" style="left:604px; top:404px; z-index:3;">
-    <div class="scr">Bank B መዝገብዎን ለማየት ይጠይቃል። ምክንያት፦ Loan application...
+  <div class="fp" style="left:604px; top:404px; z-index:3;"><div class="fp-ear"></div><div class="fp-bezel"><div class="fp-lcd"><div class="fp-status"><span class="sig"><i></i><i></i><i></i><i></i></span><span class="tm">10:24</span><span class="bat"><i></i></span></div><div class="fp-title">FINline</div><div class="scr">Bank B መዝገብዎን ለማየት ይጠይቃል። ምክንያት፦ የብድር ማመልከቻ
 1. እስማማለሁ
 2. አልስማማም
-9. ቆልፍ<span class="rp">1</span></div>
-    <div class="keys"><span class="soft">●</span><span class="soft">◆</span><span class="soft">●</span><span>1</span><span>2</span><span>3</span><span>4</span><span>5</span><span>6</span><span>7</span><span>8</span><span>9</span></div>
-  </div>
+9. ቆልፍ<span class="rp">1</span></div><div class="fp-soft"><span>መልስ</span><span>ውጣ</span></div></div></div><div class="fp-nav"><span class="sk"></span><span class="dpad"><b>OK</b></span><span class="sk"></span><span class="call"></span><span class="end"></span></div><div class="fp-keys"><span><b>1</b><i>∞</i></span><span><b>2</b><i>ABC</i></span><span><b>3</b><i>DEF</i></span><span><b>4</b><i>GHI</i></span><span><b>5</b><i>JKL</i></span><span><b>6</b><i>MNO</i></span><span><b>7</b><i>PQRS</i></span><span><b>8</b><i>TUV</i></span><span><b>9</b><i>WXYZ</i></span><span><b>*</b><i>+</i></span><span><b>0</b><i>␣</i></span><span><b>#</b><i>⇧</i></span></div></div>
   <div class="devlabel" style="left:64px; top:268px;">Borrower app</div>
   <div class="devlabel" style="left:252px; top:282px;">Lender console</div>
   <div class="devlabel" style="left:604px; top:658px; color:#5e6e82;">Basic-phone menu</div>
@@ -432,25 +466,25 @@ pre.json .k { color: #14325a; font-weight: 700; } pre.json .s { color: #0e7a55; 
 
   <div class="c" style="height:880px;">
     <div class="step" style="left:0; top:0;"><i>1</i>The text message</div>
-    <div class="box soft a" style="left:0; top:26px; width:430px; padding:9px 11px; font-size:9.6px; line-height:1.5;">Bank B የብድር ክፍያ ታሪክዎን ለ7 ቀን ለማየት ይጠይቃል። ምክንያት፦ Loan application at Bank B። ይህ ስልክ ከሌሎች ሰዎች ጋር የሚጋራ መሆኑንም ያረጋግጣል። ለመስማማት ሜኑውን ደውለው 1ን ይምረጡ። ኮድ፦ <b>451899</b>። <b>ይህን ኮድ ለሚደውልልዎ ለማንም ሰው አይንገሩ።</b> የባንክ ሠራተኞች ደውለው ኮድ አይጠይቁም። ፈቃዱ ባለፉት 36 ወራት የነበሩ ብድሮችዎን ይሸፍናል፤ እስከ 3 ጊዜ ብቻ ሊታይ ይችላል። ፋይዳ እነዚህንም መረጃዎች ይሰጣቸዋል፦ ሙሉ ስም።</div>
-    <div class="en" style="left:446px; top:26px; width:272px;"><b>In English</b>Bank B asks to see your repayment record for 7 days. Reason: Loan application at Bank B. It will also check whether this phone is shared with other people. To agree, dial the menu and choose 1. Code: 451899. <span style="font-style:normal; font-weight:650; color:#0e1a2b;">Never tell this code to anyone who calls you.</span> Bank staff will never call to ask for it. It covers your loans from the last 36 months, for up to 3 checks. Fayda will also give them your full name.</div>
+    <div class="sms a" style="left:0; top:24px; width:436px;"><div class="sms-head"><span class="sms-av">F</span><span><b>FINline</b><i>Text message · now</i></span></div><div class="sms-body">Bank B የብድር ክፍያ ታሪክዎን ለ7 ቀን ለማየት ይጠይቃል። ምክንያት፦ የብድር ማመልከቻ። ይህ ስልክ ከሌሎች ሰዎች ጋር የሚጋራ መሆኑንም ያረጋግጣል። ለመስማማት ሜኑውን ደውለው 1ን ይምረጡ። ኮድ፦ <b>294358</b>። <b>ይህን ኮድ ለሚደውልልዎ ለማንም ሰው አይንገሩ።</b> የባንክ ሠራተኞች ደውለው ኮድ አይጠይቁም። ፈቃዱ ባለፉት 36 ወራት የነበሩ ብድሮችዎን ይሸፍናል፤ እስከ 3 ጊዜ ብቻ ሊታይ ይችላል። ፋይዳ እነዚህንም መረጃዎች ይሰጣቸዋል፦ ሙሉ ስም።</div></div>
+    <div class="en" style="left:446px; top:26px; width:272px;"><b>In English</b>Bank B asks to see your repayment record for 7 days. Reason: loan application. It will also check whether this phone is shared with other people. To agree, dial the menu and choose 1. Code: 294358. <span style="font-style:normal; font-weight:650; color:#0e1a2b;">Never tell this code to anyone who calls you.</span> Bank staff will never call to ask for it. It covers your loans from the last 36 months, for up to 3 checks. Fayda will also give them your full name.</div>
 
     <div class="step" style="left:0; top:150px;"><i>2</i>Language, asked once</div>
     <div class="step" style="left:194px; top:150px;"><i>3</i>The request</div>
     <div class="step" style="left:388px; top:150px;"><i>4</i>The code</div>
     <div class="step" style="left:582px; top:150px;"><i>5</i>Agreed</div>
 
-    <div class="fp" style="left:0px; top:176px;"><div class="scr">1. አማርኛ
+    <div class="fp" style="left:0px; top:176px;"><div class="fp-ear"></div><div class="fp-bezel"><div class="fp-lcd"><div class="fp-status"><span class="sig"><i></i><i></i><i></i><i></i></span><span class="tm">10:24</span><span class="bat"><i></i></span></div><div class="fp-title">FINline</div><div class="scr">1. አማርኛ
 2. Afaan Oromoo
 3. ትግርኛ
 4. Soomaali
-5. English<span class="rp">1</span></div><div class="keys"><span class="soft">●</span><span class="soft">◆</span><span class="soft">●</span><span>1</span><span>2</span><span>3</span><span>4</span><span>5</span><span>6</span><span>7</span><span>8</span><span>9</span></div></div>
-    <div class="fp" style="left:194px; top:176px;"><div class="scr">Bank B መዝገብዎን ለማየት ይጠይቃል። ምክንያት፦ Loan application...
+5. English<span class="rp">1</span></div><div class="fp-soft"><span>መልስ</span><span>ውጣ</span></div></div></div><div class="fp-nav"><span class="sk"></span><span class="dpad"><b>OK</b></span><span class="sk"></span><span class="call"></span><span class="end"></span></div><div class="fp-keys"><span><b>1</b><i>∞</i></span><span><b>2</b><i>ABC</i></span><span><b>3</b><i>DEF</i></span><span><b>4</b><i>GHI</i></span><span><b>5</b><i>JKL</i></span><span><b>6</b><i>MNO</i></span><span><b>7</b><i>PQRS</i></span><span><b>8</b><i>TUV</i></span><span><b>9</b><i>WXYZ</i></span><span><b>*</b><i>+</i></span><span><b>0</b><i>␣</i></span><span><b>#</b><i>⇧</i></span></div></div>
+    <div class="fp" style="left:194px; top:176px;"><div class="fp-ear"></div><div class="fp-bezel"><div class="fp-lcd"><div class="fp-status"><span class="sig"><i></i><i></i><i></i><i></i></span><span class="tm">10:24</span><span class="bat"><i></i></span></div><div class="fp-title">FINline</div><div class="scr">Bank B መዝገብዎን ለማየት ይጠይቃል። ምክንያት፦ የብድር ማመልከቻ
 1. እስማማለሁ
 2. አልስማማም
-9. ቆልፍ<span class="rp">1</span></div><div class="keys"><span class="soft">●</span><span class="soft">◆</span><span class="soft">●</span><span>1</span><span>2</span><span>3</span><span>4</span><span>5</span><span>6</span><span>7</span><span>8</span><span>9</span></div></div>
-    <div class="fp" style="left:388px; top:176px;"><div class="scr">ከፋይዳ የተላከልዎትን ባለ 6 አሃዝ ኮድ ያስገቡ<span class="rp">451899</span></div><div class="keys"><span class="soft">●</span><span class="soft">◆</span><span class="soft">●</span><span>1</span><span>2</span><span>3</span><span>4</span><span>5</span><span>6</span><span>7</span><span>8</span><span>9</span></div></div>
-    <div class="fp" style="left:582px; top:176px;"><div class="scr">ተስማምተዋል። Bank B እስከ ኅዳር 27 ቀን 2019 ዓ.ም ድረስ መዝገብዎን ማየት ይችላል።</div><div class="keys"><span class="soft">●</span><span class="soft">◆</span><span class="soft">●</span><span>1</span><span>2</span><span>3</span><span>4</span><span>5</span><span>6</span><span>7</span><span>8</span><span>9</span></div></div>
+9. ቆልፍ<span class="rp">1</span></div><div class="fp-soft"><span>መልስ</span><span>ውጣ</span></div></div></div><div class="fp-nav"><span class="sk"></span><span class="dpad"><b>OK</b></span><span class="sk"></span><span class="call"></span><span class="end"></span></div><div class="fp-keys"><span><b>1</b><i>∞</i></span><span><b>2</b><i>ABC</i></span><span><b>3</b><i>DEF</i></span><span><b>4</b><i>GHI</i></span><span><b>5</b><i>JKL</i></span><span><b>6</b><i>MNO</i></span><span><b>7</b><i>PQRS</i></span><span><b>8</b><i>TUV</i></span><span><b>9</b><i>WXYZ</i></span><span><b>*</b><i>+</i></span><span><b>0</b><i>␣</i></span><span><b>#</b><i>⇧</i></span></div></div>
+    <div class="fp" style="left:388px; top:176px;"><div class="fp-ear"></div><div class="fp-bezel"><div class="fp-lcd"><div class="fp-status"><span class="sig"><i></i><i></i><i></i><i></i></span><span class="tm">10:24</span><span class="bat"><i></i></span></div><div class="fp-title">FINline</div><div class="scr">ከፋይዳ የተላከልዎትን ባለ 6 አሃዝ ኮድ ያስገቡ<span class="rp">294358</span></div><div class="fp-soft"><span>መልስ</span><span>ውጣ</span></div></div></div><div class="fp-nav"><span class="sk"></span><span class="dpad"><b>OK</b></span><span class="sk"></span><span class="call"></span><span class="end"></span></div><div class="fp-keys"><span><b>1</b><i>∞</i></span><span><b>2</b><i>ABC</i></span><span><b>3</b><i>DEF</i></span><span><b>4</b><i>GHI</i></span><span><b>5</b><i>JKL</i></span><span><b>6</b><i>MNO</i></span><span><b>7</b><i>PQRS</i></span><span><b>8</b><i>TUV</i></span><span><b>9</b><i>WXYZ</i></span><span><b>*</b><i>+</i></span><span><b>0</b><i>␣</i></span><span><b>#</b><i>⇧</i></span></div></div>
+    <div class="fp" style="left:582px; top:176px;"><div class="fp-ear"></div><div class="fp-bezel"><div class="fp-lcd"><div class="fp-status"><span class="sig"><i></i><i></i><i></i><i></i></span><span class="tm">10:24</span><span class="bat"><i></i></span></div><div class="fp-title">FINline</div><div class="scr">ተስማምተዋል። Bank B እስከ ኅዳር 27 ቀን 2019 ዓ.ም ድረስ መዝገብዎን ማየት ይችላል።</div><div class="fp-soft"><span>እሺ</span><span></span></div></div></div><div class="fp-nav"><span class="sk"></span><span class="dpad"><b>OK</b></span><span class="sk"></span><span class="call"></span><span class="end"></span></div><div class="fp-keys"><span><b>1</b><i>∞</i></span><span><b>2</b><i>ABC</i></span><span><b>3</b><i>DEF</i></span><span><b>4</b><i>GHI</i></span><span><b>5</b><i>JKL</i></span><span><b>6</b><i>MNO</i></span><span><b>7</b><i>PQRS</i></span><span><b>8</b><i>TUV</i></span><span><b>9</b><i>WXYZ</i></span><span><b>*</b><i>+</i></span><span><b>0</b><i>␣</i></span><span><b>#</b><i>⇧</i></span></div></div>
     <svg class="a" style="left:0; top:0; overflow:visible; z-index:2;" width="718" height="440">
       <defs><marker id="ah5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 10 5 0 10z" fill="#14325a"/></marker></defs>
       <line x1="140" y1="272" x2="186" y2="272" stroke="#14325a" stroke-width="1.6" marker-end="url(#ah5)"/>
@@ -458,12 +492,12 @@ pre.json .k { color: #14325a; font-weight: 700; } pre.json .s { color: #0e7a55; 
       <line x1="528" y1="272" x2="574" y2="272" stroke="#14325a" stroke-width="1.6" marker-end="url(#ah5)"/>
     </svg>
     <div class="en" style="left:0; top:430px; width:160px;"><b>In English</b>A person's first call asks for a language, each in its own script. The choice is kept.</div>
-    <div class="en" style="left:194px; top:430px; width:176px;"><b>In English</b>Bank B asks to see your repayment record for: Loan application at Bank B. 1 Agree · 2 Refuse · 9 Lock my record</div>
+    <div class="en" style="left:194px; top:430px; width:176px;"><b>In English</b>Bank B asks to see your record. Reason: loan application. 1 Agree · 2 Refuse · 9 Lock</div>
     <div class="en" style="left:388px; top:430px; width:170px;"><b>In English</b>Enter the 6-digit code sent to you by Fayda</div>
     <div class="en" style="left:582px; top:430px; width:136px;"><b>In English</b>Agreed. Bank B can see your record until Hidar 27, 2019 E.C.</div>
 
     <div class="step" style="left:0; top:506px;"><i>6</i>The menu on any other day</div>
-    <div class="fp big" style="left:0; top:534px;"><div class="scr"><span class="ln">ፊንላይን</span><span class="ln">ምንም አበዳሪ አልጠየቀም።</span><span class="ln" id="m8">8. የማጭበርበር ማንቂያ</span><span class="ln" id="m9">9. መዝገቤን ቆልፍ</span><span class="ln" id="m0">0. መዝገቤን ክፈት</span><span class="ln" id="m7">7. ቋንቋ</span></div><div class="keys"><span class="soft">●</span><span class="soft">◆</span><span class="soft">●</span><span>1</span><span>2</span><span>3</span><span>4</span><span>5</span><span>6</span><span>7</span><span>8</span><span>9</span></div></div>
+    <div class="fp big" style="left:0; top:534px;"><div class="fp-ear"></div><div class="fp-bezel"><div class="fp-lcd"><div class="fp-status"><span class="sig"><i></i><i></i><i></i><i></i></span><span class="tm">10:24</span><span class="bat"><i></i></span></div><div class="fp-title">FINline</div><div class="scr"><span class="ln">ፊንላይን</span><span class="ln">ምንም አበዳሪ አልጠየቀም።</span><span class="ln" id="m8">8. የማጭበርበር ማንቂያ</span><span class="ln" id="m9">9. መዝገቤን ቆልፍ</span><span class="ln" id="m0">0. መዝገቤን ክፈት</span><span class="ln" id="m7">7. ቋንቋ</span></div><div class="fp-soft"><span>መልስ</span><span>ውጣ</span></div></div></div><div class="fp-nav"><span class="sk"></span><span class="dpad"><b>OK</b></span><span class="sk"></span><span class="call"></span><span class="end"></span></div><div class="fp-keys"><span><b>1</b><i>∞</i></span><span><b>2</b><i>ABC</i></span><span><b>3</b><i>DEF</i></span><span><b>4</b><i>GHI</i></span><span><b>5</b><i>JKL</i></span><span><b>6</b><i>MNO</i></span><span><b>7</b><i>PQRS</i></span><span><b>8</b><i>TUV</i></span><span><b>9</b><i>WXYZ</i></span><span><b>*</b><i>+</i></span><span><b>0</b><i>␣</i></span><span><b>#</b><i>⇧</i></span></div></div>
     <div class="en" style="left:0; top:836px; width:180px;"><b>In English</b>FINline. No lender is asking to see your record. 8 Fraud alert · 9 Lock my record · 0 Unlock my record · 7 Language</div>
 
     <div class="note" style="left:212px; top:548px; width:290px;" data-at="m8:1.02:.5" data-nopin="1"><span class="n key">8</span><p><b>Fraud alert for one year.</b> Lenders can still ask, but each check tells them to confirm it is really the person.</p></div>
