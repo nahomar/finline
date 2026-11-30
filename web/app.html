@@ -28,6 +28,9 @@ body {
   -webkit-tap-highlight-color: transparent;
 }
 html:lang(am) body { font-size: 17px; }
+/* On a phone the page behind the app matches the top of the screen, so the browser's status bar does too. */
+@media (max-width: 519px) { html[data-top="dark"], html[data-top="dark"] body { background: var(--hdr); }
+  html[data-top="light"], html[data-top="light"] body { background: var(--surface); } }
 /* On a computer the app sits in the middle like a phone screen; one light theme, whatever the computer's setting. */
 @media (min-width: 520px) { body { background: #e8edf3; } .app { box-shadow: 0 0 0 1px #d8e0e9, 0 28px 70px -30px rgba(11, 37, 69, .35); } }
 .app { max-width: 440px; margin: 0 auto; min-height: 100vh; min-height: 100dvh; background: var(--bg); position: relative;
@@ -534,6 +537,7 @@ function route() {
   document.body.classList.toggle("signed-out", !token);
   $("tabbar").hidden = !token;
   $("bar").hidden = v === "signin" || v === "home";
+  document.documentElement.dataset.top = $("bar").hidden ? "dark" : "light";   // the phone's status bar takes the colour of the top
   const tab = SUBS[v] ? lastTab : v;
   document.querySelectorAll("#tabbar a").forEach(a => a.dataset.tab === tab ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current"));
   $("back").hidden = !SUBS[v];
