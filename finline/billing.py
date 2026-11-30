@@ -41,14 +41,18 @@ def terms() -> dict:
                      "sent to it that month were answered in time."]}
 
 
-def statement(store, month: str) -> dict:
+def statement(store, month: str, fayda_fee: float | None = None) -> dict:
     """month = 'YYYY-MM'. One line per lender: checks made and fees owed; questions answered, its answer rate and
-    what it earned (or did not, below the 80% bar); and what it pays net."""
+    what it earned (or did not, below the 80% bar); Fayda's fee for each consent the person approved, passed through
+    at cost when FaydaVerse's price is known (FINLINE_FAYDA_FEE); and what it pays net."""
     lines: dict[str, dict] = {}
 
     def line(lender: str) -> dict:
         return lines.setdefault(lender, {"checks_made": 0, "fees_owed": 0.0, "checks_answered": 0, "share": 0.0,
-                                         "asked": 0, "answered_in_time": 0})
+                                         "asked": 0, "answered_in_time": 0, "fayda_checks": 0})
+
+    for r in store.db.execute("SELECT lender_id FROM audit WHERE event = 'consent_given' AND substr(ts, 1, 7) = ?", (month,)):
+        line(r["lender_id"])["fayda_checks"] += 1   # one Fayda check approved each consent
 
     for r in store.db.execute("SELECT lender_id, detail FROM audit WHERE event = 'check' AND substr(ts, 1, 7) = ?", (month,)):
         d = json.loads(r["detail"])
@@ -76,10 +80,13 @@ def statement(store, month: str) -> dict:
         v["withheld"] = round(0.0 if v["earns_share"] else v["share"], 2)
         withheld_total += v["withheld"]
         v["fees_owed"] = round(v["fees_owed"], 2)
-        v["net_to_pay"] = round(v["fees_owed"] - v["earned"], 2)
+        v["fayda_fees"] = round(v["fayda_checks"] * fayda_fee, 2) if fayda_fee is not None else None
+        v["net_to_pay"] = round(v["fees_owed"] + (v["fayda_fees"] or 0) - v["earned"], 2)
         del v["share"]
     total = round(sum(v["fees_owed"] for v in lines.values()), 2)
     paid_out = round(sum(v["earned"] for v in lines.values()), 2)
     return {"month": month, "currency": CURRENCY, "lenders": lines, "total_fees": total,
+            "fayda_fee_per_check": fayda_fee,
+            "fayda_fee_note": None if fayda_fee is not None else "FaydaVerse's price per check is not known yet: not billed.",
             "paid_to_answering_lenders": paid_out, "withheld_below_answer_bar": round(withheld_total, 2),
             "kept_by_the_service": round(total - paid_out, 2)}

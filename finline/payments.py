@@ -64,6 +64,35 @@ class InMemoryProvider(PaymentProvider):
         return list(self._accounts.get(fin, []))
 
 
+def account_from_dict(d: dict, provider_id: str) -> PaymentAccount:
+    """One account as a provider's link sends it: {"kind", "account_ref", "payments": [{"due", "amount", "paid"}]}."""
+    payments = tuple(Payment(date.fromisoformat(x["due"]), float(x["amount"]),
+                             date.fromisoformat(x["paid"]) if x.get("paid") else None) for x in d.get("payments", []))
+    return PaymentAccount(provider_id, str(d["kind"]), str(d.get("account_ref", "")), payments)
+
+
+class HttpProvider(PaymentProvider):
+    """A payment provider's own link: POST {base_url}/payments {"fin": "..."} -> {"accounts": [...]}. HTTPS only
+    (plain HTTP only to this machine, for tests). Every account is labelled with this provider's id."""
+
+    LOCAL = ("localhost", "127.0.0.1", "::1")
+
+    def __init__(self, provider_id: str, name: str, base_url: str, api_key: str, timeout: float = 5.0) -> None:
+        from urllib.parse import urlparse
+        url = urlparse(base_url)
+        if url.scheme != "https" and not (url.scheme == "http" and url.hostname in self.LOCAL):
+            raise ValueError(f"{provider_id}: a provider's address must start with https://")
+        self.provider_id, self.name = provider_id, name
+        self._base_url, self._api_key, self._timeout = base_url.rstrip("/"), api_key, timeout
+
+    def fetch(self, fin: str) -> list[PaymentAccount]:
+        import httpx
+        resp = httpx.post(f"{self._base_url}/payments", json={"fin": fin},
+                          headers={"Authorization": f"Bearer {self._api_key}"}, timeout=self._timeout)
+        resp.raise_for_status()
+        return [account_from_dict(d, self.provider_id) for d in resp.json().get("accounts", [])]
+
+
 def summarise(accounts: list[PaymentAccount], day: date, since: date, names: dict[str, str] | None = None) -> dict:
     """The regular-payments view: per kind and in all, for payments due between `since` and `day`."""
     rows, all_due, all_on_time = [], 0, 0

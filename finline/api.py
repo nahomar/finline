@@ -427,7 +427,7 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
                max_checks_30_days: int | None = None, max_people_per_lender: int | None = None,
                thin_file: bool = True, alert_consents: bool | None = None,
                cashflow_model: dict | None = None, ring_model: dict | None = None,
-               test_area: bool = True, key_lookup=None) -> FastAPI:
+               test_area: bool = True, key_lookup=None, fayda_fee: float | None = None, sms_gateway=None) -> FastAPI:
     """lender_keys maps each caller's secret key to "lender-id" or "lender-id:role". Keys are held
     only as hashes. lenders are the connectors that answer requests (see config.load_lenders).
     ussd_key is the key the telecom operator's menu gateway must send."""
@@ -480,6 +480,10 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
     from . import operations
     workspace, incidents = operations.PilotWorkspace(store.db), operations.Incidents(store.db)
     pilot_settings = operations.PilotSettings(store.db)
+    from .invoices import Invoices
+    invoices = Invoices(store.db)
+    from .notify import Notifier, RecordingGateway
+    notifier = Notifier(store.db, sms_gateway or (RecordingGateway() if demo else None))
     # The phone menu keeps one thing per gateway session: how many of its keys chose the language, so the rest of
     # the session (the gateway sends every key pressed so far) is read from the right place. No personal data.
     store.db.execute("CREATE TABLE IF NOT EXISTS menu_sessions (session_id TEXT PRIMARY KEY, skip INTEGER NOT NULL, at TEXT NOT NULL)")
@@ -520,20 +524,27 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
 
     # Members FINline staff switched on (onboarding.switch_on) answer through their checked connection. Every server
     # process reads them from the database and catches up when one is switched on or off.
-    built_in = set(service.lenders)
-    synced: dict = {"version": None, "ids": set()}
+    built_in = set(service.lenders) | set(service.providers)
+    synced: dict = {"version": None, "ids": set(), "pids": set()}
 
     def sync_members() -> None:
+        from .payments import HttpProvider
         version = onboarding.members_version()
         if version == synced["version"]:
             return
         live = {m["lender_id"]: m for m in onboarding.members(with_keys=True) if not m["switched_off_at"]}
-        lenders = {k: v for k, v in service.lenders.items() if k not in synced["ids"] or k in live}
-        for lender_id, m in live.items():
+        lending = {k: m for k, m in live.items() if m["kind"] != "payment_provider"}
+        paying = {k: m for k, m in live.items() if m["kind"] == "payment_provider"}
+        lenders = {k: v for k, v in service.lenders.items() if k not in synced["ids"] or k in lending}
+        providers = {k: v for k, v in service.providers.items() if k not in synced["pids"] or k in paying}
+        for lender_id, m in lending.items():
             if lender_id not in built_in:
                 lenders[lender_id] = HttpLender(lender_id, m["name"], m["base_url"], m["connection_key"])
-        service.lenders = lenders          # one assignment, so a check reading the old list is not disturbed
-        synced["version"], synced["ids"] = version, set(live) - built_in
+        for provider_id, m in paying.items():   # payment providers answer under consents that include them; never ask
+            if provider_id not in built_in:
+                providers[provider_id] = HttpProvider(provider_id, m["name"], m["base_url"], m["connection_key"])
+        service.lenders, service.providers = lenders, providers   # one assignment each: a running check is not disturbed
+        synced["version"], synced["ids"], synced["pids"] = version, set(lending) - built_in, set(paying) - built_in
 
     sync_members()
 
@@ -735,11 +746,14 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
             raise fail(exc)
         pilot.follow(c.fin_key, lender_id, consent_started=True)
         from .i18n import t
+        lang = store.language(c.fin_key) or "am"
+        notified = notifier.text(body.fin, c.fin_key, "request", lang,
+                                 t("sms.request", lang, lender=service.lenders[lender_id].name, purpose=c.purpose))
         out = {"consent_id": c.id, "status": c.status, "expires_at": c.expires_at.isoformat(),
                "lender": service.lenders[lender_id].name, "purpose": c.purpose, "history_months": c.history_months,
                "max_checks": c.max_checks, "identity_fields": list(c.identity_fields),
                "regular_payments": "regular_payments" in c.extra_data,
-               "consent_record": f"/v1/consents/{c.id}/record"}
+               "consent_record": f"/v1/consents/{c.id}/record", "text_message": notified["status"]}
         message = {lang: " ".join([t("message.consent", lang, lender=out["lender"], purpose=c.purpose, days=body.days,
                                      code="{code}"), scope_text(c, lang, "message")]) for lang in ("en", "am")}
         if demo and peek:
@@ -799,6 +813,8 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
             out["notice_for_the_person"] = {"language": theirs, "text": text, "text_messages_needed": sms_parts(text)}
             out["deliver"] = ("Send this notice to the person by text message in their language. "
                               "The person also sees it when they open their own record.")
+            if consent:
+                notifier.post(consent.fin_key, "refused", lender=name, codes=d["lowered_by"])
         return out
 
     @app.get("/v1/lender/billing/{month}")
@@ -807,11 +823,41 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
         from .billing import statement, terms
         if not (len(month) == 7 and month[4] == "-" and month[:4].isdigit() and month[5:].isdigit() and 1 <= int(month[5:]) <= 12):
             raise HTTPException(400, {"code": "bad_month", "message": "Give the month as YYYY-MM."})
-        full = statement(store, month)
+        full = statement(store, month, fayda_fee)
         mine = full["lenders"].get(lender_id, {"checks_made": 0, "fees_owed": 0.0, "checks_answered": 0, "asked": 0,
                                                "answered_in_time": 0, "answer_rate": None, "earns_share": True,
-                                               "earned": 0.0, "withheld": 0.0, "net_to_pay": 0.0})
-        return {"month": month, "lender_id": lender_id, "currency": full["currency"], **mine, "terms": terms()}
+                                               "earned": 0.0, "withheld": 0.0, "net_to_pay": 0.0, "fayda_checks": 0,
+                                               "fayda_fees": None})
+        return {"month": month, "lender_id": lender_id, "currency": full["currency"], **mine, "terms": terms(),
+                "fayda_fee_per_check": fayda_fee, "fayda_fee_note": full["fayda_fee_note"],
+                "invoice": next(iter(invoices.list(month=month, lender_id=lender_id)), None)}
+
+    @app.get("/v1/lender/invoices")
+    def lender_invoices(lender_id: str = Depends(manager)) -> list[dict]:
+        return invoices.list(lender_id=lender_id)
+
+    @app.get("/v1/admin/invoices")
+    def admin_invoices(month: str | None = None, staff_id: str = Depends(operator)) -> dict:
+        from .billing import statement as full_statement
+        out = {"invoices": invoices.list(month=month)}
+        if month:
+            out["statement"] = full_statement(store, month, fayda_fee)
+            names = service.lender_names(set(out["statement"]["lenders"]))
+            for k, v in out["statement"]["lenders"].items():
+                v["name"] = names.get(k, k)
+        return out
+
+    @app.post("/v1/admin/invoices/{month}/issue")
+    def admin_issue(month: str, staff_id: str = Depends(operator)) -> list[dict]:
+        out = _ops(invoices.issue, store, month, fayda_fee=fayda_fee, allow_open_month=demo)
+        store.log("invoices_issued", detail={"month": month, "count": len(out)})
+        return out
+
+    @app.post("/v1/admin/invoices/{number}/paid")
+    def admin_paid(number: str, body: Reason, staff_id: str = Depends(operator)) -> dict:
+        out = _ops(invoices.paid, number, body.reason)
+        store.log("invoice_paid", lender_id=out["lender_id"], detail={"number": number})
+        return out
 
     @app.get("/v1/lender/inclusion")
     def lender_inclusion(lender_id: str = Depends(lender), days: int = 90) -> dict:
@@ -890,6 +936,10 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
     def lender_answer(dispute_id: str, body: DisputeAnswer, lender_id: str = Depends(lender)) -> dict:
         try:
             store.answer_dispute(dispute_id, lender_id, body.outcome, body.answer)
+            row = store.db.execute("SELECT fin_key FROM disputes WHERE id = ?", (dispute_id,)).fetchone()
+            notifier.post(row["fin_key"], "dispute_corrected" if body.outcome == "corrected" else "dispute_upheld",
+                          lender=service.lenders[lender_id].name if lender_id in service.lenders else lender_id,
+                          answer=body.answer.strip())
         except KeyError:
             raise HTTPException(404, {"code": "no_dispute", "message": "No such dispute for this lender."})
         except ValueError as exc:
@@ -1107,6 +1157,22 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
         out["digest"] = hashlib.sha256(json.dumps(out, sort_keys=True, default=str).encode()).hexdigest()
         store.log("report_viewed", fin_key=service._key(fin))
         return out
+
+    @app.get("/v1/me/inbox")
+    def me_inbox(fin: str = Depends(person), language: str = "en") -> list[dict]:
+        """Messages for the person: disputes and cases answered, refusals. Kept under their fingerprint only."""
+        return notifier.inbox(service._keys(fin), language)
+
+    @app.post("/v1/me/inbox/read")
+    def me_inbox_read(fin: str = Depends(person)) -> dict:
+        return {"marked": notifier.mark_read(service._keys(fin))}
+
+    @app.get("/demo/messages")
+    def demo_messages() -> list[dict]:
+        """Demo only: the text messages an operator would have sent (the number masked)."""
+        if not demo or not isinstance(notifier.gateway, RecordingGateway):
+            raise HTTPException(404)
+        return list(notifier.gateway.sent)
 
     @app.get("/v1/me/summary")
     def me_summary(fin: str = Depends(person), language: str = "en") -> dict:
@@ -1487,9 +1553,12 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
     @app.post("/v1/cases/{case_id}")
     def case_update(case_id: str, body: CaseUpdate, who: tuple[str, str] = Depends(caller)) -> dict:
         try:
-            if body.outcome:
-                return cases.close(case_id, body.outcome, body.channel, body.note, opened_by=case_scope(who))
-            return cases.note(case_id, body.channel, body.note or "Update", opened_by=case_scope(who))
+            out = (cases.close(case_id, body.outcome, body.channel, body.note, opened_by=case_scope(who)) if body.outcome
+                   else cases.note(case_id, body.channel, body.note or "Update", opened_by=case_scope(who)))
+            if body.note.strip():
+                row = store.db.execute("SELECT fin_key FROM cases WHERE id = ?", (case_id,)).fetchone()
+                notifier.post(row["fin_key"], "case_answered", case=case_id, answer=body.note.strip())
+            return out
         except KeyError:
             raise HTTPException(404, {"code": "no_case", "message": "No such case."})
         except ValueError as exc:
@@ -1799,6 +1868,18 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
             for l in person.loans:
                 lines += [f"{person.fin},{l.loan_id},{l.principal:.0f},{l.opened},{i.due},{i.amount:.0f},{i.paid or ''}" for i in l.instalments]
         return PlainTextResponse("\n".join(lines) + "\n", media_type="text/csv")
+
+    @app.post("/demo/provider-api/payments")
+    def demo_provider_api(body: OtpRequest, authorization: str = Header(default="")) -> dict:
+        """Demo only: a payment provider's live link (a made-up electricity company), to try the live check on."""
+        if not demo:
+            raise HTTPException(404)
+        if authorization != "Bearer demo-provider-key":
+            raise HTTPException(401, {"code": "bad_key", "message": "Unknown key."})
+        made_up = demo_payments(date.today())["provider-power"]["accounts"].get(body.fin, [])
+        return {"accounts": [{"kind": a.kind, "account_ref": a.account_ref,
+                              "payments": [{"due": x.due.isoformat(), "amount": x.amount, "paid": x.paid.isoformat() if x.paid else None}
+                                           for x in a.payments]} for a in made_up]}
 
     @app.post("/demo/lender-api/records")
     def demo_lender_api(body: OtpRequest, authorization: str = Header(default="")) -> dict:
@@ -2231,7 +2312,8 @@ def app_from_env() -> FastAPI:
                       challenger2=s.challenger2, esignet=s.esignet, issuer_pem=s.issuer_pem, public_url=s.public_url,
                       holidays=s.holidays, max_checks_30_days=s.max_checks_30_days,
                       max_people_per_lender=s.max_people_per_lender, thin_file=s.thin_file,
-                      alert_consents=s.alert_consents, cashflow_model=s.cashflow_model, ring_model=s.ring_model)
+                      alert_consents=s.alert_consents, cashflow_model=s.cashflow_model, ring_model=s.ring_model,
+                      fayda_fee=s.fayda_fee, sms_gateway=s.sms_gateway)
 
 
 app = app_from_env()

@@ -106,6 +106,9 @@ KINDS = {
                        "from": "yours, or that of the bank or microfinance institution whose loans you offer"},
     "leasing": {"name": "Capital goods finance (leasing) company", "document": "licence",
                 "what": "Your licence from the National Bank of Ethiopia", "from": "from the National Bank of Ethiopia"},
+    "payment_provider": {"name": "Payment provider (utility, Equb platform, school, landlord)", "document": "registration",
+                         "what": "Your business registration or licence, and who issued it",
+                         "from": "your business registration or licence, and who issued it"},
     "other": {"name": "Other lender", "document": "licence",
               "what": "The licence or registration that lets you lend, and who issued it",
               "from": "the licence or registration that lets you lend, and who issued it"},
@@ -243,8 +246,28 @@ def _public_address(host: str, port: int, resolve) -> tuple[str | None, str | No
     return (None, chosen) if chosen else ("The address could not be found.", None)
 
 
+def _check_accounts(fin: str, raw: bytes) -> list[str]:
+    from .payments import account_from_dict
+    try:
+        accounts = json.loads(raw)["accounts"]
+        if not isinstance(accounts, list):
+            raise TypeError("accounts is not a list")
+    except (ValueError, KeyError, TypeError) as exc:
+        return [f"{fin}: the answer must be JSON like {{\"accounts\": [...]}} ({exc})."]
+    out = []
+    for n, d in enumerate(accounts, start=1):
+        try:
+            a = account_from_dict(d, "check")
+        except (ValueError, KeyError, TypeError, AttributeError) as exc:
+            out.append(f"{fin}, account {n}: does not match the format ({exc}).")
+            continue
+        if any(x.amount <= 0 for x in a.payments):
+            out.append(f"{fin}, account {n}: amounts must be more than zero.")
+    return out
+
+
 def check_live(url: str, api_key: str, *, allow_local: bool = False, transport=None,
-               resolve=socket.getaddrinfo) -> dict:
+               resolve=socket.getaddrinfo, endpoint: str = "records") -> dict:
     """Call a lender's live connection for each test person and check every answer against the
     record format. Returns every problem found, like the file check.
 
@@ -282,7 +305,7 @@ def check_live(url: str, api_key: str, *, allow_local: bool = False, transport=N
                 cutoff = min(started + LIVE_PERSON_SECONDS, deadline)
                 too_slow = False
                 try:
-                    with client.stream("POST", f"{base}/records", json={"fin": fin},
+                    with client.stream("POST", f"{base}/{endpoint}", json={"fin": fin},
                                        headers={"Authorization": f"Bearer {api_key}", **pin.get("headers", {})},
                                        extensions=pin.get("extensions")) as resp:
                         raw = b""
@@ -306,6 +329,12 @@ def check_live(url: str, api_key: str, *, allow_local: bool = False, transport=N
                     continue
                 if len(raw) > LIVE_MAX_BYTES:
                     problems.append(f"{fin}: the answer is larger than 1 MB.")
+                    continue
+                if endpoint == "payments":   # a payment provider: {"accounts": [...]}
+                    problems += _check_accounts(fin, raw)
+                    if len(problems) >= 25:
+                        problems.append("More problems may follow. Fix these first.")
+                        break
                     continue
                 try:
                     body = json.loads(raw)
@@ -435,6 +464,8 @@ class Onboarding:
         p = self._partner(pid)
         if p["stage"] != "conformance":
             raise ValueError(f"Conformance checks are not open. This partner is at: {p['stage']}.")
+        if _stored_kind(p["kind"]) == "payment_provider":
+            raise ValueError("A payment provider connects by its live link: give its address below.")
         report = check_file(file_text, profile)
         if not report["passed"]:
             self._fail(pid)
@@ -457,7 +488,8 @@ class Onboarding:
         if last and (_now() - datetime.fromisoformat(last)).total_seconds() < LIVE_WAIT_SECONDS:
             raise Busy(f"Wait a minute between live checks.")
         self.db.execute("UPDATE partners SET live_checked_at = ? WHERE id = ?", (_now().isoformat(), pid))
-        report = check_live(url, api_key, **options)
+        report = check_live(url, api_key, endpoint="payments" if _stored_kind(p["kind"]) == "payment_provider" else "records",
+                            **options)
         if not report["passed"]:
             self._fail(pid)
             return dict(self.status(pid), report=report)

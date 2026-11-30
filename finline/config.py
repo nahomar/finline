@@ -28,6 +28,11 @@
                            Off unless set. Needs scikit-learn.
     FINLINE_MODEL         The model lenders see (default v1).
     FINLINE_CHALLENGER    The model scored silently beside it (default v2; empty for none).
+    FINLINE_FAYDA_FEE     FaydaVerse's price per Fayda check, in birr. Passed through to the lender at cost on its
+                           monthly statement. Not set = not billed (the price is not known yet).
+    FINLINE_SMS_URL, FINLINE_SMS_KEY
+                           The telecom operator's message gateway (HTTPS), addressed by Fayda number. A text message
+                           goes out when a lender asks. Not set = no text messages (the app and menu still show requests).
     FINLINE_AUDIT_KEEP_DAYS  Used by `python -m finline.jobs` only: remove audit entries older than this
                            many days. Not set = keep everything. Agree the period with a lawyer first.
 """
@@ -127,6 +132,8 @@ class Settings:
     alert_consents: bool | None = None   # year-long alert consents: on in demo, off in real use unless set to 1
     cashflow_model: dict | None = None   # FINLINE_CASHFLOW_MODEL: a cash-flow scorecard fitted on real outcomes
     ring_model: dict | None = None       # FINLINE_RING_MODEL: a ring model fitted on lenders' fraud reports
+    fayda_fee: float | None = None       # FINLINE_FAYDA_FEE: FaydaVerse's price per check in birr, passed through at cost
+    sms_gateway: object | None = None    # FINLINE_SMS_URL and FINLINE_SMS_KEY: the telecom operator's message gateway
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] = os.environ) -> "Settings":
@@ -191,6 +198,8 @@ class Settings:
             alert_consents={"1": True, "0": False}.get(env.get("FINLINE_ALERT_CONSENTS", "")),
             cashflow_model=_model(env.get("FINLINE_CASHFLOW_MODEL")),
             ring_model=_model(env.get("FINLINE_RING_MODEL")),
+            fayda_fee=float(env["FINLINE_FAYDA_FEE"]) if env.get("FINLINE_FAYDA_FEE") else None,
+            sms_gateway=_sms_from_env(env),
         )
 
 
@@ -221,6 +230,15 @@ def _public_url(url: str | None, demo: bool) -> str | None:
     if url and not demo and not url.startswith("https://"):
         raise RuntimeError("FINLINE_PUBLIC_URL must start with https:// outside demo mode.")
     return url.rstrip("/") if url else None
+
+
+def _sms_from_env(env: Mapping[str, str]):
+    if not env.get("FINLINE_SMS_URL"):
+        return None
+    if not env.get("FINLINE_SMS_KEY"):
+        raise RuntimeError("Set FINLINE_SMS_KEY too: the key the operator's message gateway expects.")
+    from .notify import HttpGateway
+    return HttpGateway(env["FINLINE_SMS_URL"], env["FINLINE_SMS_KEY"])
 
 
 def _esignet_from_env(env: Mapping[str, str]):

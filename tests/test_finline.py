@@ -3805,3 +3805,84 @@ def test_a_lender_tests_the_score_on_its_own_past_loans_and_sets_cut_offs(client
     chk = client.post("/v1/checks", headers=boss, json={"fin": "100000000002", "consent_id": r["consent_id"], "amount_requested": 3000}).json()
     assert chk["your_policy"]["suggests"] == ("approve" if chk["score"] >= 70 else "review" if chk["score"] >= 55 else "decline")
     assert client.get("/v1/lender/calibration", headers=boss).json()["groups"]
+
+
+# ---------------------------------------------------------------- invoices, payouts and Fayda's fee
+def test_faydas_fee_is_passed_through_and_each_month_is_invoiced_once():
+    c = TestClient(create_app(demo=True, secret="s", fayda_fee=2.5))
+    for fin in ("100000000001", "100000000002"):
+        r = c.post("/v1/consents", headers=B, json={"fin": fin, "purpose": "Loan"}).json()
+        c.post(f"/v1/consents/{r['consent_id']}/confirm", json={"fin": fin, "code": r["demo_code"]})
+        c.post("/v1/checks", headers=B, json={"fin": fin, "consent_id": r["consent_id"], "amount_requested": 20000})
+    month = datetime.now(timezone.utc).strftime("%Y-%m")
+    bill = c.get(f"/v1/lender/billing/{month}", headers=B).json()
+    assert bill["fayda_checks"] == 2 and bill["fayda_fees"] == 5.0 and bill["net_to_pay"] == 2 * 100.0 + 5.0
+    issued = c.post(f"/v1/admin/invoices/{month}/issue", headers=OPS).json()
+    kinds = {i["lender_id"]: i for i in issued}
+    assert kinds["lender-b"]["kind"] == "invoice" and kinds["lender-b"]["amount"] == 205.0
+    assert kinds["lender-a"]["kind"] == "payout" and kinds["lender-a"]["amount"] == 80.0      # 40% of 200 birr
+    assert c.post(f"/v1/admin/invoices/{month}/issue", headers=OPS).status_code == 400       # once per month
+    assert c.post(f"/v1/admin/invoices/{kinds['lender-b']['number']}/paid", headers=OPS, json={"reason": "Bank transfer 123 (made up)"}).json()["paid_at"]
+    mine = c.get("/v1/lender/invoices", headers=B).json()
+    assert [i["lender_id"] for i in mine] == ["lender-b"] and "Pro-forma" in mine[0]["note"]
+    assert c.get(f"/v1/lender/billing/{month}", headers=B).json()["invoice"]["number"] == kinds["lender-b"]["number"]
+    assert c.post(f"/v1/admin/invoices/{month}/issue", headers=B).status_code == 403
+    real = TestClient(create_app(demo=False, secret="s" * 20, db_path=":memory:", lender_keys={"ops": "service:operator"}))
+    assert real.post(f"/v1/admin/invoices/{month}/issue", headers={"X-Lender-Key": "ops"}).status_code == 400   # the month has not ended
+
+
+# ---------------------------------------------------------------- telling people: a text when asked, an inbox for the rest
+def test_a_person_is_told_by_text_when_asked_and_in_their_inbox_afterwards(client):
+    fin = "100000000003"
+    r = client.post("/v1/consents", headers=B, json={"fin": fin, "purpose": "Loan application"}).json()
+    assert r["text_message"] == "sent"
+    sent = client.get("/demo/messages").json()[0]
+    assert sent["to"].endswith("0003") and fin not in str(sent) and "Bank B" in sent["text"]
+    row = client.app.state.service.store.db.execute("SELECT * FROM text_messages").fetchone()
+    assert row["status"] == "sent" and row["kind"] == "request" and "text" not in row.keys()       # kind and size only
+    client.post(f"/v1/consents/{r['consent_id']}/confirm", json={"fin": fin, "code": r["demo_code"]})
+    client.post("/v1/checks", headers=B, json={"fin": fin, "consent_id": r["consent_id"], "amount_requested": 3000})
+    client.post(f"/v1/consents/{r['consent_id']}/decision", headers=B, json={"approved": False, "bureau": "no_record"})
+    me = _me(client, fin)
+    loan = next(l for l in client.get("/v1/me/record", headers=me).json()["loans"] if l["lender_id"] == "lender-a")
+    client.post("/v1/me/disputes", headers=me, json={"lender_id": "lender-a", "loan_id": loan["loan_id"], "message": "Paid.", "reason": "paid_on_time"})
+    d = next(x for x in client.get("/v1/lender/disputes", headers={"X-Lender-Key": "demo-key-a"}).json() if x["status"] == "open")
+    client.post(f"/v1/lender/disputes/{d['id']}/answer", headers={"X-Lender-Key": "demo-key-a"}, json={"outcome": "upheld", "answer": "Paid 40 days late."})
+    box = client.get("/v1/me/inbox", headers=me).json()
+    assert [m["kind"] for m in box] == ["dispute_upheld", "refused"] and not any(m["read"] for m in box)
+    assert "Paid 40 days late." in box[0]["text"] and "Bank B" in box[1]["text"]
+    am = client.get("/v1/me/inbox?language=am", headers=me).json()
+    assert am[1]["text"] != box[1]["text"] and "Bank B" in am[1]["text"]                    # worded in Amharic when read
+    assert client.post("/v1/me/inbox/read", headers=me).json()["marked"] == 2
+    assert all(m["read"] for m in client.get("/v1/me/inbox", headers=me).json())
+    assert client.get("/v1/me/inbox").status_code == 401
+
+
+def test_a_payment_provider_connects_itself_answers_and_never_asks(client, monkeypatch):
+    import httpx
+    from finline import onboarding as onb
+    from finline.payments import HttpProvider, account_from_dict
+    via_app = httpx.MockTransport(lambda r: httpx.Response(
+        (resp := client.post(r.url.path, content=r.content, headers=dict(r.headers))).status_code, content=resp.content))
+    real = onb.check_live
+    monkeypatch.setattr(onb, "check_live", lambda url, key, **kw: real(url, key, transport=via_app, **kw))
+    pid = client.post("/v1/partners", json={"name": "Abay Power (made up)", "kind": "payment_provider"}).json()["partner_id"]
+    client.post(f"/v1/partners/{pid}/documents", json={"documents": {"registration": "BR/1/2026 (made up)", "data_protection_contact": "y", "technical_contact": "z"}})
+    assert client.post(f"/v1/partners/{pid}/conformance", json={"file_text": GOOD_FILE}).status_code == 400     # providers use a live link
+    bad = client.post(f"/v1/partners/{pid}/live-check", json={"url": "http://127.0.0.1:8000/demo/provider-api", "api_key": "nope"}).json()
+    assert not bad["live"]
+    client.app.state.onboarding.db.execute("UPDATE partners SET live_checked_at = '2000-01-01T00:00:00+00:00'")
+    ok = client.post(f"/v1/partners/{pid}/live-check", json={"url": "http://127.0.0.1:8000/demo/provider-api", "api_key": "demo-provider-key"}).json()
+    assert ok["live"] and ok["report"]["passed"], ok
+    on = client.post(f"/v1/admin/partners/{pid}/switch-on", headers=OPS, json={"licence_checked": True}).json()
+    provider = client.app.state.service.providers[on["lender_id"]]
+    assert isinstance(provider, HttpProvider) and on["lender_id"] not in client.app.state.service.lenders
+    monkeypatch.setattr(HttpProvider, "fetch", lambda self, fin: [account_from_dict(d, self.provider_id) for d in client.post(
+        "/demo/provider-api/payments", json={"fin": fin}, headers={"Authorization": "Bearer demo-provider-key"}).json()["accounts"]])
+    key = {"X-Lender-Key": client.post(f"/v1/partners/{pid}/key").json()["api_key"]}
+    assert client.post("/v1/consents", headers=key, json={"fin": FIN, "purpose": "Loan"}).json()["detail"]["code"] == "not_a_member"   # never asks
+    r = client.post("/v1/consents", headers=B, json={"fin": FIN, "purpose": "Loan", "regular_payments": True}).json()
+    client.post(f"/v1/consents/{r['consent_id']}/confirm", json={"fin": FIN, "code": r["demo_code"]})
+    out = client.post("/v1/checks", headers=B, json={"fin": FIN, "consent_id": r["consent_id"], "amount_requested": 3000}).json()
+    providers = {p for k in out["regular_payments"]["kinds"] for p in k["providers"]}
+    assert "Abay Power (made up)" in providers
