@@ -475,9 +475,9 @@ async function runCheck(id, w) {
         ${lim && lim.basis ? `<p>${esc(lim.basis.join(" "))} ${esc(lim.note)}</p>` : ""}${dr ? `<p>${esc(dr.measured_on)}</p>` : ""}<p>${esc(r.advice_only)}</p></details>
       <div class="bureau-c"><div><b>National Bank bureau check</b><span>Every loan needs your own check at the National Bank's Credit Reference System (CRB/02/2019 Art. 8.1). FINline adds to it, never replaces it. Only whether the applicant has a record there is kept: never its contents, never shown to another lender.</span></div>
         <select id="bur" aria-label="National Bank bureau check"><option value="">Choose…</option><option value="no_record">Checked: no record there</option><option value="has_record">Checked: has a record</option><option value="not_checked">Not checked yet</option></select></div>
+      <div id="decideOut"></div>
       <div class="card-foot"><p class="fine">This score advises. Your own staff and rules make the decision.</p>
         <div class="acts"><button id="decline" class="plain">Decline and send the notice</button><button id="approve">Approve</button></div></div>
-      <div id="decideOut"></div>
     </section>${paymentsView(r.regular_payments)}`;
     if ($("checksUsed")) $("checksUsed").textContent = `${r.consent.checks_used} of ${r.consent.max_checks} used`;
     $("run").textContent = "Checked"; $("run").className = "plain";
