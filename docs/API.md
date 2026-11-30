@@ -105,6 +105,29 @@ Any layout your system makes can be read through a profile; the console's "Check
 | `GET` and `PUT /v1/lender/limits {"starter", "weak", "fair", "strong"}` | The numbers behind your suggested first limits |
 | `GET /v1/lender/inclusion` | Of your decisions, how many were for people with no bureau record |
 
+### The pilot, cut-offs and testing on past loans
+
+| Call | What for |
+| --- | --- |
+| `POST /v1/pilot/applications {"fin", "has_bureau_record"}` | Place an applicant in the FINline or control group (a keyed hash, not a choice) |
+| `GET /v1/pilot/applications`, `PATCH /v1/pilot/applications/{id}` | Your own pilot applicants; record a control group's decision and every first instalment. FINline-group steps are recorded by themselves |
+| `PUT /v1/lender/cutoffs {"approve_from", "review_from"}` | Your own cut-offs; each check then says `your_policy.suggests`. Advice only |
+| `POST /v1/lender/past-loans-test {"file_text", "groups_text"?, "bad_days"?, "calibrate"?}` | Test the score on your own past loans (managers). Nothing is kept |
+| `GET /v1/lender/invoices` | Your invoices and payouts |
+| `GET /v1/lender/weekly`, `GET /v1/lender/decision-times` | Your weekly numbers, and time from request to decision |
+
+### Payment providers (utilities, Equb platforms, schools, landlords)
+
+A provider joins like a lender, with kind `payment_provider`, and connects by a live link only. FINline calls
+`POST {your address}/payments` with `Authorization: Bearer <key>` and `{"fin"}`, and expects
+`{"accounts": [{"kind": "electricity"|"water"|"rent"|"equb"|"sacco_savings"|"school_fees"|"telecom"|"insurance",
+"account_ref", "payments": [{"due", "amount", "paid"}]}]}`. You are asked only when a person's consent names regular
+payments. A provider never asks.
+
+### Monitoring
+
+`GET /metrics` (Prometheus text) with `X-Metrics-Key` or a bearer token: counts only. See `deploy/monitoring/METRICS.md`.
+
 ## 7. Prices (proposed, not agreed)
 
 A check costs 0.5% of the loan being considered, at least 10 and at most 1,000 birr; 1,000 if no amount is given.

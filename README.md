@@ -46,7 +46,7 @@ With no `FINLINE_SECRET` set it starts in demo mode. Open http://127.0.0.1:8000 
 made-up applicants. Interactive API pages are at http://127.0.0.1:8000/docs.
 
 ```bash
-python -m pytest -q          # 221 automated tests
+python -m pytest -q          # 244 automated tests
 python -m finline.backtest  # scoring check on made-up borrowers
 python -m finline.train --help   # fit a scorecard on a lender's real past loans
 python -m finline.bench     # speed: people scored per second
@@ -205,6 +205,22 @@ people who defaulted 2.9 times as often as average.
 - A learning approval never changes a score. It is off unless a lender agrees, picks by a keyed hash so staff cannot choose, and is capped at 10%.
 - A person refused after a check is told what lowered their score. The lender sends the notice; the person also sees it in their own record.
 - A loan that was restructured, settled for less, written off or sent to collections is never shown as repaid in full.
+- Outside the demo, a lender's manager must turn on two-step sign-in (an authenticator app) before using manager
+  pages. A manager can reset a staff member's password to a one-time one; they choose their own at next sign-in.
+- No record is looked at for anyone under 16, where Fayda gives the date of birth (Personal Data Protection
+  Proclamation 1321/2024, Art. 2(15) and 11(3)-(4): no profiling of a minor).
+- A person is told how long FINline keeps each thing, and can ask FINline to delete what it holds about them. What
+  must stay (proof of consents, open disputes and complaints, a lock, pilot records) is named, with the reason
+  (Art. 24, 25, 28). A lawyer must confirm these exceptions before real use.
+- A dispute not answered by its date escalates to FINline's staff, and the person is told. A lender's fraud report
+  lapses after two years (a proposal, docs/licence/).
+- A text message goes to the person when a lender asks, through the telecom operator, addressed by Fayda number:
+  FINline keeps no phone numbers, and only the message's kind and status. Later news goes to their in-app inbox.
+- A payment provider (utility, Equb platform, school, landlord) answers only under a consent that names regular
+  payments, and can never ask.
+- A person asked during the pilot, in the FINline group, is told so on the request, and can still refuse.
+- Week 3 study sessions are recorded by participant code, never by name.
+- /metrics holds counts only, never a person or a Fayda number, and needs its own key.
 
 ## Files
 
@@ -249,10 +265,22 @@ finline/logit.py       logistic regression: fitted offline with numpy, scored in
 finline/cashflow_score.py  the cash-flow score: a points table, and a scorecard fitted on outcomes
 finline/deadlines.py   answer-by dates under the National Bank's rules, in working days around Ethiopian holidays
 finline/sessions.py    sign-in sessions kept in the database, without the Fayda number
-finline/jobs.py        upkeep to run on a timer: retries, purges, full audit check
+finline/jobs.py        upkeep to run on a timer: retries, purges, full audit check, dispute escalation
+finline/onboarding.py  an institution connects itself; staff switch it on; members and their keys
+finline/operations.py  running the pilot: shared lists, incidents, funnel, reports, statistics, sprints, Week 3 study
+finline/holdout.py     test the score on a lender's own past loans, as of each loan's day
+finline/fit_lenders.py fit the score on partner lenders' past loans, with an out-of-time test
+finline/fayda_check.py check the connection to Fayda's test area, step by step, for Week 1
+finline/invoices.py    monthly invoices and payouts from the billing statement
+finline/notify.py      the text message when a lender asks, and each person's inbox
+finline/retention.py   how long things are kept, deletion on request, and deletion by age
+finline/staff.py       console accounts: passwords, two-step sign-in, resets
 web/index.html          demo: one check from start to finish
 web/lender.html         lender screen: pilot measures, models, disputes, onboarding, and a panel to work cases
 web/me.html             a person's own record, in English or draft Amharic
+web/operator.html       FINline's own staff: switch lenders on, live view, plan, incidents, study, billing, reports
+deploy/                 hosting at two sites: compose, backups, restore drill, monitoring (see docs/RUNBOOK.md)
+tools/                  the test-gated commit script, and the overview and demo-video scripts
 tests/                  automated tests (conftest.py runs them on PostgreSQL too)
 docs/sandbox/           draft application to the National Bank's regulatory sandbox (FS/01/2026)
 docs/MODEL_CARD.md      how the models were checked, and their limits
@@ -260,6 +288,11 @@ docs/ROADMAP.md         what comes next, and the lessons from the United States
 docs/ETHIOPIA.md        Ethiopia's pain points, and the product checked against the brief
 docs/AT_SCALE.md        what would go wrong if this ran for the whole country, and what is and is not solved
 docs/ABROAD.md          how the United States, Europe and Singapore handle this, and what was taken from them
+docs/API.md             the developer guide
+docs/RUNBOOK.md         running FINline at its sites
+docs/PILOT_BUILD.md     the four weeks and the twelve-week pilot, item by item
+docs/pilot/STUDY.md     Week 3's protocol
+docs/licence/           what a private credit bureau licence would need
 Dockerfile              run it as a container
 ```
 
@@ -360,6 +393,12 @@ Every setting is listed in `finline/config.py`. The main ones:
 | `FINLINE_LENDERS` | A JSON file of the lenders that answer, live (`http`) or by daily file (`file`) |
 | `FINLINE_USSD_KEY` | The key the telecom operator's menu gateway sends. Without it the menu is off |
 | `FINLINE_AUDIT_KEEP_DAYS` | For the timer job only. Agree the period with a lawyer before setting it |
+| `FINLINE_KEEP_CLOSED_DAYS` | Delete ended consents, disputes, complaints and messages this many days after they end (the timer job). Set with a lawyer; the licence pack proposes 730 |
+| `FINLINE_MIN_AGE` | No record is looked at for anyone younger. Default 16 |
+| `FINLINE_AUDIT_KEY`, `FINLINE_SEAL_KEY` | The audit chain's key and the sealing key, each apart from FINLINE_SECRET. Set before real data |
+| `FINLINE_METRICS_KEY` | The key monitoring sends to read /metrics. Without it /metrics is off |
+| `FINLINE_FAYDA_FEE` | FaydaVerse's price per check in birr, passed through at cost. Not billed while unknown |
+| `FINLINE_SMS_URL`, `FINLINE_SMS_KEY` | The telecom operator's message gateway, for the text when a lender asks |
 
 Roles: a **manager** sees money and reports and declares forbearance for its own loans. An **officer**
 runs checks. An **operator** is the service's own staff: every case queue, retries and audit upkeep.

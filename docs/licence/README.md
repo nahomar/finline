@@ -73,6 +73,11 @@ Things nobody can do from the code:
 
 ## Where the code does not match what a bureau would need
 
+Update, 30 November 2026 (version 0.23): numbers 3 (partly: ended consents, disputes, cases and messages are
+deleted after FINLINE_KEEP_CLOSED_DAYS), 5, 7, 8, 9 and 10 are now built. See `docs/PILOT_BUILD.md`, items 28 to
+34. Still open: the 30-day audit floor (a README rule, the owner decides) and limits for the remaining tables.
+
+
 Found while writing this pack. Details are in the file named. Fixed in the code on 30 November 2026, the same day: number 4 (the timer job now removes every expired item), number 6 (corrections are passed on), the staff half of number 11 (a switched-off member's console accounts stop at once), number 12 (help text), and part of number 1 (trimming never cuts into a consent still in force or an open dispute). The rest are open.
 
 1. **The audit trail can be cut to 30 days**, but proof of consent, check counts, bills and the person's history

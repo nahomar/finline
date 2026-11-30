@@ -9,7 +9,29 @@ at one lender is shown to the next lender as a score with reasons. Records stay 
 The application answers challenge 03. The same code also carries the measures for challenge 02
 (institutions connect in days) and challenge 01 (failed checks resolved), which is the selling point.
 
-## State today (version 0.22)
+## State today (version 0.23)
+
+Added in 0.23 (30 November 2026), 244 tests. The owner asked to build everything the four weeks and the twelve-week
+pilot need except what needs Ethiopian data, partners or people. The list, item by item: `docs/PILOT_BUILD.md`.
+- Running the pilot (`finline/operations.py`, operator pages Live, Plan and go/no-go, Incidents, Week 3 study,
+  Billing, Reports): Week 1's requirements and Week 4's go/no-go lists, signed off item by item; incidents on the
+  24-hour clock; the consent funnel and time to decision; weekly reports; the final report (core metric and
+  guardrail with 95% intervals); sample sizes; sprint settings; Week 3 sessions by participant code.
+- Lenders (console Pilot, Test the score, Limit rules, Security, Billing): pilot groups and outcomes; testing the
+  score on their own past loans (`finline/holdout.py`, no look-ahead); their own cut-offs; two-step sign-in and
+  password resets; invoices and payouts (`finline/invoices.py`); Fayda's fee passed through (FINLINE_FAYDA_FEE).
+- People: a text when a lender asks, through the operator, addressed by Fayda number (`finline/notify.py`,
+  FINLINE_SMS_URL); an inbox; retention periods and deletion on request (`finline/retention.py`); no record for
+  anyone under 16; overdue disputes escalate; a pilot notice.
+- Payment providers connect themselves by a live link and answer only.
+- Tools: `python -m finline.fit_lenders` (fit on lenders' past loans, out-of-time test), `python -m
+  finline.fayda_check` (Week 1's Fayda test), `/metrics`.
+- Hosting pack (`deploy/`, `docs/RUNBOOK.md`): two sites in Ethiopia, encrypted backups, a restore drill,
+  monitoring and alarms, a CI security job. Validated with `docker compose config`; not yet run on servers.
+- Still needs Ethiopia: real Fayda, the operator's menu and messages, approved translations, partner lenders' loans,
+  hosting servers, the Week 3 sessions, and a lawyer for consent wording, erasure exceptions and retention periods.
+
+## State in version 0.22
 
 Added in 0.22 (30 November 2026), 221 tests, after reading the National Bank's draft 2026-2030 strategy (actions 11-15,
 summarised in docs/ETHIOPIA.md) and looking at Kifiya, which sells scoring to single lenders:
