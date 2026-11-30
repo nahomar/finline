@@ -1787,6 +1787,19 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
     def operator_page() -> FileResponse:
         return FileResponse(WEB / "operator.html")
 
+    @app.get("/demo/past-loans.csv")
+    def demo_past_loans():
+        """Demo only: a made-up lender's past loans, to try "Test the score" on."""
+        if not demo:
+            raise HTTPException(404)
+        from fastapi.responses import PlainTextResponse
+        from .synth import make_people
+        lines = ["fin,loan_id,principal,opened,due,amount,paid"]
+        for person in make_people(600, date.today(), seed=11):
+            for l in person.loans:
+                lines += [f"{person.fin},{l.loan_id},{l.principal:.0f},{l.opened},{i.due},{i.amount:.0f},{i.paid or ''}" for i in l.instalments]
+        return PlainTextResponse("\n".join(lines) + "\n", media_type="text/csv")
+
     @app.post("/demo/lender-api/records")
     def demo_lender_api(body: OtpRequest, authorization: str = Header(default="")) -> dict:
         """Demo only: a lender's live connection, answering for the made-up people, to try the live check on."""

@@ -32,6 +32,11 @@
   .case-c blockquote { margin: 12px 0 0; padding: 10px 14px; border-left: 3px solid var(--card-line); background: #fafbfc; font-size: .9rem; color: var(--ink-2); }
   .case-c .hist-c { margin: 10px 0 0; padding: 0; list-style: none; font-size: .82rem; color: var(--quiet); display: grid; gap: 4px; }
   .case-c .acts-c { display: grid; gap: 8px; align-content: start; } .case-c .acts-c button { margin: 0; }
+  .policy-c { margin-top: 18px; border-radius: 10px; padding: 12px 16px; border: 1px solid var(--card-line); display: grid; gap: 3px; }
+  .policy-c b { font-size: .92rem; text-transform: none; } .policy-c span { font-size: .8rem; color: var(--quiet); }
+  .policy-c.approve { background: #eef8f3; border-color: #bfe5d1; } .policy-c.review { background: #fff8eb; border-color: #f3dca8; } .policy-c.decline { background: #fdf0ef; border-color: #f2c7c3; }
+  .arm-c { display: flex; gap: 14px; align-items: center; padding: 14px 16px; border-radius: 10px; margin-top: 16px; }
+  .arm-c.finline { background: #eef3f9; } .arm-c.control { background: #f5f5f4; }
   .bureau-c { margin-top: 20px; display: grid; grid-template-columns: minmax(0, 1fr) 240px; gap: 18px; align-items: center; border: 1px solid var(--card-line);
     border-radius: 10px; padding: 14px 16px; background: #fafbfc; }
   .bureau-c b { display: block; font-size: .88rem; margin-bottom: 3px; } .bureau-c span { display: block; font-size: .8rem; color: var(--quiet); line-height: 1.45; }
@@ -224,7 +229,9 @@
     <a class="nav-i" href="#requests" data-view="requests"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg><span>Requests</span></a>
     <a class="nav-i" href="#disputes" data-view="disputes"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg><span>Disputes</span></a>
     <a class="nav-i" href="#cases" data-view="cases"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/><path d="M8 11h8M8 14.5h5"/></svg><span>Cases</span><b class="nav-count" id="caseCount" hidden></b></a>
+    <a class="nav-i" href="#pilot" data-view="pilot"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3h6M10 3v6L4.5 18.5A1.7 1.7 0 0 0 6 21h12a1.7 1.7 0 0 0 1.5-2.5L14 9V3"/><path d="M7 15h10"/></svg><span>Pilot</span></a>
     <div class="group">Connection</div>
+    <a class="nav-i" href="#test" data-view="test" id="testLink" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg><span>Test the score</span></a>
     <a class="nav-i" href="#file" data-view="file"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 14l2 2 4-4"/></svg><span>Check a file</span></a>
     <div class="group" id="accountGroup" hidden>Account</div>
     <a class="nav-i" href="#billing" data-view="billing" id="billingLink" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18M7 15h4"/></svg><span>Billing</span></a>
@@ -303,7 +310,7 @@ async function start() {
   $("avatar").textContent = initials(me.name);
   $("whoIs").innerHTML = `<b>${esc(String(me.name).replace(/\s*\(.*?\)/, ""))}</b>${esc(me.lender)} · ${esc(me.role)}`;
   $("topR").innerHTML = demo ? `<span class="pill-demo">Demo · every person and loan is made up</span>` : "";
-  $("teamLink").hidden = $("billingLink").hidden = $("limitsLink").hidden = $("accountGroup").hidden = me.role !== "manager";
+  $("teamLink").hidden = $("billingLink").hidden = $("limitsLink").hidden = $("accountGroup").hidden = $("testLink").hidden = me.role !== "manager";
   countCases();
   route();
 }
@@ -314,7 +321,7 @@ function route() {
   const [view, arg] = (location.hash.slice(1) || "new").split("/");
   const here = view === "check" ? "new" : view;
   document.querySelectorAll(".side a.nav-i").forEach(a => a.dataset.view === here ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current"));
-  ({ new: viewNew, requests: viewRequests, disputes: viewDisputes, cases: viewCases, billing: viewBilling, limits: viewLimits, team: viewTeam, check: viewCheck,
+  ({ new: viewNew, requests: viewRequests, disputes: viewDisputes, cases: viewCases, billing: viewBilling, limits: viewLimits, team: viewTeam, pilot: viewPilot, test: viewTest, check: viewCheck,
      file: viewFile }[view] || viewNew)(arg);
   window.scrollTo(0, 0);
 }
@@ -352,6 +359,8 @@ function viewNew() {
       </div>
     </div>`;
   document.querySelectorAll("[data-pick]").forEach(b => b.onclick = () => { $("fin").value = b.dataset.pick; $("fin").focus(); });
+  const handed = sessionStorage.getItem("finline.pickFin");   // from the Pilot page; this tab only
+  if (handed) { $("fin").value = handed; sessionStorage.removeItem("finline.pickFin"); }
   $("ask").onsubmit = async ev => {
     ev.preventDefault();
     const fin = $("fin").value.trim(), fields = [...document.querySelectorAll("[data-field]:checked")].map(i => i.dataset.field);
@@ -470,6 +479,7 @@ async function runCheck(id, w) {
         <div class="kpi"><span>Open elsewhere</span><b>${r.loans_open_elsewhere}</b><small>At other lenders, now</small></div>
         <div class="kpi"><span>Lenders answered</span><b>${r.lenders_answered} of ${r.lenders_asked}</b><small>Asked for this check</small></div>
       </div>
+      ${r.your_policy ? `<div class="policy-c ${r.your_policy.suggests}"><b>Your policy suggests: ${esc(r.your_policy.suggests)}</b><span>Your own cut-offs: approve from ${r.your_policy.approve_from}${r.your_policy.review_from != null ? `, review from ${r.your_policy.review_from}` : ""}. Advice only; your staff decide.</span></div>` : ""}
       ${r.signals.map(x => msg("Check before lending: " + x.text, "warn")).join("")}
       <details class="about"><summary>About these numbers</summary>
         ${lim && lim.basis ? `<p>${esc(lim.basis.join(" "))} ${esc(lim.note)}</p>` : ""}${dr ? `<p>${esc(dr.measured_on)}</p>` : ""}<p>${esc(r.advice_only)}</p></details>
@@ -615,6 +625,84 @@ async function viewBilling(month) {
   } catch (e) { $("bill").innerHTML = msg(e.message, "err"); }
 }
 
+// ---- the pilot: each applicant is placed in the FINline group or the control group, by a keyed hash ---------
+const yesno = v => v == null ? '<span class="muted">–</span>' : v ? badge("yes", "good") : badge("no", "bad");
+async function viewPilot() {
+  page("Pilot");
+  $("main").innerHTML = `<h1>Pilot</h1><p class="lead">Each applicant in the pilot is placed in the FINline group or the control group. The split is random and cannot be chosen. FINline group: ask for consent and run a check as usual. Control group: decide the way you always have, then record it here. FINline records the rest of the FINline group's steps by itself.</p>
+    <div class="grid-c"><section class="card"><div class="scroll"><table id="apps"></table></div><div id="appsOut"></div></section>
+    <section class="card"><h2 style="margin-bottom:14px">A new pilot applicant</h2><form id="papp">
+      <div class="field"><label for="pf">Applicant's Fayda number</label><input id="pf" inputmode="numeric" maxlength="12" pattern="[0-9]{12}" required></div>
+      <div class="field"><label for="pb">Your own National Bank bureau check</label><select id="pb"><option value="0">No record there</option><option value="1">Has a record</option></select></div>
+      <button type="submit" class="block" style="margin-top:16px">Place in a group</button></form><div id="armOut"></div></section></div>`;
+  const load = async () => {
+    const rows = await call("GET", "/v1/pilot/applications");
+    $("apps").innerHTML = rows.length ? `<tr><th>Applied</th><th>Group</th><th>Bureau record</th><th>Consent</th><th>Decision</th><th>First instalment on time</th></tr>` + rows.map(a =>
+      `<tr><td>${when(a.applied_at)}</td><td>${a.arm === "finline" ? badge("FINline", "info") : badge("control", "fair")}</td><td>${a.has_bureau_record ? "yes" : "no"}</td>
+       <td>${a.arm === "control" ? '<span class="muted">not used</span>' : a.consent_completed ? badge("agreed", "good") : a.consent_started ? badge("asked", "fair") : '<span class="muted">–</span>'}</td>
+       <td>${a.approved == null ? `<div class="row"><button class="sm plain" data-dec="${esc(a.id)}" data-v="1">Approved</button><button class="sm plain" data-dec="${esc(a.id)}" data-v="0">Declined</button></div>` : a.approved ? badge("approved", "good") : badge("declined", "bad")}</td>
+       <td>${a.approved === 1 && a.first_instalment_on_time == null ? `<div class="row"><button class="sm plain" data-fi="${esc(a.id)}" data-v="1">On time</button><button class="sm plain" data-fi="${esc(a.id)}" data-v="0">Late</button></div>` : yesno(a.first_instalment_on_time)}</td></tr>`).join("")
+      : `<tr><td class="muted">No pilot applicants yet.</td></tr>`;
+  };
+  $("apps").onclick = async ev => {
+    const b = ev.target.closest("button[data-dec], button[data-fi]"); if (!b) return;
+    const body = b.dataset.dec ? { approved: b.dataset.v === "1", decided_at: new Date().toISOString() } : { first_instalment_on_time: b.dataset.v === "1" };
+    try { await call("PATCH", `/v1/pilot/applications/${encodeURIComponent(b.dataset.dec || b.dataset.fi)}`, body); load(); } catch (e) { $("appsOut").innerHTML = msg(e.message, "err"); }
+  };
+  $("papp").onsubmit = async ev => {
+    ev.preventDefault();
+    try {
+      const fin = $("pf").value.trim(), r = await call("POST", "/v1/pilot/applications", { fin, has_bureau_record: $("pb").value === "1" });
+      $("armOut").innerHTML = r.arm === "finline"
+        ? `<div class="arm-c finline"><div><b>FINline group</b><br><span class="muted">Ask for consent and run a check, as usual.</span></div><button id="goAsk" style="margin-left:auto">Ask for consent</button></div>`
+        : `<div class="arm-c control"><div><b>Control group</b><br><span class="muted">Decide the way you always have, without FINline. Then record the decision in the list.</span></div></div>`;
+      if ($("goAsk")) $("goAsk").onclick = () => { sessionStorage.setItem("finline.pickFin", fin); location.hash = "new"; };
+      ev.target.reset(); load();
+    } catch (e) { $("armOut").innerHTML = msg(e.message, "err"); }
+  };
+  load();
+}
+
+// ---- test the score on this lender's own past loans: read in memory, nothing kept ---------------------------
+async function viewTest() {
+  page("Test the score");
+  $("main").innerHTML = `<h1>Test the score on your past loans</h1><p class="lead">Each of your past loans is treated as an application on the day it was opened, scored from that person's earlier loans with you, and set against what happened. Nothing is kept. Use it to see how the score ranks your customers and to set your cut-offs.</p>
+    <section class="card">
+      <div class="field"><label for="tf">Your loan file (CSV, one row per instalment, any layout "Check a file" reads)</label><input id="tf" type="file" accept=".csv,.txt,.tsv"></div>
+      <div class="field"><label for="tg">Optional: a lawful label for a fairness check (CSV lines "Fayda number,group", for example region)</label><input id="tg" type="file" accept=".csv,.txt"></div>
+      <div class="grid2c"><div><label for="tb">A loan "went bad" when an instalment is this many days late</label><input id="tb" value="30" inputmode="numeric"></div>
+        <div><label class="chip" style="margin-top:24px"><input type="checkbox" id="tc"><span>Also set my default rates from this</span></label></div></div>
+      <div class="card-foot"><p class="fine">Scores use only your own loans, so they understate FINline's real check, which sees every lender.</p>
+        <div class="acts">${demo ? '<button id="tsample" class="plain">Try made-up loans</button>' : ""}<button id="trun">Run the test</button></div></div><div id="tout"></div></section>
+    <div id="tres" class="stack" style="margin-top:18px"></div>`;
+  const readFile = el => new Promise(res => { const f = el.files[0]; if (!f) return res(null); const r = new FileReader(); r.onload = () => res(String(r.result)); r.readAsText(f, "utf-8"); });
+  const run = async text => {
+    if (!text) { $("tout").innerHTML = msg("Choose your loan file first.", "warn"); return; }
+    $("trun").disabled = true; $("tout").innerHTML = msg("Testing…", "info");
+    try {
+      const r = await call("POST", "/v1/lender/past-loans-test", { file_text: text, groups_text: await readFile($("tg")), bad_days: Number($("tb").value) || 30, calibrate: $("tc").checked });
+      $("tout").innerHTML = "";
+      const p = v => v == null ? "–" : (100 * v).toFixed(1) + "%";
+      $("tres").innerHTML = `<div class="kpis"><div class="kpi"><span>Loans tested</span><b>${r.loans_tested.toLocaleString()}</b><small>${r.scored.toLocaleString()} scored; ${r.not_enough_history} first loans with no history</small></div>
+          <div class="kpi"><span>Went bad overall</span><b>${p(r.bad_rate_overall)}</b><small>More than ${r.bad_days} days late, or written off</small></div>
+          <div class="kpi"><span>Separation (AUC)</span><b>${r.auc ?? "–"}</b><small>0.5 is chance, 1.0 is perfect</small></div>
+          <div class="kpi"><span>Default rates</span><b>${r.calibration && !r.calibration.error ? "Set" : "–"}</b><small>${r.calibration?.error ? esc(r.calibration.error) : r.calibration ? "From these loans" : "Not asked"}</small></div></div>
+        <section class="card"><h2 style="margin-bottom:12px">By band</h2><div class="scroll"><table><tr><th>Band</th><th>Loans</th><th>Went bad</th><th>95% range</th></tr>${r.by_band.map(b =>
+          `<tr><td>${esc(b.band)}</td><td>${b.loans}</td><td>${p(b.bad_rate)}</td><td>${b.range ? p(b.range[0]) + " – " + p(b.range[1]) : "–"}</td></tr>`).join("")}</table></div></section>
+        <section class="card"><h2 style="margin-bottom:6px">Choosing a cut-off</h2><p class="sub" style="margin:0 0 12px">If you had approved everyone from this score up: how many you would have approved, and how many of them went bad. Save your choice under Limit rules.</p>
+          <div class="scroll"><table><tr><th>Approve from</th><th>Approved</th><th>Of them, went bad</th></tr>${r.cutoffs.map(c =>
+            `<tr><td>${c.approve_from}</td><td>${p(c.approved_share)}</td><td>${p(c.bad_rate_of_approved)}</td></tr>`).join("")}</table></div></section>
+        ${r.fairness ? `<section class="card"><h2 style="margin-bottom:6px">Fairness by your label</h2><p class="sub" style="margin:0 0 12px">${esc(r.fairness.verdict)}. ${esc(r.fairness.note)}</p>
+          ${r.fairness.flags.map(f => msg(f, "warn")).join("")}<div class="scroll"><table><tr><th>Group</th><th>People</th><th>Approved at ${r.fairness.cutoff}</th><th>AUC</th></tr>${Object.entries(r.fairness.groups).map(([g, v]) =>
+            `<tr><td>${esc(g)}</td><td>${v.people}${v.too_small ? " (too few to judge)" : ""}</td><td>${p(v.approval_share)}</td><td>${v.auc ?? "–"}</td></tr>`).join("")}</table></div></section>` : ""}
+        <p class="fine">${esc(r.note)}</p>`;
+    } catch (e) { $("tout").innerHTML = msg(e.message, "err"); }
+    finally { $("trun").disabled = false; }
+  };
+  $("trun").onclick = async () => run(await readFile($("tf")));
+  if ($("tsample")) $("tsample").onclick = async () => run(await fetch("/demo/past-loans.csv").then(r => r.text()));
+}
+
 // ---- limit rules: the numbers behind the suggested first limit, set by this lender's managers ----------
 async function viewLimits() {
   page("Limit rules");
@@ -629,11 +717,21 @@ async function viewLimits() {
         <div><label for="lt">Strong record</label><input id="lt" inputmode="decimal" value="${L.strong}" required></div>
       </div></div>
       <div class="card-foot"><p class="fine">${L.set_by_lender ? `Last changed ${when(L.updated_at)}.` : "FINline's starting numbers. Change them to match your credit policy."}</p>
-        <div class="acts"><button type="submit">Save</button></div></div></form><div id="limOut"></div></section>
+        <div class="acts"><button type="submit">Save</button></div></div></form><div id="limOut"></div>
+      <form id="cut" style="margin-top:34px"><p class="section-t">Your cut-offs (optional)</p><div class="grid2c">
+        <div><label for="ca">Approve from score</label><input id="ca" inputmode="numeric" value="${L.approve_from ?? ""}" placeholder="for example 70"></div>
+        <div><label for="cr">Review from score</label><input id="cr" inputmode="numeric" value="${L.review_from ?? ""}" placeholder="for example 55"></div></div>
+        <p class="hint">Shown beside each score as "your policy suggests". Test them first on your own past loans under Test the score. Leave both empty to show none.</p>
+        <div class="card-foot"><span></span><div class="acts"><button type="submit" class="plain">Save cut-offs</button></div></div></form><div id="cutOut"></div></section>
       <section class="card how"><h2 style="margin-bottom:16px">An example</h2><ol>
         <li><b>No record yet</b>The starter amount: ${Number(L.starter).toLocaleString()} birr.</li>
         <li><b>Fair record, 4,000 birr repaid</b>${(L.fair * 4000).toLocaleString()} birr.</li>
         <li><b>Strong record, 4,000 birr repaid</b>${(L.strong * 4000).toLocaleString()} birr, then cut to what the applicant's money coming in can carry, if you sent a cash-flow view.</li></ol></section></div>`;
+  $("cut").onsubmit = async ev => {
+    ev.preventDefault();
+    try { await call("PUT", "/v1/lender/cutoffs", { approve_from: $("ca").value ? Number($("ca").value) : null, review_from: $("cr").value ? Number($("cr").value) : null }); viewLimits(); }
+    catch (e) { $("cutOut").innerHTML = msg(e.message, "err"); }
+  };
   $("lim").onsubmit = async ev => {
     ev.preventDefault();
     try {

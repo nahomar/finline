@@ -381,8 +381,24 @@ async function viewPlan() {
     <div>${badge(ch.go ? "GO" : "NOT YET", ch.go ? "good" : "fair")}</div></div>
     <section class="card"><h2>Requirements (Week 1)</h2><p class="sub" style="margin:4px 0 10px">${ch.open} open, ${ch.unsigned} not signed across both lists.</p><div id="req">${req.map(i => row(i, ["open", "confirmed", "changed"])).join("")}</div></section>
     <section class="card" style="margin-top:20px"><h2 style="margin-bottom:10px">Go/no-go (Week 4)</h2><div id="gng">${gng.map(i => row(i, ["not_ready", "ready"])).join("")}</div></section>
+    <section class="card" style="margin-top:20px"><h2 style="margin-bottom:6px">Sprint settings</h2><p class="sub" style="margin:0 0 14px" id="spNow"></p>
+      <div class="grid2c"><div><label for="sp">Sprint</label><select id="sp"><option value="">Not started</option>${[1, 2, 3, 4, 5, 6].map(n => `<option value="${n}">${n}</option>`).join("")}</select></div>
+        <div><label for="spp">People per lender (cap)</label><input id="spp" inputmode="numeric" placeholder="none"></div>
+        <div><label for="spc">Checks per lender in 30 days (cap)</label><input id="spc" inputmode="numeric" placeholder="none"></div>
+        <div><label class="chip" style="margin-top:24px"><input type="checkbox" id="spr"><span>Repeat-borrowing consents on</span></label>
+          <label class="chip" style="margin-top:8px"><input type="checkbox" id="spa"><span>Alert consents on</span></label></div></div>
+      <button class="plain" id="spSave" style="margin-top:14px">Save the sprint settings</button><div id="spOut"></div></section>
     <section class="card" style="margin-top:20px"><div class="head-c" style="margin-bottom:12px"><h2 style="margin:0">Pilot charter</h2><button class="plain sm" id="printC">Print</button></div><pre class="md" id="charter">${esc(ch.markdown)}</pre><div id="planOut"></div></section>`;
   const act = async (id, body) => { try { await call("POST", `/v1/admin/pilot/items/${id}`, body); viewPlan(); } catch (e) { $("planOut").innerHTML = msg(e.message, "err"); } };
+  const st = await call("GET", "/v1/admin/pilot/settings");
+  $("sp").value = st.sprint ?? ""; $("spp").value = st.max_people_per_lender ?? ""; $("spc").value = st.max_checks_30_days ?? "";
+  $("spr").checked = st.repeat_on; $("spa").checked = st.alerts_on;
+  $("spNow").textContent = (st.sprint ? `Sprint ${st.sprint}: ${st.sprint_plan}.` : "The pilot has not started.") + (st.server_alerts_allowed ? "" : " Alert consents stay off: this server does not allow them until a lawyer confirms them.");
+  $("spSave").onclick = async () => {
+    const num = id => $(id).value ? Number($(id).value) : null;
+    try { await call("PUT", "/v1/admin/pilot/settings", { sprint: num("sp"), max_people_per_lender: num("spp"), max_checks_30_days: num("spc"), repeat_on: $("spr").checked, alerts_on: $("spa").checked }); viewPlan(); }
+    catch (e) { $("spOut").innerHTML = msg(e.message, "err"); }
+  };
   $("main").onchange = ev => { const sel = ev.target.closest("select[data-st]"); if (sel) act(sel.dataset.st, { status: sel.value }); };
   $("main").onclick = ev => { const b = ev.target.closest("button[data-sign]"); if (b) act(b.dataset.sign, { sign_by: document.querySelector(`input[data-by="${CSS.escape(b.dataset.sign)}"]`).value }); };
   $("printC").onclick = () => { const w = window.open("", "_blank"); w.document.write(`<pre style="white-space:pre-wrap;font:14px/1.5 system-ui">${esc(ch.markdown)}</pre>`); w.document.close(); w.print(); };
