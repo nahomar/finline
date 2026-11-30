@@ -57,24 +57,55 @@ CREATE TABLE IF NOT EXISTS lender_limits (
     fair REAL NOT NULL,
     strong REAL NOT NULL,
     updated_at TEXT NOT NULL,
-    updated_by TEXT
+    updated_by TEXT,
+    approve_from REAL,
+    review_from REAL
 );
 """
 
 
 class LenderLimits:
-    """A lender's own starter amount and step-ups. Until it sets them, the defaults above apply."""
+    """A lender's own starter amount and step-ups, and its own cut-offs. Until it sets them, the defaults above apply
+    and no cut-off is shown. A cut-off is the lender's policy, shown beside the score as "your policy suggests";
+    FINline never refuses anyone."""
 
     def __init__(self, db) -> None:
         self.db = db
         self.db.executescript(LIMITS_SCHEMA)
+        self.db.add_column("lender_limits", "approve_from", "REAL")
+        self.db.add_column("lender_limits", "review_from", "REAL")
+
+    def cutoffs(self, lender_id: str) -> dict | None:
+        r = self.db.execute("SELECT approve_from, review_from FROM lender_limits WHERE lender_id = ?", (lender_id,)).fetchone()
+        return {"approve_from": r["approve_from"], "review_from": r["review_from"]} if r and r["approve_from"] is not None else None
+
+    def set_cutoffs(self, lender_id: str, approve_from: float | None, review_from: float | None) -> dict | None:
+        if approve_from is None:
+            review_from = None
+        elif not (0 <= (review_from if review_from is not None else approve_from) <= approve_from <= 100):
+            raise ValueError("Cut-offs are scores from 0 to 100, and review starts at or below approve.")
+        if self.db.execute("SELECT 1 FROM lender_limits WHERE lender_id = ?", (lender_id,)).fetchone() is None:
+            mine = self.get(lender_id)
+            self.set(lender_id, mine["starter"], mine["weak"], mine["fair"], mine["strong"])
+        self.db.execute("UPDATE lender_limits SET approve_from = ?, review_from = ? WHERE lender_id = ?", (approve_from, review_from, lender_id))
+        return self.cutoffs(lender_id)
+
+    def policy(self, lender_id: str, usable: bool, score: float | None) -> dict | None:
+        c = self.cutoffs(lender_id)
+        if not c or not usable or score is None:
+            return None
+        review = c["review_from"] if c["review_from"] is not None else c["approve_from"]
+        says = "approve" if score >= c["approve_from"] else "review" if score >= review else "decline"
+        return {**c, "suggests": says, "note": "Your own policy's cut-offs, shown as advice. Your staff decide."}
 
     def get(self, lender_id: str) -> dict:
         r = self.db.execute("SELECT * FROM lender_limits WHERE lender_id = ?", (lender_id,)).fetchone()
         if r is None:
-            return {"starter": STARTER_AMOUNT, **STEP_UP, "set_by_lender": False, "updated_at": None}
+            return {"starter": STARTER_AMOUNT, **STEP_UP, "set_by_lender": False, "updated_at": None,
+                    "approve_from": None, "review_from": None}
         return {"starter": r["starter"], "weak": r["weak"], "fair": r["fair"], "strong": r["strong"],
-                "set_by_lender": True, "updated_at": r["updated_at"], "updated_by": r["updated_by"]}
+                "set_by_lender": True, "updated_at": r["updated_at"], "updated_by": r["updated_by"],
+                "approve_from": r["approve_from"], "review_from": r["review_from"]}
 
     def set(self, lender_id: str, starter: float, weak: float, fair: float, strong: float, by: str | None = None) -> dict:
         from datetime import datetime, timezone
@@ -84,7 +115,8 @@ class LenderLimits:
             raise ValueError("Each step-up is between 0.5 and 5 times the largest loan repaid in full.")
         if not weak <= fair <= strong:
             raise ValueError("A stronger band never gets a smaller step-up: weak, then fair, then strong.")
-        self.db.execute("INSERT INTO lender_limits VALUES (?,?,?,?,?,?,?) ON CONFLICT (lender_id) DO UPDATE SET "
+        self.db.execute("INSERT INTO lender_limits (lender_id, starter, weak, fair, strong, updated_at, updated_by) "
+                        "VALUES (?,?,?,?,?,?,?) ON CONFLICT (lender_id) DO UPDATE SET "
                         "starter = excluded.starter, weak = excluded.weak, fair = excluded.fair, strong = excluded.strong, "
                         "updated_at = excluded.updated_at, updated_by = excluded.updated_by",
                         (lender_id, starter, weak, fair, strong, datetime.now(timezone.utc).isoformat(), by))

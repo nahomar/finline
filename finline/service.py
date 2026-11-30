@@ -73,6 +73,7 @@ class FinlineService:
     MAX_CHECKS_PER_LENDER_30_DAYS: int | None = None   # a pilot's limit (sandbox test plan); off unless set
     MAX_PEOPLE_PER_LENDER: int | None = None           # a pilot's limit on how many people take part; off unless set
     ALERT_CONSENTS = False                 # year-long alert consents: off until a lawyer confirms them (FINLINE_ALERT_CONSENTS)
+    REPEAT_CONSENTS = True                 # six-month repeat-borrowing consents; a pilot sprint can switch them off
 
     ALERTS = {
         "LATE_ELSEWHERE_30": "More than 30 days late on a loan with another lender.",
@@ -230,6 +231,8 @@ class FinlineService:
                         identity_fields: tuple[str, ...] = (), extra_data: tuple[str, ...] = ()) -> Consent:
         self._require_member(lender_id)
         key = self._key(fin)
+        if kind == "repeat" and not self.REPEAT_CONSENTS:
+            raise FinlineError("repeat_off", "Repeat-borrowing consents are not switched on in this pilot sprint.")
         if kind == "alerts" and not self.ALERT_CONSENTS:
             raise FinlineError("alerts_off", "Alert consents are switched off until a lawyer has confirmed them.")
         if kind in ("alerts", "repeat"):   # only for a lender the person already borrows from

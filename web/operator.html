@@ -186,6 +186,16 @@
   .acts-c label.ck input { width: auto; margin-top: 2px; }
   .kpis.k3 { grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 0 0 20px; }
   .empty-c { color: var(--quiet); font-size: .9rem; margin: 0; }
+  .nav-count { margin-left: auto; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; background: #d6453d; color: #fff; font-size: .72rem;
+    font-weight: 700; display: grid; place-items: center; }
+  .it-row { display: grid; grid-template-columns: 110px minmax(0, 1fr) 150px 240px; gap: 14px; align-items: center; padding: 12px 0; border-top: 1px solid var(--card-line); font-size: .88rem; }
+  .it-row:first-child { border-top: 0; }
+  .it-row .area { font-size: .74rem; font-weight: 650; color: var(--quiet); text-transform: uppercase; letter-spacing: .04em; }
+  .it-row .sig { font-size: .76rem; color: var(--quiet); }
+  .it-row .acts-i { display: flex; gap: 6px; justify-content: flex-end; } .it-row .acts-i button, .it-row select { margin: 0; }
+  pre.md { white-space: pre-wrap; font: .82rem/1.55 var(--mono); background: #fafbfc; border: 1px solid var(--card-line); border-radius: 10px; padding: 14px 16px; margin: 0; }
+  .two-c { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; align-items: start; }
+  @media (max-width: 1100px) { .it-row { grid-template-columns: 1fr; } .two-c { grid-template-columns: 1fr; } }
   @media (max-width: 860px) { .q-row { grid-template-columns: 1fr; } .kpis.k3 { grid-template-columns: 1fr; } }
 </style>
 </head>
@@ -222,6 +232,11 @@
     <a class="nav-i" href="#waiting" data-view="waiting"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6z"/><path d="M9 12l2 2 4-4"/></svg><span>To switch on</span></a>
     <a class="nav-i" href="#members" data-view="members"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 10l9-6 9 6M5 10v8M9.5 10v8M14.5 10v8M19 10v8M3 21h18"/></svg><span>Members</span></a>
     <a class="nav-i" href="#questions" data-view="questions"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg><span>Questions</span></a>
+    <div class="group">Pilot</div>
+    <a class="nav-i" href="#live" data-view="live"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg><span>Live</span></a>
+    <a class="nav-i" href="#plan" data-view="plan"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3 8-8"/><path d="M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h9"/></svg><span>Plan and go/no-go</span></a>
+    <a class="nav-i" href="#incidents" data-view="incidents"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg><span>Incidents</span><b class="nav-count" id="incCount" hidden></b></a>
+    <a class="nav-i" href="#reports" data-view="reports"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg><span>Reports</span></a>
     <div class="foot-i"><div class="avatar" id="avatar">OP</div><div class="who-is" id="whoIs"></div>
       <button id="signOut" title="Sign out" aria-label="Sign out"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg></button></div>
   </aside>
@@ -259,7 +274,10 @@ $("loginForm").onsubmit = async ev => {
   try { await load(); $("k").value = ""; $("loginView").hidden = true; $("appView").hidden = false;
     $("whoIs").innerHTML = `<b>${esc(staffId)}</b>FINline operations`;
     $("topR").innerHTML = demo ? `<span class="pill-demo">Demo · every institution here is made up</span>` : "";
-    route(); timer = setInterval(() => load().then(() => { if (!document.querySelector("input:focus, textarea:focus")) route(); }).catch(() => {}), 5000);
+    route(); timer = setInterval(() => load().then(() => {   // refresh the watching pages; never a page someone is writing on
+      const v = location.hash.slice(1) || "waiting";
+      if (["waiting", "members", "questions", "live"].includes(v) && !document.querySelector("input:focus, textarea:focus, select:focus")) route();
+    }).catch(() => {}), 5000);
   } catch (e) { $("loginMsg").innerHTML = msg(e.message, "err"); key = null; }
 };
 $("signOut").onclick = signedOut;
@@ -270,7 +288,8 @@ function route() {
   if (!key || !data) return;
   const view = location.hash.slice(1) || "waiting";
   document.querySelectorAll(".side a.nav-i").forEach(a => a.dataset.view === view ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current"));
-  ({ waiting: viewWaiting, members: viewMembers, questions: viewQuestions }[view] || viewWaiting)();
+  ({ waiting: viewWaiting, members: viewMembers, questions: viewQuestions, live: viewLive, plan: viewPlan, incidents: viewIncidents,
+     reports: viewReports }[view] || viewWaiting)();
 }
 
 function docsList(d) {
@@ -331,6 +350,97 @@ function viewMembers() {
     } catch (e) { $("mOut").innerHTML = msg(e.message, "err"); }
   };
 }
+// ---- the pilot -------------------------------------------------------------------------------------------
+const pct = v => v == null ? "–" : Math.round(100 * v) + "%";
+async function viewLive() {
+  page("Live");
+  const L = await call("GET", "/v1/admin/live"), f = L.funnel_24h;
+  $("main").innerHTML = `<h1>Live</h1><p class="lead">The last 24 hours. No person is named here.</p>
+    <div class="kpis">
+      <div class="kpi"><span>Checks</span><b>${L.checks_24h}</b><small>${L.checks_refused_24h} refused (no consent, locked, used up)</small></div>
+      <div class="kpi"><span>Consents</span><b>${L.consents_given_24h} of ${L.consents_asked_24h}</b><small>Agreed of asked. ${f.no_answer} not answered yet</small></div>
+      <div class="kpi"><span>Decisions</span><b>${L.decisions_24h}</b><small>Recorded by lenders</small></div>
+      <div class="kpi"><span>Needs you</span><b>${L.disputes_overdue + L.cases_overdue + L.incident_reports_overdue + L.institutions_waiting}</b><small>${L.disputes_overdue} disputes and ${L.cases_overdue} cases overdue; ${L.incident_reports_overdue} incident reports late; ${L.institutions_waiting} to switch on</small></div>
+    </div>
+    <section class="card" style="margin-top:20px"><h2 style="margin-bottom:12px">Lenders answering</h2>${L.lenders.length ? `<div class="scroll"><table><tr><th>Lender</th><th>Asked</th><th>Answered in time</th><th>Median</th><th>Slowest tenth</th></tr>${L.lenders.map(x =>
+      `<tr><td>${esc(x.name)}</td><td>${x.asked}</td><td>${pct(x.answer_rate)} ${x.below_80 ? badge("below 80%", "bad") : ""}</td><td>${x.median_ms ?? "–"} ms</td><td>${x.slowest_tenth_ms ?? "–"} ms</td></tr>`).join("")}</table></div>`
+      : '<p class="empty-c">No checks asked any lender in the last 24 hours.</p>'}</section>
+    <section class="card" style="margin-top:20px"><h2 style="margin-bottom:12px">Where people stop</h2>
+      <div class="kpis"><div class="kpi"><span>Asked</span><b>${f.asked}</b></div><div class="kpi"><span>Seen</span><b>${f.seen}</b><small>Phone menu ${f.seen_on_menu}, app ${f.seen_in_app}</small></div>
+      <div class="kpi"><span>Agreed</span><b>${f.agreed}</b><small>Median ${f.median_minutes_to_agree ?? "–"} min</small></div><div class="kpi"><span>Stopped after seeing</span><b>${f.stopped_after_seeing}</b><small>${f.refused} refused</small></div></div></section>`;
+}
+
+async function viewPlan() {
+  page("Plan and go/no-go");
+  const [req, gng, ch] = await Promise.all([call("GET", "/v1/admin/pilot/items?list=requirements"), call("GET", "/v1/admin/pilot/items?list=go_no_go"), call("GET", "/v1/admin/pilot/charter")]);
+  const row = (i, statuses) => `<div class="it-row"><div class="area">${esc(i.area)}</div><div>${esc(i.text)}${i.note ? `<br><span class="sig">Note: ${esc(i.note)}</span>` : ""}</div>
+    <div><select data-st="${esc(i.id)}">${statuses.map(x => `<option ${x === i.status ? "selected" : ""}>${x}</option>`).join("")}</select>
+      <div class="sig">${i.owner ? "Owner: " + esc(i.owner) : ""}</div></div>
+    <div>${i.signed_at ? badge("signed: " + i.signed_by, "good") : `<div class="acts-i"><input data-by="${esc(i.id)}" placeholder="Signed off by" style="width:130px"><button class="sm plain" data-sign="${esc(i.id)}">Sign off</button></div>`}</div></div>`;
+  $("main").innerHTML = `<div class="head-c"><div><h1>Plan and go/no-go</h1><p class="lead" style="margin:0">Week 1's shared list and Week 4's go/no-go list, as submitted to KAMA. Each item is confirmed or changed, has an owner, and is signed off; a change needs a new sign-off.</p></div>
+    <div>${badge(ch.go ? "GO" : "NOT YET", ch.go ? "good" : "fair")}</div></div>
+    <section class="card"><h2>Requirements (Week 1)</h2><p class="sub" style="margin:4px 0 10px">${ch.open} open, ${ch.unsigned} not signed across both lists.</p><div id="req">${req.map(i => row(i, ["open", "confirmed", "changed"])).join("")}</div></section>
+    <section class="card" style="margin-top:20px"><h2 style="margin-bottom:10px">Go/no-go (Week 4)</h2><div id="gng">${gng.map(i => row(i, ["not_ready", "ready"])).join("")}</div></section>
+    <section class="card" style="margin-top:20px"><div class="head-c" style="margin-bottom:12px"><h2 style="margin:0">Pilot charter</h2><button class="plain sm" id="printC">Print</button></div><pre class="md" id="charter">${esc(ch.markdown)}</pre><div id="planOut"></div></section>`;
+  const act = async (id, body) => { try { await call("POST", `/v1/admin/pilot/items/${id}`, body); viewPlan(); } catch (e) { $("planOut").innerHTML = msg(e.message, "err"); } };
+  $("main").onchange = ev => { const sel = ev.target.closest("select[data-st]"); if (sel) act(sel.dataset.st, { status: sel.value }); };
+  $("main").onclick = ev => { const b = ev.target.closest("button[data-sign]"); if (b) act(b.dataset.sign, { sign_by: document.querySelector(`input[data-by="${CSS.escape(b.dataset.sign)}"]`).value }); };
+  $("printC").onclick = () => { const w = window.open("", "_blank"); w.document.write(`<pre style="white-space:pre-wrap;font:14px/1.5 system-ui">${esc(ch.markdown)}</pre>`); w.document.close(); w.print(); };
+}
+
+const KINDS = ["data_exposure", "service_down", "lender_down", "wrong_record", "fraud", "security", "other"];
+async function viewIncidents() {
+  page("Incidents");
+  const all = await call("GET", "/v1/admin/incidents");
+  $("incCount").hidden = !all.some(i => !i.closed_at); $("incCount").textContent = all.filter(i => !i.closed_at).length;
+  $("main").innerHTML = `<h1>Incidents</h1><p class="lead">Each incident has 24 hours to be reported to the National Bank (sandbox directive FS/01/2026). FINline drafts the report; a person checks and sends it.</p>
+    <div class="two-c"><section class="card">${all.length ? all.map(i => `<div class="q-row"><div><h3>${esc(i.id)} · ${esc(i.kind.replace("_", " "))} ${badge(i.severity, i.severity === "high" ? "bad" : i.severity === "medium" ? "fair" : "info")}</h3>
+        <div class="meta">Opened ${when(i.opened_at)} by ${esc(i.opened_by)} · ${i.reported_at ? "reported " + when(i.reported_at) : i.report_overdue ? badge("report late", "bad") : `report due in ${i.hours_to_report} h`} · ${i.closed_at ? "closed" : "open"}</div>
+        <p style="margin:8px 0 0;font-size:.9rem">${esc(i.summary)}</p>${i.notes.length ? `<ul class="hist" style="font-size:.82rem;margin-top:6px">${i.notes.map(n => `<li>${when(n.at)}: ${esc(n.note)}</li>`).join("")}</ul>` : ""}</div>
+      <div class="acts-c">${i.closed_at ? "" : `<input data-note="${esc(i.id)}" placeholder="What was done"><button class="plain" data-add="${esc(i.id)}">Add note</button>
+        <button class="plain" data-draft="${esc(i.id)}">Draft the report</button>${i.reported_at ? "" : `<input data-to="${esc(i.id)}" placeholder="Reported to"><button class="plain" data-rep="${esc(i.id)}">Mark reported</button>`}
+        <input data-out="${esc(i.id)}" placeholder="Outcome"><button data-close="${esc(i.id)}">Close</button>`}</div></div>`).join("")
+      : '<p class="empty-c">No incidents.</p>'}<div id="incOut"></div></section>
+    <section class="card"><h2 style="margin-bottom:12px">Open an incident</h2>
+      <div class="field"><label for="ik">Kind</label><select id="ik">${KINDS.map(k => `<option value="${k}">${k.replace("_", " ")}</option>`).join("")}</select></div>
+      <div class="field"><label for="is">Severity</label><select id="is"><option>low</option><option selected>medium</option><option>high</option></select></div>
+      <div class="field"><label for="isum">What happened</label><textarea id="isum" rows="4"></textarea></div>
+      <div class="field"><label for="ip">People affected, if known</label><input id="ip" inputmode="numeric"></div>
+      <button id="iopen" class="block" style="margin-top:14px">Open it; the 24-hour clock starts</button><pre class="md" id="draft" style="margin-top:16px" hidden></pre></section></div>`;
+  const val = (sel, id) => document.querySelector(`input[${sel}="${CSS.escape(id)}"]`)?.value || "";
+  $("main").onclick = async ev => {
+    const b = ev.target.closest("button"); if (!b) return;
+    try {
+      if (b.id === "iopen") { await call("POST", "/v1/admin/incidents", { kind: $("ik").value, severity: $("is").value, summary: $("isum").value, people_affected: $("ip").value ? Number($("ip").value) : null }); return viewIncidents(); }
+      if (b.dataset.draft) { const d = await call("GET", `/v1/admin/incidents/${b.dataset.draft}/report`); $("draft").hidden = false; $("draft").textContent = d.text; return; }
+      const id = b.dataset.add || b.dataset.rep || b.dataset.close; if (!id) return;
+      await call("POST", `/v1/admin/incidents/${id}`, b.dataset.add ? { note: val("data-note", id) } : b.dataset.rep ? { reported_to: val("data-to", id) } : { close_outcome: val("data-out", id) });
+      viewIncidents();
+    } catch (e) { $("incOut").innerHTML = msg(e.message, "err"); }
+  };
+}
+
+async function viewReports() {
+  page("Reports");
+  const [w, fin] = await Promise.all([call("GET", "/v1/admin/reports/weekly"), call("GET", "/v1/admin/pilot/final")]);
+  const c = fin.core, g = fin.guardrail, ci = x => x ? `${(100 * x.difference).toFixed(1)} points (95% interval ${(100 * x.ci_low).toFixed(1)} to ${(100 * x.ci_high).toFixed(1)}; ${x.n_finline} and ${x.n_control} people)` : "not enough decisions yet";
+  $("main").innerHTML = `<h1>Reports</h1><p class="lead">The weekly report goes to FaydaVerse, and each lender gets its own (GET /v1/lender/weekly). The final report compares the FINline group with the control group.</p>
+    <div class="two-c"><section class="card"><div class="head-c" style="margin-bottom:12px"><h2 style="margin:0">This week</h2><button class="plain sm" id="printW">Print</button></div><pre class="md">${esc(w.markdown)}</pre></section>
+    <div class="stack"><section class="card"><h2 style="margin-bottom:12px">The pilot's result so far</h2>
+      <dl class="docs"><dt>Core metric</dt><dd>Approval of applicants with no bureau record: FINline minus control ${esc(ci(c))}. <b>${esc(fin.core_verdict || "–")}</b></dd>
+      <dt>Guardrail</dt><dd>First instalments on time, FINline minus control: ${esc(ci(g))}. Margin ${Math.round(100 * fin.guardrail_margin)} points. <b>${esc(fin.guardrail_verdict || "–")}</b></dd></dl>
+      <p class="fine" style="margin-top:10px">${esc(fin.note)}</p></section>
+    <section class="card"><h2 style="margin-bottom:12px">How many people the pilot needs</h2><div class="grid2c">
+      <div><label for="pc">Approval rate today, no bureau record</label><input id="pc" value="0.30"></div><div><label for="up">Rise to detect</label><input id="up" value="0.10"></div>
+      <div><label for="rr">First instalments repaid on time</label><input id="rr" value="0.90"></div><div><label for="mg">Guardrail margin</label><input id="mg" value="0.05"></div></div>
+      <button class="plain" id="calc" style="margin-top:14px">Calculate</button><p id="ssOut" style="font-size:.9rem"></p></section></div></div>`;
+  $("printW").onclick = () => { const x = window.open("", "_blank"); x.document.write(`<pre style="white-space:pre-wrap;font:14px/1.5 system-ui">${esc(w.markdown)}</pre>`); x.document.close(); x.print(); };
+  $("calc").onclick = async () => {
+    try { const r = await call("GET", `/v1/admin/pilot/sample-size?p_control=${Number($("pc").value)}&uplift=${Number($("up").value)}&repay_rate=${Number($("rr").value)}&margin=${Number($("mg").value)}`); $("ssOut").textContent = r.text; }
+    catch (e) { $("ssOut").textContent = e.message; }
+  };
+}
+
 function viewQuestions() {
   page("Questions");
   const qs = data.open_questions;

@@ -21,7 +21,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import secrets
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from statistics import median
 
 from .db import Database, connect
@@ -122,6 +122,25 @@ class PilotLog:
         cur = self.db.execute(f"UPDATE applications SET {sets} WHERE {where}", (*values, *args))
         if cur.rowcount == 0:
             raise KeyError(app_id)
+
+    def follow(self, fin_key: str, lender_id: str, **fields) -> str | None:
+        """Record what happened, for this person's latest undecided FINline-group application at this lender (opened
+        in the last 60 days): consent started or completed, a usable score, the decision. Returns its id, if any."""
+        since = (datetime.now(timezone.utc) - timedelta(days=60)).isoformat()
+        row = self.db.execute("SELECT id FROM applications WHERE fin_key = ? AND lender_id = ? AND arm = 'finline' "
+                              "AND approved IS NULL AND applied_at >= ? ORDER BY applied_at DESC LIMIT 1",
+                              (fin_key, lender_id, since)).fetchone()
+        if row is None:
+            return None
+        self.record(row["id"], **fields)
+        return row["id"]
+
+    def for_lender(self, lender_id: str, limit: int = 200) -> list[dict]:
+        """A lender's own pilot applications, newest first. No Fayda number."""
+        rows = self.db.execute("SELECT id, arm, has_bureau_record, applied_at, consent_started, consent_completed, usable_score, "
+                               "decided_at, approved, first_instalment_on_time FROM applications WHERE lender_id = ? "
+                               "ORDER BY applied_at DESC LIMIT ?", (lender_id, limit))
+        return [dict(r) for r in rows]
 
     def metrics(self) -> dict:
         out: dict = {}

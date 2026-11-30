@@ -284,6 +284,56 @@ class LimitRules(BaseModel):
     strong: float
 
 
+class PilotItemNew(BaseModel):
+    list: str = Field(pattern="^(requirements|go_no_go)$")
+    area: str = Field(max_length=20)
+    text: str = Field(min_length=3, max_length=400)
+    owner: str | None = Field(default=None, max_length=120)
+
+
+class PilotItemChange(BaseModel):
+    status: str | None = Field(default=None, max_length=20)
+    owner: str | None = Field(default=None, max_length=120)
+    note: str | None = Field(default=None, max_length=400)
+    sign_by: str | None = Field(default=None, max_length=120)   # signs the item off, after any change above
+
+
+class IncidentNew(BaseModel):
+    kind: str = Field(max_length=30)
+    severity: str = Field(max_length=10)
+    summary: str = Field(min_length=3, max_length=1000)
+    people_affected: int | None = Field(default=None, ge=0)
+    lenders_affected: list[str] = Field(default_factory=list, max_length=50)
+
+
+class IncidentChange(BaseModel):
+    note: str | None = Field(default=None, max_length=1000)
+    reported_to: str | None = Field(default=None, max_length=200)
+    close_outcome: str | None = Field(default=None, max_length=1000)
+
+
+class PilotSettingsBody(BaseModel):
+    sprint: int | None = Field(default=None, ge=1, le=6)
+    max_people_per_lender: int | None = Field(default=None, ge=1)
+    max_checks_30_days: int | None = Field(default=None, ge=1)
+    repeat_on: bool = True
+    alerts_on: bool = True
+
+
+class Cutoffs(BaseModel):
+    approve_from: float | None = Field(default=None, ge=0, le=100)
+    review_from: float | None = Field(default=None, ge=0, le=100)
+
+
+class PastLoans(BaseModel):
+    """A lender's past loans, in its own file layout, to test the score on. Read in memory; nothing is kept."""
+    file_text: str = Field(max_length=20_000_000)
+    profile: dict | None = None
+    groups_text: str | None = Field(default=None, max_length=5_000_000)   # "fin,group" lines: a lawful label, for fairness
+    bad_days: int = Field(default=30, ge=1, le=365)
+    calibrate: bool = False      # also set this lender's default rates from the result
+
+
 class SwitchOn(BaseModel):
     licence_checked: bool        # a person at FINline checked the licence or registration with its issuer
     note: str = Field(default="", max_length=300)
@@ -427,6 +477,9 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
     cases = CaseTracker(store.db)
     onboarding = Onboarding(store.db, secret=keyring.secret)
     lender_limits = limits.LenderLimits(store.db)     # each lender's own starter amount and step-ups
+    from . import operations
+    workspace, incidents = operations.PilotWorkspace(store.db), operations.Incidents(store.db)
+    pilot_settings = operations.PilotSettings(store.db)
     # The phone menu keeps one thing per gateway session: how many of its keys chose the language, so the rest of
     # the session (the gateway sends every key pressed so far) is read from the right place. No personal data.
     store.db.execute("CREATE TABLE IF NOT EXISTS menu_sessions (session_id TEXT PRIMARY KEY, skip INTEGER NOT NULL, at TEXT NOT NULL)")
@@ -484,7 +537,24 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
 
     sync_members()
 
-    app = FastAPI(title="FINline", version="0.22.0")
+    # Pilot settings for the sprint (operations.PilotSettings) override the server's own caps; alerts can only be
+    # switched off by a sprint, never on past what the server allows.
+    base = {"people": service.MAX_PEOPLE_PER_LENDER, "checks": service.MAX_CHECKS_PER_LENDER_30_DAYS, "alerts": service.ALERT_CONSENTS}
+    applied: dict = {"at": "unset"}
+
+    def apply_settings() -> None:
+        current = pilot_settings.get()
+        if current["updated_at"] == applied["at"]:
+            return
+        service.MAX_PEOPLE_PER_LENDER = current["max_people_per_lender"] or base["people"]
+        service.MAX_CHECKS_PER_LENDER_30_DAYS = current["max_checks_30_days"] or base["checks"]
+        service.REPEAT_CONSENTS = current["repeat_on"]
+        service.ALERT_CONSENTS = base["alerts"] and current["alerts_on"]
+        applied["at"] = current["updated_at"]
+
+    apply_settings()
+
+    app = FastAPI(title="FINline", version="0.23.0")
     app.state.service, app.state.pilot, app.state.identity, app.state.demo = service, pilot, identity, demo
     app.state.cases, app.state.onboarding, app.state.sessions = cases, onboarding, sessions
     app.state.staff = staff
@@ -494,6 +564,7 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
     async def members_up_to_date(request: Request, call_next):
         if request.url.path.startswith(("/v1/", "/ussd")):
             sync_members()
+            apply_settings()
         return await call_next(request)
 
     @app.middleware("http")
@@ -514,7 +585,7 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
                   "not_allowed": 403, "bad_code": 401, "too_many": 429, "already_decided": 409,
                   "identity_failed": 503, "not_locked": 409, "consent_used_up": 403, "pilot_full": 403,
                   "alerts_off": 403, "not_a_customer": 403, "wrong_consent": 403, "no_details": 404,
-                  "details_gone": 410}.get(exc.code, 400)
+                  "details_gone": 410, "repeat_off": 403}.get(exc.code, 400)
         return HTTPException(status, {"code": exc.code, "message": exc.message})
 
     def _who(x_lender_key: str) -> tuple[str, str]:
@@ -558,6 +629,12 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
         if role != "operator":
             raise HTTPException(403, {"code": "role", "message": "This needs a service operator's key."})
         return lender_id
+
+    def shown(consent_id: str, fin_key: str, lender_id: str, channel: str) -> None:
+        """The consent funnel: the first time a request is shown on each channel (operations.funnel)."""
+        if store.db.execute("SELECT 1 FROM audit WHERE consent_id = ? AND event = 'consent_shown' AND detail = ?",
+                            (consent_id, json.dumps({"channel": channel}))).fetchone() is None:
+            store.log("consent_shown", fin_key=fin_key, lender_id=lender_id, consent_id=consent_id, detail={"channel": channel})
 
     def person(authorization: str = Header(default="")) -> str:
         return person_session(authorization)["fin"]
@@ -656,6 +733,7 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
                                         extra_data=("regular_payments",) if body.regular_payments else ())
         except FinlineError as exc:
             raise fail(exc)
+        pilot.follow(c.fin_key, lender_id, consent_started=True)
         from .i18n import t
         out = {"consent_id": c.id, "status": c.status, "expires_at": c.expires_at.isoformat(),
                "lender": service.lenders[lender_id].name, "purpose": c.purpose, "history_months": c.history_months,
@@ -690,6 +768,8 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
         out["default_rate"] = calibrations.default_rate(lender_id, used_model, out["score"], out["band"])
         out["suggested_limit"] = lender_limits.suggest_for(lender_id, out["usable"], out["band"], out["largest_loan_repaid"],
                                                 affordable_instalment=body.affordable_monthly_instalment, months=months)
+        out["your_policy"] = lender_limits.policy(lender_id, out["usable"], out["score"])
+        pilot.follow(service._key(body.fin), lender_id, consent_completed=True, usable_score=bool(out["usable"]))
         out["learning_approval"] = None
         if out["band"] == "weak" and pilot.pick_for_learning(service._key(body.fin), lender_id, body.consent_id):
             out["learning_approval"] = ("Picked at random for 'approve anyway for learning', as your pilot agreement "
@@ -705,6 +785,9 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
             d = service.record_decision(consent_id, lender_id, body.approved, bureau=body.bureau)
         except FinlineError as exc:
             raise fail(exc)
+        consent = store.get(consent_id)
+        if consent is not None:
+            pilot.follow(consent.fin_key, lender_id, approved=d["approved"], decided_at=datetime.now(timezone.utc).isoformat())
         out = {"consent_id": consent_id, "approved": d["approved"], "notice": None}
         if not d["approved"]:
             name = service.lenders[lender_id].name
@@ -1085,6 +1168,8 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
         for c in service.my_consents(fin):
             consent = service.store.get(c["consent_id"])
             row = {**c, "until_shown": show_when(c["expires_at"], language), "scope_shown": scope_text(consent, language, "me")}
+            if c["status"] == "pending":
+                shown(consent.id, consent.fin_key, consent.lender_id, "app")
             if demo and peek and c["status"] == "pending":   # demo only: in real use the code arrives by text message
                 row["demo_code"] = peek(consent.txn_id)
             out.append(row)
@@ -1320,6 +1405,7 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
                 return {"reply": "CON " + t("menu.title", lang) + "\n" + t("menu.no_request", lang) + "\n"
                         + t("menu.consents_option", lang) + "\n" + t("menu.language_option", lang)}
             c = pending[0]
+            shown(c.id, c.fin_key, c.lender_id, "menu")
             if c.kind == "alerts":
                 months = max(1, round((c.expires_at - c.created_at).days / 30))
                 return {"reply": "CON " + fit_screen("menu.ask_alerts", lang, lender=name(c.lender_id), months=months)}
@@ -1538,6 +1624,165 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
         _partner_call(onboarding.answer, qid, body.reason)
         return {"question_id": qid, "answered": True}
 
+    # ---- running the pilot (operations.py): lists, incidents, live view, reports --------------------
+    def _ops(fn, *args, **kw):
+        try:
+            return fn(*args, **kw)
+        except KeyError:
+            raise HTTPException(404, {"code": "not_found", "message": "Not found."})
+        except ValueError as exc:
+            raise HTTPException(400, {"code": "bad_request", "message": str(exc)})
+
+    def staff_name(staff_id: str, x_staff_id: str) -> str:
+        return x_staff_id.strip()[:60] or staff_id
+
+    @app.get("/v1/admin/pilot/items")
+    def pilot_items(list: str = "requirements", staff_id: str = Depends(operator)) -> list[dict]:
+        return _ops(workspace.items, list)
+
+    @app.post("/v1/admin/pilot/items")
+    def pilot_item_add(body: PilotItemNew, staff_id: str = Depends(operator)) -> dict:
+        return _ops(workspace.add, body.list, body.area, body.text, body.owner)
+
+    @app.post("/v1/admin/pilot/items/{item_id}")
+    def pilot_item_change(item_id: str, body: PilotItemChange, staff_id: str = Depends(operator),
+                          x_staff_id: str = Header(default="")) -> dict:
+        out = _ops(workspace.update, item_id, status=body.status, owner=body.owner, note=body.note)
+        if body.sign_by:
+            out = _ops(workspace.sign, item_id, body.sign_by)
+            store.log("pilot_item_signed", detail={"item": item_id, "by": body.sign_by, "staff": staff_name(staff_id, x_staff_id)})
+        return out
+
+    @app.get("/v1/admin/pilot/charter")
+    def pilot_charter(staff_id: str = Depends(operator)) -> dict:
+        return workspace.charter()
+
+    @app.get("/v1/admin/incidents")
+    def incident_list(staff_id: str = Depends(operator)) -> list[dict]:
+        return incidents.all()
+
+    @app.post("/v1/admin/incidents")
+    def incident_open(body: IncidentNew, staff_id: str = Depends(operator), x_staff_id: str = Header(default="")) -> dict:
+        out = _ops(incidents.open, body.kind, body.severity, body.summary, staff_name(staff_id, x_staff_id),
+                   people_affected=body.people_affected, lenders_affected=body.lenders_affected)
+        store.log("incident_opened", detail={"incident": out["id"], "kind": body.kind, "severity": body.severity})
+        return out
+
+    @app.post("/v1/admin/incidents/{incident_id}")
+    def incident_change(incident_id: str, body: IncidentChange, staff_id: str = Depends(operator),
+                        x_staff_id: str = Header(default="")) -> dict:
+        by = staff_name(staff_id, x_staff_id)
+        out = _ops(incidents.get, incident_id)
+        if body.note:
+            out = _ops(incidents.note, incident_id, body.note, by)
+        if body.reported_to:
+            out = _ops(incidents.reported, incident_id, body.reported_to, by)
+            store.log("incident_reported", detail={"incident": incident_id, "to": body.reported_to})
+        if body.close_outcome:
+            out = _ops(incidents.close, incident_id, body.close_outcome, by)
+            store.log("incident_closed", detail={"incident": incident_id})
+        return out
+
+    @app.get("/v1/admin/incidents/{incident_id}/report")
+    def incident_report(incident_id: str, staff_id: str = Depends(operator)) -> dict:
+        return {"incident_id": incident_id, "text": _ops(incidents.report_text, incident_id)}
+
+    def open_disputes_overdue() -> int:
+        today = date.today().isoformat()
+        return sum(1 for r in store.db.execute("SELECT ts FROM disputes WHERE status = 'open'")
+                   if deadlines.answer_by(r["ts"], "record_dispute").isoformat() < today)
+
+    def cases_overdue() -> int:
+        return sum(1 for r in store.db.execute("SELECT id FROM cases WHERE status != 'closed'")
+                   if cases.get(r["id"]).get("overdue"))
+
+    @app.get("/v1/admin/live")
+    def live_view(staff_id: str = Depends(operator)) -> dict:
+        """What staff watch during the pilot: the last 24 hours. No person is named."""
+        from .monitor import lender_answers
+        since = (datetime.now(timezone.utc) - timedelta(hours=24)).isoformat()
+        count = lambda event: store.db.execute("SELECT COUNT(*) AS n FROM audit WHERE event = ? AND ts >= ?", (event, since)).fetchone()["n"]
+        answers = lender_answers(store, days=1)
+        names = service.lender_names(set(answers))
+        open_incidents = [i for i in incidents.all() if not i["closed_at"]]
+        return {"checks_24h": count("check"), "checks_refused_24h": count("check_refused"),
+                "consents_asked_24h": count("consent_requested"), "consents_given_24h": count("consent_given"),
+                "decisions_24h": count("decision"),
+                "lenders": [{"lender_id": k, "name": names.get(k, k), **v, "below_80": v["answer_rate"] < 0.8}
+                            for k, v in sorted(answers.items())],
+                "disputes_overdue": open_disputes_overdue(), "cases_overdue": cases_overdue(),
+                "incidents_open": len(open_incidents), "incident_reports_overdue": sum(1 for i in open_incidents if i["report_overdue"]),
+                "institutions_waiting": sum(1 for p in onboarding.waiting() if p["ready"]),
+                "funnel_24h": operations.funnel(store, 1)}
+
+    def weekly_report(lender_only: str | None = None) -> dict:
+        from .monitor import lender_answers
+        since = (datetime.now(timezone.utc) - timedelta(days=7)).isoformat()
+        q = lambda sql, *a: store.db.execute(sql, a).fetchone()["n"]
+        answers = lender_answers(store, days=7)
+        if lender_only:
+            answers = {k: v for k, v in answers.items() if k == lender_only}
+        names = service.lender_names(set(answers) | ({lender_only} if lender_only else set()))
+        lender_filter = " AND lender_id = ?" if lender_only else ""
+        extra = (lender_only,) if lender_only else ()
+        disputes = {"opened": q("SELECT COUNT(*) AS n FROM disputes WHERE ts >= ?" + lender_filter, since, *extra),
+                    "answered": q("SELECT COUNT(*) AS n FROM disputes WHERE answered_at >= ?" + lender_filter, since, *extra),
+                    "corrected": q("SELECT COUNT(*) AS n FROM disputes WHERE answered_at >= ? AND status = 'corrected'" + lender_filter, since, *extra)}
+        out = {"week_ending": date.today().isoformat(), "lender": names.get(lender_only) if lender_only else None,
+               "funnel": operations.funnel(store, 7, lender_only), "decision_times": operations.decision_times(store, 7, lender_only),
+               "answers": {names.get(k, k): v for k, v in answers.items()}, "disputes": disputes}
+        if not lender_only:
+            out["pilot"] = pilot.metrics()
+            out["incidents"] = [{k: i[k] for k in ("id", "kind", "severity", "opened_at", "reported_at", "closed_at")}
+                                for i in incidents.all() if i["opened_at"] >= since or not i["closed_at"]]
+            out["complaints_opened"] = q("SELECT COUNT(*) AS n FROM cases WHERE opened_at >= ?", since)
+        f = out["funnel"]
+        lines = [f"# FINline weekly report{' for ' + out['lender'] if out['lender'] else ''}, week ending {out['week_ending']}", "",
+                 f"- Consent requests: {f['asked']}; seen {f['seen']} (phone menu {f['seen_on_menu']}, app {f['seen_in_app']}); "
+                 f"agreed {f['agreed']}; refused {f['refused']}; no answer {f['no_answer']}.",
+                 f"- Median minutes from request to agreement: {f['median_minutes_to_agree'] if f['median_minutes_to_agree'] is not None else 'none yet'}."]
+        lines += [f"- {n}: answered {v['answered']} of {v['asked']} questions in time ({v['answer_rate']:.0%})"
+                  + ("; below the 80% bar" if v["answer_rate"] < 0.8 else "") for n, v in out["answers"].items()]
+        lines += [f"- Disputes: {disputes['opened']} opened, {disputes['answered']} answered, {disputes['corrected']} corrected."]
+        if "pilot" in out:
+            for arm in ("finline", "control"):
+                m = out["pilot"][arm]
+                lines.append(f"- {'FINline' if arm == 'finline' else 'Control'} group: {m['applicants']} applicants, approval rate "
+                             f"{m['approval_rate'] if m['approval_rate'] is not None else 'n/a'}, first instalments on time "
+                             f"{m['first_instalment_on_time_rate'] if m['first_instalment_on_time_rate'] is not None else 'n/a'}.")
+            lines.append(f"- Incidents this week or still open: {len(out['incidents'])}. Complaints opened: {out['complaints_opened']}.")
+        out["markdown"] = "\n".join(lines)
+        return out
+
+    @app.get("/v1/admin/reports/weekly")
+    def admin_weekly(staff_id: str = Depends(operator)) -> dict:
+        return weekly_report()
+
+    @app.get("/v1/lender/weekly")
+    def lender_weekly(lender_id: str = Depends(lender)) -> dict:
+        """The same weekly report, for one lender's own numbers."""
+        return weekly_report(lender_id)
+
+    @app.get("/v1/lender/decision-times")
+    def lender_decision_times(lender_id: str = Depends(lender), days: int = 30) -> dict:
+        return operations.decision_times(store, max(1, min(days, 366)), lender_id).get(lender_id, {"decisions": 0})
+
+    @app.get("/v1/admin/pilot/sample-size")
+    def pilot_sample_size(p_control: float, uplift: float, repay_rate: float = 0.9, margin: float = 0.05,
+                          staff_id: str = Depends(operator)) -> dict:
+        """People per group for the core metric, and repaid first instalments per group for the guardrail."""
+        core = _ops(operations.sample_size, p_control, p_control + uplift)
+        guard = _ops(operations.noninferiority_size, repay_rate, margin)
+        return {"core_per_group": core, "guardrail_per_group": guard,
+                "text": f"To see approvals for people with no bureau record rise from {p_control:.0%} to {p_control + uplift:.0%}: "
+                        f"{core:,} decided applicants with no bureau record in each group (5% significance, 80% power). "
+                        f"To show first instalments are repaid no worse than control by more than {margin:.0%} points "
+                        f"(both near {repay_rate:.0%}): {guard:,} approved applicants with a first instalment due, in each group."}
+
+    @app.get("/v1/admin/pilot/final")
+    def pilot_final(margin: float = 0.05, staff_id: str = Depends(operator)) -> dict:
+        return operations.final_report(pilot, margin=margin)
+
     @app.get("/operator")
     def operator_page() -> FileResponse:
         return FileResponse(WEB / "operator.html")
@@ -1578,6 +1823,62 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
         except KeyError:
             raise HTTPException(404, {"code": "no_application", "message": "No such application."})
         return {"application_id": app_id, "updated": sorted(fields)}
+
+    @app.get("/v1/pilot/applications")
+    def pilot_list(lender_id: str = Depends(lender)) -> list[dict]:
+        """This lender's own pilot applications: group, consent, decision and first instalment. No Fayda number."""
+        return pilot.for_lender(lender_id)
+
+    @app.get("/v1/admin/pilot/settings")
+    def get_pilot_settings(staff_id: str = Depends(operator)) -> dict:
+        return {**pilot_settings.get(), "sprints": operations.SPRINTS, "server_alerts_allowed": base["alerts"]}
+
+    @app.put("/v1/admin/pilot/settings")
+    def put_pilot_settings(body: PilotSettingsBody, staff_id: str = Depends(operator), x_staff_id: str = Header(default="")) -> dict:
+        out = _ops(pilot_settings.set, **body.model_dump(), by=staff_name(staff_id, x_staff_id))
+        apply_settings()
+        store.log("pilot_settings", detail={k: out[k] for k in ("sprint", "max_people_per_lender", "max_checks_30_days", "repeat_on", "alerts_on")})
+        return out
+
+    @app.put("/v1/lender/cutoffs")
+    def put_cutoffs(body: Cutoffs, lender_id: str = Depends(manager)) -> dict:
+        try:
+            out = lender_limits.set_cutoffs(lender_id, body.approve_from, body.review_from)
+        except ValueError as exc:
+            raise HTTPException(400, {"code": "bad_cutoffs", "message": str(exc)})
+        store.log("cutoffs_set", lender_id=lender_id, detail=out or {})
+        return {"cutoffs": out}
+
+    @app.post("/v1/lender/past-loans-test")
+    def past_loans_test(body: PastLoans, lender_id: str = Depends(manager)) -> dict:
+        """Test the score on this lender's own past loans (holdout.py). Read in memory; nothing is kept or logged
+        but the counts. With calibrate, this lender's default rates are set from the result."""
+        from . import holdout
+        reading = importer.read(body.file_text, body.profile)
+        if not reading.rows:
+            raise HTTPException(400, {"code": "unreadable", "message": "; ".join(reading.problem_texts()[:5]) or "No rows could be read."})
+        groups = None
+        if body.groups_text:
+            groups = {}
+            for line in body.groups_text.splitlines():
+                fin, _, group = line.partition(",")
+                if fin.strip().isdigit() and group.strip():
+                    groups[fin.strip()] = group.strip()[:40]
+        try:
+            out = holdout.run(reading.loans(lender_id), bad_days=body.bad_days, groups=groups)
+        except ValueError as exc:
+            raise HTTPException(400, {"code": "nothing_to_test", "message": str(exc)})
+        outcomes = out.pop("outcomes")
+        out["problems"] = reading.problem_texts()[:10]
+        out["calibration"] = None
+        if body.calibrate:
+            try:
+                out["calibration"] = calibrations.save(lender_id, service.model.name, [(sc, bool(d)) for sc, d in outcomes])
+            except ValueError as exc:
+                out["calibration"] = {"error": str(exc)}
+        store.log("past_loans_tested", lender_id=lender_id, detail={"loans": out["loans_tested"], "scored": out["scored"],
+                                                                     "calibrated": bool(out["calibration"] and "error" not in out["calibration"])})
+        return out
 
     @app.get("/v1/pilot/metrics")
     def pilot_metrics(lender_id: str = Depends(lender)) -> dict:

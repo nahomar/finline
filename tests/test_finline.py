@@ -3673,3 +3673,135 @@ def test_a_test_key_works_in_the_test_area_on_made_up_people_only(client):
     assert client.post("/test/v1/consents", headers={"X-Lender-Key": "test-nope"}, json={"fin": FIN, "purpose": "Loan"}).status_code == 401
     assert client.get("/v1/lender/requests", headers=B).json() == [] or all(x["purpose"] != "Test loan" for x in client.get("/v1/lender/requests", headers=B).json())
     assert client.get("/test/openapi.json").json()["info"]["title"] == "FINline"
+
+
+# ---------------------------------------------------------------- running the pilot (operations.py)
+def test_the_pilot_lists_are_seeded_from_the_plan_and_signed_off_item_by_item(client):
+    reqs = client.get("/v1/admin/pilot/items?list=requirements", headers=OPS).json()
+    gng = client.get("/v1/admin/pilot/items?list=go_no_go", headers=OPS).json()
+    assert len(reqs) == 12 and len(gng) == 7 and all(i["status"] == "open" for i in reqs)
+    assert client.get("/v1/admin/pilot/items", headers=B).status_code == 403
+    first = reqs[0]["id"]
+    assert client.post(f"/v1/admin/pilot/items/{first}", headers=OPS, json={"sign_by": "FaydaVerse"}).status_code == 400   # open: not yet
+    done = client.post(f"/v1/admin/pilot/items/{first}", headers=OPS, json={"status": "confirmed", "owner": "FaydaVerse identity team",
+                                                                          "sign_by": "FaydaVerse (made up)"}).json()
+    assert done["status"] == "confirmed" and done["signed_by"] == "FaydaVerse (made up)"
+    changed = client.post(f"/v1/admin/pilot/items/{first}", headers=OPS, json={"note": "Response times differ"}).json()
+    assert changed["signed_at"] is None                                         # a change needs a new sign-off
+    charter = client.get("/v1/admin/pilot/charter", headers=OPS).json()
+    assert charter["go"] is False and "NOT YET" in charter["markdown"] and charter["open"] == 11
+    for item in gng:
+        client.post(f"/v1/admin/pilot/items/{item['id']}", headers=OPS, json={"status": "ready", "sign_by": "Pilot board (made up)"})
+    assert client.get("/v1/admin/pilot/charter", headers=OPS).json()["go"] is True
+
+
+def test_an_incident_runs_on_the_24_hour_clock_and_drafts_its_report(client):
+    inc = client.post("/v1/admin/incidents", headers=OPS, json={"kind": "lender_down", "severity": "medium",
+                                                               "summary": "Bank B's link did not answer for 3 hours.", "lenders_affected": ["lender-b"]}).json()
+    assert inc["id"].startswith("INC-") and 23.5 < inc["hours_to_report"] <= 24 and not inc["report_overdue"]
+    assert client.post(f"/v1/admin/incidents/{inc['id']}", headers=OPS, json={"close_outcome": "Fixed"}).status_code == 400   # report first
+    client.post(f"/v1/admin/incidents/{inc['id']}", headers=OPS, json={"note": "Checks retried when it came back."})
+    text = client.get(f"/v1/admin/incidents/{inc['id']}/report", headers=OPS).json()["text"]
+    assert "lender down" in text and "Checks retried" in text and "lender-b" in text
+    done = client.post(f"/v1/admin/incidents/{inc['id']}", headers=OPS, json={"reported_to": "National Bank (made up contact)",
+                                                                             "close_outcome": "Link restored; retried checks answered."}).json()
+    assert done["reported_at"] and done["closed_at"] and done["hours_to_report"] is None
+
+
+def test_the_consent_funnel_and_decision_times_come_from_the_audit_trail(client):
+    for fin, answer in (("100000000001", "agree"), ("100000000002", "refuse"), ("100000000004", "ignore")):
+        r = client.post("/v1/consents", headers=B, json={"fin": fin, "purpose": "Loan application"}).json()
+        menu = lambda text: client.post("/ussd", json={**MENU, "sessionId": f"s-{fin}-{text}", "fin": fin, "text": text}).json()["reply"]
+        menu("")                                                              # the request is shown on the phone
+        if answer == "agree":
+            client.post(f"/v1/consents/{r['consent_id']}/confirm", json={"fin": fin, "code": r["demo_code"]})
+            client.post("/v1/checks", headers=B, json={"fin": fin, "consent_id": r["consent_id"], "amount_requested": 2000})
+            client.post(f"/v1/consents/{r['consent_id']}/decision", headers=B, json={"approved": True, "bureau": "no_record"})
+        elif answer == "refuse":
+            menu("2")
+    live = client.get("/v1/admin/live", headers=OPS).json()
+    f = live["funnel_24h"]
+    assert (f["asked"], f["seen_on_menu"], f["agreed"], f["refused"], f["no_answer"]) == (3, 3, 1, 1, 1)
+    assert live["decisions_24h"] == 1 and live["checks_24h"] == 1
+    assert client.get("/v1/lender/decision-times", headers=B).json()["decisions"] == 1
+    week = client.get("/v1/lender/weekly", headers=B).json()
+    assert week["lender"] == "Bank B" and "Consent requests: 3" in week["markdown"] and "pilot" not in week
+    assert "Control group" in client.get("/v1/admin/reports/weekly", headers=OPS).json()["markdown"]
+
+
+def test_pilot_statistics():
+    from finline import operations as ops
+    n = ops.sample_size(0.30, 0.40)
+    assert 340 < n < 370                                                    # the textbook answer for 30% vs 40% is about 356
+    assert ops.noninferiority_size(0.90, 0.03) == 1237                     # (1.645 + 0.842)^2 * 2 * 0.9 * 0.1 / 0.03^2
+    c = ops.compare(60, 100, 40, 100)
+    assert c["difference"] == 0.2 and c["ci_low"] > 0 and c["p_value"] < 0.01
+    assert ops.compare(5, 0, 1, 1) is None
+    pilot = PilotLog(salt="s")
+    for i in range(200):
+        app_id, arm = pilot.open_application(f"p{i}", "lender-b", False)
+        approved = (i % 10 < 6) if arm == "finline" else (i % 10 < 3)
+        pilot.record(app_id, approved=approved, first_instalment_on_time=True if approved else None)
+    rep = ops.final_report(pilot)
+    assert rep["core_verdict"] == "more approvals" and rep["guardrail_verdict"] == "no worse than control"
+
+
+# ---------------------------------------------------------------- the pilot sprint by sprint
+def _made_up_file(n=600):
+    from finline.synth import make_people
+    lines = ["fin,loan_id,principal,opened,due,amount,paid"]
+    for p in make_people(n, date.today(), seed=11):
+        for l in p.loans:
+            for i in l.instalments:
+                lines.append(f"{p.fin},{l.loan_id},{l.principal:.0f},{l.opened},{i.due},{i.amount:.0f},{i.paid or ''}")
+    return "\n".join(lines) + "\n"
+
+
+def test_staff_set_each_sprint_and_the_service_follows(client):
+    s = client.put("/v1/admin/pilot/settings", headers=OPS, json={"sprint": 1, "max_people_per_lender": 1, "repeat_on": False}).json()
+    assert s["sprint"] == 1 and "One partner lender" in s["sprint_plan"]
+    assert client.put("/v1/admin/pilot/settings", headers=B, json={"sprint": 2}).status_code == 403
+    first = client.post("/v1/consents", headers=B, json={"fin": "100000000001", "purpose": "Loan"})
+    assert first.status_code == 200
+    full = client.post("/v1/consents", headers=B, json={"fin": "100000000002", "purpose": "Loan"})
+    assert full.status_code == 403 and full.json()["detail"]["code"] == "pilot_full"
+    A = {"X-Lender-Key": "demo-key-a"}
+    assert client.post("/v1/consents", headers=A, json={"fin": "100000000001", "purpose": "Next loan", "kind": "repeat", "days": 90}).json()["detail"]["code"] == "repeat_off"
+    client.put("/v1/admin/pilot/settings", headers=OPS, json={"sprint": 3})          # full volume, repeat consents on
+    assert client.post("/v1/consents", headers=B, json={"fin": "100000000002", "purpose": "Loan"}).status_code == 200
+    assert client.post("/v1/consents", headers=A, json={"fin": "100000000001", "purpose": "Next loan", "kind": "repeat", "days": 90}).status_code == 200
+
+
+def test_a_pilot_application_follows_its_consent_check_and_decision(client):
+    fin = next(f for f in ("100000000001", "100000000002", "100000000003", "100000000004")
+               if client.post("/v1/pilot/applications", headers=B, json={"fin": f, "has_bureau_record": False}).json()["arm"] == "finline")
+    r = client.post("/v1/consents", headers=B, json={"fin": fin, "purpose": "Loan application"}).json()
+    client.post(f"/v1/consents/{r['consent_id']}/confirm", json={"fin": fin, "code": r["demo_code"]})
+    client.post("/v1/checks", headers=B, json={"fin": fin, "consent_id": r["consent_id"], "amount_requested": 3000})
+    client.post(f"/v1/consents/{r['consent_id']}/decision", headers=B, json={"approved": True, "bureau": "no_record"})
+    mine = [a for a in client.get("/v1/pilot/applications", headers=B).json() if a["arm"] == "finline"]
+    a = mine[0]
+    assert a["consent_started"] and a["consent_completed"] and a["approved"] == 1 and a["decided_at"] and fin not in str(a)
+    client.patch(f"/v1/pilot/applications/{a['id']}", headers=B, json={"first_instalment_on_time": True})
+    m = client.get("/v1/pilot/metrics", headers=B).json()["finline"]
+    assert m["no_record_approval_rate"] == 1.0 and m["first_instalment_on_time_rate"] == 1.0
+
+
+def test_a_lender_tests_the_score_on_its_own_past_loans_and_sets_cut_offs(client):
+    boss = {"X-Lender-Key": "demo-key-b"}
+    text = _made_up_file()
+    groups = "\n".join(f"{200_000_000_000 + i},{'north' if i % 2 else 'south'}" for i in range(600))
+    out = client.post("/v1/lender/past-loans-test", headers=boss, json={"file_text": text, "groups_text": groups, "calibrate": True}).json()
+    assert out["loans_tested"] > 300 and out["scored"] > 100 and out["auc"] > 0.55         # made-up loans, one lender: it separates better than chance
+    bands = {b["band"]: b for b in out["by_band"]}
+    assert bands["weak"]["bad_rate"] > bands["strong"]["bad_rate"]
+    assert out["fairness"]["groups"].keys() == {"north", "south"} and "outcomes" not in out
+    assert out["calibration"] and "error" not in out["calibration"]
+    assert client.post("/v1/lender/past-loans-test", headers={"X-Lender-Key": "officer-key"}, json={"file_text": text}).status_code == 401
+    assert client.put("/v1/lender/cutoffs", headers=boss, json={"approve_from": 60, "review_from": 70}).status_code == 400
+    assert client.put("/v1/lender/cutoffs", headers=boss, json={"approve_from": 70, "review_from": 55}).json()["cutoffs"]["approve_from"] == 70
+    r = client.post("/v1/consents", headers=boss, json={"fin": "100000000002", "purpose": "Loan"}).json()
+    client.post(f"/v1/consents/{r['consent_id']}/confirm", json={"fin": "100000000002", "code": r["demo_code"]})
+    chk = client.post("/v1/checks", headers=boss, json={"fin": "100000000002", "consent_id": r["consent_id"], "amount_requested": 3000}).json()
+    assert chk["your_policy"]["suggests"] == ("approve" if chk["score"] >= 70 else "review" if chk["score"] >= 55 else "decline")
+    assert client.get("/v1/lender/calibration", headers=boss).json()["groups"]
