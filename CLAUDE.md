@@ -23,10 +23,11 @@ Read `docs/HANDOFF.md` first. It lists what is built, what is left, and the orde
 ## Layout
 
     finline/  the service (see README for a file-by-file list)
-    web/          the product: /app (borrower app), /console (lender console); demo screens: / , /lender , /me , /connect;
+    web/          the product: /app (borrower app), /console (lender console), /operator (FINline staff); demo screens: / , /lender , /me , /connect;
                   web/assets/ holds their one shared look
-    tests/        one file, 207 tests (conftest.py can run them all on PostgreSQL)
-    docs/         MODEL_CARD, ROADMAP, ETHIOPIA, AT_SCALE, ABROAD, CONSENT, HANDOFF, large_study.json, sandbox/ (NBE application drafts)
+    tests/        one file, 221 tests (conftest.py can run them all on PostgreSQL)
+    docs/         API (developer guide), MODEL_CARD, ROADMAP, ETHIOPIA, AT_SCALE, ABROAD, CONSENT, HANDOFF, large_study.json,
+                  sandbox/ (NBE application drafts), licence/ (private bureau licence readiness)
 
 ## Run
 

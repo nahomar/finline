@@ -46,7 +46,7 @@ With no `FINLINE_SECRET` set it starts in demo mode. Open http://127.0.0.1:8000 
 made-up applicants. Interactive API pages are at http://127.0.0.1:8000/docs.
 
 ```bash
-python -m pytest -q          # 207 automated tests
+python -m pytest -q          # 221 automated tests
 python -m finline.backtest  # scoring check on made-up borrowers
 python -m finline.train --help   # fit a scorecard on a lender's real past loans
 python -m finline.bench     # speed: people scored per second
@@ -96,7 +96,7 @@ people who defaulted 2.9 times as often as average.
 | Score models | Points table (shown) and a scorecard fitted on real Nigerian loans (challenger). Neither is checked on Ethiopian loans yet. Each band says how people in it repaid when tested, and where that was measured (`GET /v1/models/odds`) |
 | Apps for people | Built. `GET /v1/me/summary` gives a signed-in person a short summary (no Fayda number, lender names, loan numbers or amounts) for an app such as EthioShare to show, and an assistant such as Tibeb to explain. EthioShare's side is a local draft (`ethioshare-ai/docs/finline.md`) |
 | Refusal notice | Built. The lender records its decision and gets the notice text, in English and draft Amharic, to send by text message. The service does not hold phone numbers, so it cannot send it itself |
-| Lender connecting itself | Built. A lender passes conformance with a sample file, or by giving its live HTTPS address: the service asks it about the five test people and checks every answer. Addresses inside a private network are refused |
+| Lender connecting itself | Built. A lender passes conformance with a sample file, or by giving its live HTTPS address: the service asks it about the five test people and checks every answer. Addresses inside a private network are refused. Since 0.22 a person at FINline checks the licence with its issuer and switches it on with one click (`/operator`); the lender collects its own key once, and members are known to every server. Its test key works in the test area (`/test`, made-up people only). Developer guide: `docs/API.md` |
 | Works for every institution | Built (after 0.20). Banks, microfinance institutions, SACCOs, digital lenders and leasing companies connect, each asked for the right paper: a licence from the National Bank of Ethiopia, or for a SACCO its registration from the cooperative authority (federal or regional). Their loan file can come as their own system makes it (`finline/importer.py`): core banking exports (column names of Temenos T24, Oracle Flexcube, Infosys Finacle) or Excel sheets, English or Amharic headers, Gregorian or Ethiopian dates, amounts like "Br 3,000.00", commas, semicolons or tabs. The check shows how each column was read and gives a profile the lender saves for its connector; staff can check a file in the console ("Check a file"). One row per instalment only. The column names come from the systems' published field names and common spreadsheet wording, not yet from a real lender's file |
 | Second silent challenger | Built, off by default. A 28-fact gradient-boosted model (`finline/boosted.py`) runs beside the others and is compared, never shown. Needs scikit-learn and a model file you trained, checked by its SHA-256 |
 | Learning approvals | Built, off by default. A lender that agrees in writing can let up to 10% of weak-band applicants in the FINline group be marked "approve anyway for learning". The score is never changed |
@@ -157,7 +157,7 @@ people who defaulted 2.9 times as often as average.
   numbers masked. A lender's file is read the way its saved profile says; a status word that could mean two things,
   such as "Settled", is never guessed: the lender says what it means.
 - Every event goes into an audit trail that shows if an entry was changed or removed. Entries older than
-  a set age (never less than 30 days) can be removed on purpose; the removal is itself logged and the rest of the trail still checks.
+  a set age (never less than 30 days) can be removed on purpose, but never the entries of a consent still in force or of an open dispute; the removal is itself logged and the rest of the trail still checks.
 - A person can see their own score, see who has looked, and dispute an entry. The lender must answer a dispute within
   5 working days (CRB/02/2019 Art. 9.2); the entry is left out of every score meanwhile.
 - A lender answers only from its own loan records, never with data it obtained from the National Bank's Credit
@@ -177,11 +177,19 @@ people who defaulted 2.9 times as often as average.
 - A person can lock their record so that no lender can even ask. Unlocking needs a Fayda code and takes
   effect 24 hours later; locking again cancels it. For 7 days after a lock lifts, every check warns the lender.
 - A person can set a fraud alert instead: lenders can still ask, but every check tells them to confirm it is really the person.
-- A person can see every lender allowed to see their record, and withdraw each consent.
+- A person can see every lender allowed to see their record, and withdraw each consent, on their page or on the phone menu.
 - A refused person can ask for a person at the lender to review the decision. It becomes a case the lender must answer
   within 10 working days, in writing, like every complaint (FCP/01/2020 Art. 5.5.3).
 - A person can complain about FINline or a lender from their own page, and gets a case number and an answer-by date.
 - One application consent allows at most three checks.
+- A new lender is switched on only after a person at FINline checks its licence or registration with the issuer.
+  Its key is shown once, to the lender only. Switching a lender off stops its keys and its staff accounts at once.
+- A person can download their whole credit report, free, at any time: every loan as each lender reports it, who
+  looked, every consent, dispute and complaint, and their rights.
+- When a lender corrects an entry after a dispute, every other lender that checked the person in the year before is
+  told, so it can correct its own copy (Personal Data Protection Proclamation 1321/2024, Art. 27(2)).
+- A decision records only whether the lender's own bureau check found a record: never the bureau's data.
+- The test area knows only the five made-up people; any other Fayda number is refused.
 - When a record is too short for the main score, a model that scores from one payment answers, and the answer says so.
 - Requests to one person, and sign-in codes for one person, are limited per hour. Lender keys are held only as hashes.
 - A lender sees and changes only its own cases and pilot records.
@@ -224,7 +232,7 @@ finline/boosted.py     the 28 facts from the record format, and the 28-fact mode
 finline/fairness.py    checks the score for unfair treatment of groups, on a consented research sample
 finline/i18n.py        words shown to people, by language, and the Ethiopian calendar
 finline/policy.py      forgetting after five years, forbearance periods, disputed entries left out
-finline/billing.py     price by loan size, and the share earned by lenders that answer
+finline/billing.py     price per check (0.5% of the loan, 10 to 1,000 birr), and the share earned by lenders that answer (80% rule)
 finline/pilot.py       random assignment and the four pilot measures
 finline/synth.py       made-up borrowers for demos and tests
 finline/backtest.py    does the score separate repayers from non-repayers?
@@ -236,7 +244,7 @@ finline/credentials.py a signed copy of the record for the person's wallet (SD-J
 finline/esignet.py     Sign in with Fayda, through Fayda's eSignet
 finline/cashflow.py    the cash-flow view from a wallet or bank statement
 finline/calibration.py default rates per score, fitted on a lender's own past loans
-finline/limits.py      the suggested loan limit
+finline/limits.py      the suggested loan limit, with each lender's own numbers
 finline/logit.py       logistic regression: fitted offline with numpy, scored in plain Python
 finline/cashflow_score.py  the cash-flow score: a points table, and a scorecard fitted on outcomes
 finline/deadlines.py   answer-by dates under the National Bank's rules, in working days around Ethiopian holidays

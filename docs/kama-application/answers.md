@@ -120,7 +120,7 @@ S2 checks (29 November 2026):
 - Lenders' own file layouts and Ethiopian-calendar dates: finline/importer.py (built 29 Nov 2026).
 - Four measures against a random control group: finline/pilot.py.
 - Free to see, correct, lock: README rules (own view free, disputes, lock).
-- Ask only if you answer; answering lenders earn part of each fee: README rule; finline/billing.py (40% of each fee split among the lenders whose records answered; prices are placeholders: 1, 5, 15 or 40 birr by loan size).
+- Ask only if you answer; answering lenders earn part of each fee: README rule; finline/billing.py (0.5% of the loan, 10 to 1,000 birr; 40% split among the lenders whose records answered, earned only above 80% answered in time; in the code since 30 Nov 2026).
 - Repeat-borrowing consent, up to six months with one Fayda check: README rule (owner's decision, 29 Nov 2026).
 - Borrowers see score and who looked, dispute an entry, withdraw consent in the app: web/app.html (dispute button added 29 Nov 2026; tested in the app).
 - Lock on any phone: phone menu option 9.
@@ -277,7 +277,7 @@ Scale: one million checks a year at an average of 50 birr bring 50 million birr,
 <!-- /answer -->
 
 Form S4 checks (29 November 2026):
-- Version 3 price: 0.5% of the loan being considered, at least 10 and at most 1,000 birr: proposed after the owner said 5 birr is too small. Not yet in the code (finline/billing.py still has placeholders 1, 5, 15, 40). The 40% share is in the code (ANSWERER_SHARE).
+- Version 3 price: 0.5% of the loan being considered, at least 10 and at most 1,000 birr: proposed after the owner said 5 birr is too small. In the code since 30 Nov 2026 (finline/billing.py: price_for, with the 40% share and the 80% rule; tested).
 - 9% to 36% a month on telebirr loans: Addis Insight, 1 Aug 2025 (reported, attributed in the answer). 9% of 2,000 = 180 birr; the check is 10 birr.
 - 16%: the National Bank Rate, raised from 15% in July 2026 (NBE MPC; Capital, 19 Jul 2026). 16% of 200,000 = 32,000 birr; the check, 1,000 birr, is 3.1%.
 - Scale: 1,000,000 x 50 = 50 million birr; 60% kept = 30 million birr (about 183,000 US dollars at 164 birr). The 50-birr average is an assumption.
@@ -471,7 +471,7 @@ Form P2.1 checks: 24-hour incident report, Directive FS/01/2026 Art. 18 (read in
 "What core features, improvements or integrations will you develop first, and what will you intentionally leave out?"
 150 to 300 words.
 
-Words: 290. Version 5 (owner, 29 Nov 2026): the score is fitted and checked on held-back loans in Week 2 (item 9). Week 3 keeps the fairness check, lenders' cut-offs and tests with real applicants, which need Week 2's real Fayda and phone menu first. Only lending, money, collections and marketing left out, with the reason: neutrality (the riskiest assumption, form S6), a National Bank licence for lending, and FCP/01/2020 Art. 5.3.8 (read in full on 28 Nov 2026).
+Words: 292. Version 6 (30 Nov 2026): items 4 and 8 say what is now built (prices and the 80% rule in the code; a developer guide and a test area). Version 5 (owner, 29 Nov 2026): the score is fitted and checked on held-back loans in Week 2 (item 9). Week 3 keeps the fairness check, lenders' cut-offs and tests with real applicants, which need Week 2's real Fayda and phone menu first. Only lending, money, collections and marketing left out, with the reason: neutrality (the riskiest assumption, form S6), a National Bank licence for lending, and FCP/01/2020 Art. 5.3.8 (read in full on 28 Nov 2026).
 
 <!-- answer formP22 -->
 The product is built and Week 1 settles the legal questions, so Week 2 turns the MVP into the pilot system:
@@ -479,11 +479,11 @@ The product is built and Week 1 settles the legal questions, so Week 2 turns the
 1. Real Fayda in the test area: the one-time code that approves a consent, Fayda sign-in, and the record copy in the Fayda wallet, replacing today's stand-ins.
 2. Partner lenders live, and every further lender FaydaVerse introduces: each lender's own link, or a connector on its premises reading its own loan file. Real files go through the file check until they pass.
 3. Features cleared in Week 1, switched on: six-month repeat-borrowing consents for frequent borrowers, and alerts when a customer falls behind elsewhere.
-4. Money flows: our proposed pricing in the code (0.5% of the loan, 10 to 1,000 birr), monthly statements, and India's rule: answering lenders are paid only if 80% of answers succeed.
+4. Money flows: prices, monthly statements and India's 80% rule are already in the code; we agree them with partner lenders and set up how they pay.
 5. Wider data: one payment source introduced by FaydaVerse, so people with no loans can start a record from regular payments.
 6. A pilot environment hosted in Ethiopia: two sites, the secret key in a vault, backups, incident alerts for the National Bank's 24-hour rule, and an independent security test.
 7. The phone menu and text messages through a telecom operator, in Amharic, Afaan Oromoo, Tigrinya and Somali, approved by native speakers.
-8. A written guide for lenders' own loan systems to call FINline directly.
+8. Lenders' and vendors' developers build against our test area with the guide already written; we fix what they find.
 9. The score fitted to Ethiopian loans, from partner lenders' past loans with names removed, with regular payments tested inside it, then checked on held-back loans it has not seen.
 
 Left out on purpose: lending, holding money, collections and marketing. FINline must stay neutral: lenders will not share records with a competitor. Lending also needs a National Bank licence, and unsolicited credit offers are forbidden (FCP/01/2020, Art. 5.3.8).

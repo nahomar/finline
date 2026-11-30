@@ -9,7 +9,33 @@ at one lender is shown to the next lender as a score with reasons. Records stay 
 The application answers challenge 03. The same code also carries the measures for challenge 02
 (institutions connect in days) and challenge 01 (failed checks resolved), which is the selling point.
 
-## State today (version 0.21)
+## State today (version 0.22)
+
+Added in 0.22 (30 November 2026), 221 tests, after reading the National Bank's draft 2026-2030 strategy (actions 11-15,
+summarised in docs/ETHIOPIA.md) and looking at Kifiya, which sells scoring to single lenders:
+- Lenders switch themselves on: after the checks pass, a person at FINline checks the licence with its issuer and
+  switches the institution on in one click (`/operator`, `onboarding.switch_on`). It becomes a member with its own id,
+  FINline asks its checked connection, and a manager key waits for it to collect once (`POST /v1/partners/{id}/key`).
+  Members, keys (hashed) and connection keys (AES-GCM sealed) are in the database, so every server and a restart know
+  them. Staff can send an institution back, switch a member off (its keys and staff accounts stop at once) or
+  replace its keys. A lender that passed by file adds its connector's address: FINline never holds the file.
+- Prices in the code: 0.5% of the loan, 10 to 1,000 birr (1,000 with no amount); 40% to answering lenders, earned
+  only when 80% of their questions that month were answered in time. Console: Billing; checks send the loan amount.
+- The person's own credit report (`GET /v1/me/report`, app: More > My credit report), downloadable and printable.
+- Console: Cases (answer review requests and complaints in writing), Limit rules (each lender's own starter amount
+  and step-ups), Corrected after you checked (Disputes page), and the National Bank bureau check beside every
+  decision: only whether a record was found is kept; an approval needs it; the Requests page shows approvals for
+  people with no bureau record (`GET /v1/lender/inclusion`).
+- Phone menu: 6. My consents, to withdraw a consent in two key presses.
+- Corrections after a dispute reach every lender that checked the person in the year before (Proclamation Art. 27(2)).
+- A working test area at `/test` for partners' test keys, made-up people only; developer guide `docs/API.md`.
+- `docs/licence/`: what a private credit bureau licence would need (retention from the code, rulebook, governance).
+  Its fixes: audit trimming never cuts into a consent in force or an open dispute; the timer removes every expired
+  item; help text brought up to date. Still open there: the 30-day audit floor, erasure on request, telling people
+  retention periods, an age check, more keys in a vault.
+- docs/ETHIOPIA.md corrected: the Data Protection Proclamation requires storage in Ethiopia (Art. 22(1)).
+
+## State in version 0.21
 
 Added in 0.21 (29 November 2026), 207 tests:
 - Overview review fixes (29 Nov 2026): a restructured loan is never repaid in full, even when the new schedule is
