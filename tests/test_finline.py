@@ -4007,3 +4007,17 @@ def test_a_person_in_the_pilot_is_told_so_on_the_request(client):
     assert client.get("/v1/me/consents", headers=me).json()[0]["pilot"] is False          # the pilot has not started
     client.put("/v1/admin/pilot/settings", headers=OPS, json={"sprint": 1})
     assert client.get("/v1/me/consents", headers=me).json()[0]["pilot"] is True
+
+
+def test_metrics_for_monitoring_need_a_key_and_hold_no_personal_data(client):
+    r = client.post("/v1/consents", headers=B, json={"fin": FIN, "purpose": "Loan"}).json()
+    client.post(f"/v1/consents/{r['consent_id']}/confirm", json={"fin": FIN, "code": r["demo_code"]})
+    client.post("/v1/checks", headers=B, json={"fin": FIN, "consent_id": r["consent_id"], "amount_requested": 2000})
+    body = client.get("/metrics").text                                                    # open in the demo
+    values = dict(line.rsplit(" ", 1) for line in body.splitlines() if line and not line.startswith("#"))
+    assert values["finline_up"] == "1" and values["finline_audit_chain_ok"] == "1" and values["finline_checks_24h"] == "1"
+    assert 'finline_lender_answer_rate{lender="lender-a"}' in values and FIN not in body
+    keyed = TestClient(create_app(demo=True, secret="s", metrics_key="m-key"))
+    assert keyed.get("/metrics").status_code == 401 and keyed.get("/metrics", headers={"X-Metrics-Key": "m-key"}).status_code == 200
+    real = TestClient(create_app(demo=False, secret="s" * 20, db_path=":memory:"))
+    assert real.get("/metrics").status_code == 404                                        # off until a key is set

@@ -39,6 +39,7 @@
     FINLINE_AUDIT_KEY, FINLINE_SEAL_KEY
                            The audit chain's key and the sealing key, each from its own place (a vault), apart from
                            FINLINE_SECRET. Set them before real data: changing either later breaks what it already made.
+    FINLINE_METRICS_KEY   The key monitoring sends (X-Metrics-Key) to read /metrics. Not set = /metrics is off.
     FINLINE_AUDIT_KEEP_DAYS  Used by `python -m finline.jobs` only: remove audit entries older than this
                            many days. Not set = keep everything. Agree the period with a lawyer first.
 """
@@ -144,6 +145,7 @@ class Settings:
     min_age: int = 16                    # FINLINE_MIN_AGE: no record is looked at below this age (Proclamation Art. 2(15), 11)
     audit_key: str | None = None         # FINLINE_AUDIT_KEY: the audit chain's own key (else made from FINLINE_SECRET)
     seal_key: str | None = None          # FINLINE_SEAL_KEY: the sealing key's own secret (else FINLINE_SECRET)
+    metrics_key: str | None = None       # FINLINE_METRICS_KEY: monitoring reads /metrics with it
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] = os.environ) -> "Settings":
@@ -214,6 +216,7 @@ class Settings:
             min_age=_whole(env, "FINLINE_MIN_AGE") or 16,
             audit_key=env.get("FINLINE_AUDIT_KEY") or None,
             seal_key=env.get("FINLINE_SEAL_KEY") or None,
+            metrics_key=env.get("FINLINE_METRICS_KEY") or None,
         )
 
 

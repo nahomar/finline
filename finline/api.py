@@ -439,7 +439,8 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
                cashflow_model: dict | None = None, ring_model: dict | None = None,
                test_area: bool = True, key_lookup=None, fayda_fee: float | None = None, sms_gateway=None,
                require_two_step: bool | None = None, keep_closed_days: int | None = None, min_age: int = 16,
-               audit_key: str | None = None, seal_key: str | None = None, audit_keep_days: int | None = None) -> FastAPI:
+               audit_key: str | None = None, seal_key: str | None = None, audit_keep_days: int | None = None,
+               metrics_key: str | None = None) -> FastAPI:
     """lender_keys maps each caller's secret key to "lender-id" or "lender-id:role". Keys are held
     only as hashes. lenders are the connectors that answer requests (see config.load_lenders).
     ussd_key is the key the telecom operator's menu gateway must send."""
@@ -1952,6 +1953,35 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
     def pilot_final(margin: float = 0.05, staff_id: str = Depends(operator)) -> dict:
         return operations.final_report(pilot, margin=margin)
 
+    @app.get("/metrics")
+    def metrics(x_metrics_key: str = Header(default="")):
+        """For monitoring (Prometheus text format). Counts only: no person, no Fayda number; lender ids only.
+        Needs FINLINE_METRICS_KEY sent as X-Metrics-Key; open without one only in the demo."""
+        from fastapi.responses import PlainTextResponse
+        from .monitor import lender_answers
+        if metrics_key:
+            if not hmac.compare_digest(_hash_key(x_metrics_key), _hash_key(metrics_key)):
+                raise HTTPException(401, {"code": "bad_key", "message": "Unknown metrics key."})
+        elif not demo:
+            raise HTTPException(404)
+        since = (datetime.now(timezone.utc) - timedelta(hours=24)).isoformat()
+        count = lambda event: store.db.execute("SELECT COUNT(*) AS n FROM audit WHERE event = ? AND ts >= ?", (event, since)).fetchone()["n"]
+        open_incidents = [i for i in incidents.all() if not i["closed_at"]]
+        lines = ["# FINline metrics. Counts only; no personal data.",
+                 "finline_up 1",
+                 f"finline_audit_chain_ok {int(store.verify_audit_chain(quick=True))}",
+                 f"finline_checks_24h {count('check')}",
+                 f"finline_checks_refused_24h {count('check_refused')}",
+                 f"finline_consents_asked_24h {count('consent_requested')}",
+                 f"finline_consents_given_24h {count('consent_given')}",
+                 f"finline_disputes_overdue {open_disputes_overdue()}",
+                 f"finline_cases_overdue {cases_overdue()}",
+                 f"finline_incidents_open {len(open_incidents)}",
+                 f"finline_incident_reports_overdue {sum(1 for i in open_incidents if i['report_overdue'])}",
+                 f"finline_members_on {sum(1 for m in onboarding.members() if not m['switched_off_at'])}"]
+        lines += [f'finline_lender_answer_rate{{lender="{k}"}} {v["answer_rate"]}' for k, v in sorted(lender_answers(store, days=7).items())]
+        return PlainTextResponse("\n".join(lines) + "\n", media_type="text/plain; version=0.0.4")
+
     @app.get("/operator")
     def operator_page() -> FileResponse:
         return FileResponse(WEB / "operator.html")
@@ -2414,7 +2444,8 @@ def app_from_env() -> FastAPI:
                       max_people_per_lender=s.max_people_per_lender, thin_file=s.thin_file,
                       alert_consents=s.alert_consents, cashflow_model=s.cashflow_model, ring_model=s.ring_model,
                       fayda_fee=s.fayda_fee, sms_gateway=s.sms_gateway, keep_closed_days=s.keep_closed_days,
-                      min_age=s.min_age, audit_key=s.audit_key, seal_key=s.seal_key, audit_keep_days=s.audit_keep_days)
+                      min_age=s.min_age, audit_key=s.audit_key, seal_key=s.seal_key, audit_keep_days=s.audit_keep_days,
+                      metrics_key=s.metrics_key)
 
 
 app = app_from_env()
