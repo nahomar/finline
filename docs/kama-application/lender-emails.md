@@ -29,3 +29,9 @@ Bank of Abyssinia ContactCenterSupport@bankofabyssinia.com. Hold Kifiya (info@ki
 BCC: info@siinqeebank.com, info@visionfundmfi.com, info@dashenbanksc.com, info@tsedeybank.com.et, info@wasasamfi.com,
 info@awachsacco.com, info@aemfi-ethiopia.org, ContactCenterSupport@bankofabyssinia.com
 (the last five are the backups; drop any you do not want). Not Kifiya.
+
+## The video link (30 Nov 2026)
+
+New full demo (0.23, 5 min): https://drive.google.com/file/d/14Tzt4j-4c1wZHKUzKtz2Wr5gvfOCBPWG/view?usp=sharing
+(the owner's ASU Drive; checked to open signed out). Use this one in every email from now on. The system overview's
+cover links to it. The KAMA application still links the older video (1CynlfXPyXAmuIm4TKN-cyW8_GPOZFPoU), unchanged.
