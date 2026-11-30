@@ -93,7 +93,7 @@ $("start").onclick = async () => { const r = await post("/v1/partners", { name: 
   $("lic").value = doc === "registration" ? "REG-000 (made up)" : "NBE-000 (made up)";
   say("m1", "Started. " + esc(r.next_step), true); $("s2").classList.remove("off"); stage(1); };
 $("docs").onclick = async () => { const r = await post(`/v1/partners/${pid}/documents`, { documents: { [doc]: $("lic").value, data_protection_contact: $("dpo").value, technical_contact: $("tech").value } });
-  if (r.accepted) { say("m2", "Accepted. Your test key: <b>" + esc(r.test_key) + "</b>", true); $("s3").classList.remove("off"); stage(2); } else say("m2", "Still needed: " + esc(r.missing.join(", ")), false); };
+  if (r.accepted) { say("m2", "Accepted. Your test key: <b>" + esc(r.test_key) + "</b>. It works now in the test area, on the five made-up people: every endpoint is listed at <a href=\"/test/docs\" target=\"_blank\">/test/docs</a>.", true); $("s3").classList.remove("off"); stage(2); } else say("m2", "Still needed: " + esc(r.missing.join(", ")), false); };
 const readAs = rep => !rep?.mapping_text ? "" : `<br><br><b>How your columns were read:</b> ${rep.mapping_text.map(esc).join(" · ")}` +
   (rep.unused.length ? `<br>Not read: ${rep.unused.map(esc).join(", ")}` : "") + `<br>${rep.notes.map(esc).join("<br>")}` +
   `<br><a download="finline-profile.json" href="data:application/json,${encodeURIComponent(JSON.stringify(rep.profile, null, 1))}">Download the profile</a> to give your connector.`;

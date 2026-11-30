@@ -3655,3 +3655,21 @@ def test_the_timer_removes_expired_one_use_items(tmp_path):
     db.execute("INSERT INTO menu_sessions (session_id, skip, at) VALUES ('old', 1, '2000-01-01T00:00:00+00:00')")
     out = jobs.purge_expired(db)
     assert out["menu_sessions"] == 1 and "staff_sessions" in out and "login_tickets" in out
+
+
+def test_a_test_key_works_in_the_test_area_on_made_up_people_only(client):
+    pid = client.post("/v1/partners", json={"name": "Lake Credit (made up)", "kind": "digital_lender"}).json()["partner_id"]
+    test_key = client.post(f"/v1/partners/{pid}/documents", json={"documents": {
+        "licence": "x", "data_protection_contact": "y", "technical_contact": "z"}}).json()["test_key"]
+    T = {"X-Lender-Key": test_key}
+    assert client.post("/v1/consents", headers=T, json={"fin": FIN, "purpose": "Loan"}).status_code == 401   # not in the real service
+    r = client.post("/test/v1/consents", headers=T, json={"fin": FIN, "purpose": "Test loan"}).json()
+    assert r["status"] == "pending" and r["demo_code"]
+    client.post(f"/test/v1/consents/{r['consent_id']}/confirm", json={"fin": FIN, "code": r["demo_code"]})
+    out = client.post("/test/v1/checks", headers=T, json={"fin": FIN, "consent_id": r["consent_id"], "amount_requested": 4000}).json()
+    assert out["usable"] and out["score"] is not None
+    blocked = client.post("/test/v1/consents", headers=T, json={"fin": "123456789012", "purpose": "Loan"})
+    assert blocked.status_code == 403 and blocked.json()["detail"]["code"] == "test_people_only"
+    assert client.post("/test/v1/consents", headers={"X-Lender-Key": "test-nope"}, json={"fin": FIN, "purpose": "Loan"}).status_code == 401
+    assert client.get("/v1/lender/requests", headers=B).json() == [] or all(x["purpose"] != "Test loan" for x in client.get("/v1/lender/requests", headers=B).json())
+    assert client.get("/test/openapi.json").json()["info"]["title"] == "FINline"

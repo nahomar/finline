@@ -152,7 +152,9 @@ ANSWERS = {
              "not licensed by the National Bank of Ethiopia, so choose 'SACCO' and send that registration certificate. "
              "The National Bank has said it will oversee SACCOs too; no final rule has been issued yet. An Excel sheet "
              "saved as CSV works, with Amharic headers and Ethiopian dates.",
-    "test": "Your test key works only in the test area and only with the made-up Fayda numbers 100000000001 to 100000000005.",
+    "test": "Your test key works only in the test area, at /test on this service (for example POST /test/v1/consents with "
+            "X-Lender-Key set to your test key), and only with the made-up Fayda numbers 100000000001 to 100000000005. "
+            "Codes come back in the answers there. The guide is docs/API.md; every endpoint is listed at /test/docs.",
     "consent": "No record is requested without the person's approval through a Fayda check. A consent names you, the purpose and an end date: "
                "at most 30 days for one application, or up to 6 months for a repeat-borrowing consent, which only a lender the person "
                "already borrows from may ask for.",

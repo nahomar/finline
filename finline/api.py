@@ -376,7 +376,8 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
                public_url: str | None = None, holidays: str | None = None,
                max_checks_30_days: int | None = None, max_people_per_lender: int | None = None,
                thin_file: bool = True, alert_consents: bool | None = None,
-               cashflow_model: dict | None = None, ring_model: dict | None = None) -> FastAPI:
+               cashflow_model: dict | None = None, ring_model: dict | None = None,
+               test_area: bool = True, key_lookup=None) -> FastAPI:
     """lender_keys maps each caller's secret key to "lender-id" or "lender-id:role". Keys are held
     only as hashes. lenders are the connectors that answer requests (see config.load_lenders).
     ussd_key is the key the telecom operator's menu gateway must send."""
@@ -518,7 +519,8 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
 
     def _who(x_lender_key: str) -> tuple[str, str]:
         hashed = _hash_key(x_lender_key)
-        entry = keys.get(hashed) or (onboarding.key_owner(hashed) if x_lender_key else None)
+        entry = keys.get(hashed) or (onboarding.key_owner(hashed) if x_lender_key else None) \
+            or (key_lookup(x_lender_key) if key_lookup and x_lender_key else None)   # the test area: partners' test keys
         if entry is None:
             raise HTTPException(401, {"code": "bad_key", "message": "Unknown lender key."})
         lender_id, _, role = entry.partition(":")
@@ -1823,7 +1825,88 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
         return calibrations.get(lender_id, service.model.name) or {
             "groups": None, "note": "Not calibrated yet. Default rates come from the model's own test, by band."}
 
+    if test_area:
+        def build_test_area() -> FastAPI:
+            holder: dict = {}
+
+            def test_key_owner(raw: str) -> str | None:
+                r = store.db.execute("SELECT id, name FROM partners WHERE test_key = ?", (raw,)).fetchone()
+                if r is None:
+                    return None
+                lender_id = "test-" + r["id"][:8]
+                inner = holder["app"].state.service
+                if lender_id not in inner.lenders:   # it answers too, with no loans, so it may ask
+                    inner.register_lender(InMemoryLender(lender_id, r["name"] + " (test area)"))
+                return lender_id + ":manager"
+            holder["app"] = create_app(demo=True, secret=secrets.token_hex(32), test_area=False, key_lookup=test_key_owner)
+            return holder["app"]
+        app.mount("/test", TestArea(build_test_area))
     return app
+
+
+TEST_PEOPLE = frozenset(f"10000000000{i}" for i in range(1, 6))
+
+
+def _fins_in(body: bytes) -> list[str]:
+    try:
+        data = json.loads(body or b"{}")
+    except ValueError:
+        return []
+    found: list[str] = []
+
+    def walk(x) -> None:
+        if isinstance(x, dict):
+            for k, v in x.items():
+                if k == "fin" and isinstance(v, str):
+                    found.append(v)
+                else:
+                    walk(v)
+        elif isinstance(x, list):
+            for v in x:
+                walk(v)
+    walk(data)
+    return found
+
+
+class TestArea:
+    """The test area at /test: the same API as the service, on its own in-memory database with the five made-up
+    people and the made-up lenders, where codes come back in the answers. An institution uses the test key it got
+    at the documents step (X-Lender-Key) and builds against it before it is switched on. Any Fayda number other
+    than the five made-up ones is refused before it reaches the service. Built on first use."""
+
+    __test__ = False   # not a pytest class
+
+    def __init__(self, build) -> None:
+        self._build, self._app = build, None
+        self._lock = __import__("threading").Lock()
+
+    async def __call__(self, scope, receive, send) -> None:
+        if self._app is None:
+            with self._lock:
+                if self._app is None:
+                    self._app = self._build()
+        if scope["type"] != "http":
+            await self._app(scope, receive, send)
+            return
+        body, more = b"", True
+        while more:
+            message = await receive()
+            body += message.get("body", b"")
+            more = message.get("more_body", False)
+        if any(f not in TEST_PEOPLE for f in _fins_in(body)):
+            await JSONResponse({"detail": {"code": "test_people_only", "message":
+                                "The test area knows only the made-up people 100000000001 to 100000000005."}},
+                               status_code=403)(scope, receive, send)
+            return
+        replayed = False
+
+        async def replay():
+            nonlocal replayed
+            if not replayed:
+                replayed = True
+                return {"type": "http.request", "body": body, "more_body": False}
+            return await receive()
+        await self._app(scope, replay, send)
 
 
 def app_from_env() -> FastAPI:
