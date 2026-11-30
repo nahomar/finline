@@ -7,72 +7,216 @@
 <link rel="icon" href="/assets/mark.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/assets/finline.css">
 <style>
-  body { background: var(--bg); }
-  .shell-c { display: grid; grid-template-columns: 248px minmax(0, 1fr); min-height: 100vh; }
-  .side { background: var(--surface); border-right: 1px solid var(--line); padding: 18px 14px; display: flex; flex-direction: column; gap: 6px;
+  /* The lender console: a navy rail, a quiet canvas, white cards. Light only, like the rest of FINline. */
+  :root { --rail: #0b2545; --rail-2: #12305a; --canvas: #f4f6f9; --card-line: #e3e8ef; }
+  body { background: var(--canvas); }
+  .shell-c { display: grid; grid-template-columns: 256px minmax(0, 1fr); min-height: 100vh;
+    background: linear-gradient(to right, var(--rail) 256px, var(--canvas) 256px); }
+  .side { background: var(--rail); color: #fff; padding: 22px 16px 18px; display: flex; flex-direction: column; gap: 2px;
     position: sticky; top: 0; height: 100vh; }
-  .side .brand { margin: 2px 6px 16px; }
-  .side .who-is { font-size: .78rem; color: var(--quiet); margin: 0 8px 14px; line-height: 1.4; }
-  .side .who-is b { display: block; color: var(--ink); font-size: .9rem; }
-  .side a.nav-i { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 10px; color: var(--ink-2); text-decoration: none;
-    font-weight: 550; font-size: .92rem; }
-  .side a.nav-i svg { width: 18px; height: 18px; flex: none; }
-  .side a.nav-i:hover { background: var(--surface-2); }
-  .side a.nav-i[aria-current="page"] { background: var(--brand-soft); color: var(--brand); }
-  .side .foot-i { margin-top: auto; border-top: 1px solid var(--line); padding-top: 12px; }
-  .main-c { padding: 28px 32px 60px; max-width: 1080px; width: 100%; }
-  .main-c h1 { font-size: 1.55rem; margin: 6px 0 4px; letter-spacing: -.015em; }
-  .main-c .lead { color: var(--quiet); margin: 0 0 22px; }
-  .login-wrap { min-height: 100vh; display: grid; place-items: center; padding: 20px; }
-  .login { width: 100%; max-width: 400px; }
-  .login .brand { justify-content: center; margin-bottom: 18px; font-size: 1.3rem; }
-  .applicant { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
-  .applicant .fin { font: 600 1.05rem var(--mono); letter-spacing: .06em; }
-  .spinner { width: 18px; height: 18px; border-radius: 50%; border: 2.5px solid var(--line-2); border-top-color: var(--brand); animation: spin 0.9s linear infinite; flex: none; }
-  @keyframes spin { to { transform: rotate(360deg); } }
-  .waiting { display: flex; gap: 12px; align-items: center; font-weight: 550; }
-  .decide { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 18px; padding-top: 18px; border-top: 1px solid var(--line); }
-  .decide button { margin: 0; }
-  .kpis { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); margin: 14px 0 0; }
-  .menu-btn { display: none; }
+  .side .brand { color: #fff; margin: 0 8px 4px; gap: 11px; font-size: 1.12rem; }
+  .side .brand b { color: #fff; }
+  .side .brand svg { width: 32px; height: 32px; }
+  .side .product { margin: 0 8px 26px 51px; font-size: .74rem; color: rgba(255,255,255,.55); letter-spacing: .02em; }
+  .side .group { font-size: .72rem; color: rgba(255,255,255,.45); margin: 14px 12px 6px; font-weight: 600; }
+  .side a.nav-i { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 8px; color: rgba(255,255,255,.74);
+    text-decoration: none; font-weight: 550; font-size: .92rem; position: relative; }
+  .side a.nav-i svg { width: 18px; height: 18px; flex: none; opacity: .9; }
+  .side a.nav-i:hover { background: rgba(255,255,255,.06); color: #fff; }
+  .side a.nav-i[aria-current="page"] { background: rgba(255,255,255,.11); color: #fff; }
+  .side a.nav-i[aria-current="page"]::before { content: ""; position: absolute; left: -16px; top: 8px; bottom: 8px; width: 3px; border-radius: 0 3px 3px 0; background: #fff; }
+  .side .foot-i { margin-top: auto; border-top: 1px solid rgba(255,255,255,.1); padding: 14px 6px 0; display: flex; align-items: center; gap: 11px; }
+  .avatar { width: 36px; height: 36px; border-radius: 50%; background: rgba(255,255,255,.14); color: #fff; display: grid; place-items: center;
+    font-weight: 700; font-size: .82rem; flex: none; letter-spacing: .02em; }
+  .who-is { min-width: 0; flex: 1; font-size: .76rem; color: rgba(255,255,255,.6); line-height: 1.35; }
+  .who-is b { display: block; color: #fff; font-size: .86rem; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .side #signOut { background: transparent; border: 0; color: rgba(255,255,255,.7); padding: 6px; margin: 0; border-radius: 8px; }
+  .side #signOut:hover { background: rgba(255,255,255,.08); color: #fff; }
+  .side #signOut svg { width: 18px; height: 18px; }
+
+  .col-c { min-width: 0; display: flex; flex-direction: column; }
+  .top-c { height: 64px; display: flex; align-items: center; justify-content: space-between; padding: 0 36px; background: #fff;
+    border-bottom: 1px solid var(--card-line); position: sticky; top: 0; z-index: 5; }
+  .crumb { font-size: .88rem; color: var(--quiet); } .crumb b { color: var(--ink); font-weight: 600; }
+  .top-r { display: flex; align-items: center; gap: 12px; }
+  .pill-demo { font-size: .76rem; font-weight: 600; color: #8a5a00; background: #fff7e6; border: 1px solid #f3dca8; padding: 4px 10px; border-radius: 99px; }
+  .main-c { padding: 30px 36px 64px; max-width: 1180px; width: 100%; }
+  .main-c h1 { font-size: 1.5rem; margin: 0 0 6px; letter-spacing: -.02em; line-height: 1.25; }
+  .main-c .lead { color: var(--quiet); margin: 0 0 24px; font-size: .95rem; max-width: 72ch; }
+  .card { border-radius: 12px; border-color: var(--card-line); box-shadow: 0 1px 2px rgba(16, 24, 40, .04); padding: 24px; }
+  .card h2 { font-size: 1rem; font-weight: 650; }
+  .card-foot { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin: 22px -24px -24px;
+    padding: 16px 24px; border-top: 1px solid var(--card-line); background: #fafbfc; border-radius: 0 0 12px 12px; }
+  .card-foot .fine { margin: 0; }
+  .card-foot .acts { display: flex; gap: 10px; margin-left: auto; } .card-foot .acts button { margin: 0; }
+  .grid-c { display: grid; gap: 20px; grid-template-columns: minmax(0, 1fr) 340px; align-items: start; }
+  .section-t { font-size: .8rem; font-weight: 650; color: var(--ink); margin: 0 0 12px; }
+  .section-t + .section-t { margin-top: 0; }
+  .block-c + .block-c { margin-top: 24px; padding-top: 22px; border-top: 1px solid var(--card-line); }
+  .grid2c { display: grid; gap: 16px; grid-template-columns: 1fr 1fr; }
+  label { color: var(--ink-2); font-weight: 600; font-size: .8rem; }
+  input, select { padding: 11px 13px; border-radius: 8px; }
+  .hint { font-size: .78rem; color: var(--quiet); margin-top: 6px; }
+  /* choice chips: a checkbox that looks like a pressed button */
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+  .chip { position: relative; margin: 0; }
+  .chip input { position: absolute; opacity: 0; pointer-events: none; }
+  .chip span { display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px; border: 1px solid var(--line-2); border-radius: 8px;
+    background: #fff; color: var(--ink-2); font-size: .88rem; font-weight: 550; cursor: pointer; }
+  .chip span::before { content: ""; width: 16px; height: 16px; border-radius: 4px; border: 1.5px solid var(--line-2); background: #fff; flex: none; }
+  .chip input:checked + span { border-color: var(--brand); background: #f2f6fb; color: var(--brand); }
+  .chip input:checked + span::before { background: var(--brand) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 8.5l2.5 2.5L12 5.5' fill='none' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/12px no-repeat; border-color: var(--brand); }
+  .chip input:focus-visible + span { outline: 3px solid color-mix(in srgb, var(--brand) 35%, transparent); outline-offset: 2px; }
+  /* the side column on the new-check page */
+  .how ol { margin: 0; padding: 0; list-style: none; counter-reset: h; }
+  .how li { counter-increment: h; position: relative; padding: 0 0 16px 38px; font-size: .88rem; color: var(--ink-2); line-height: 1.45; }
+  .how li:last-child { padding-bottom: 0; }
+  .how li::before { content: counter(h); position: absolute; left: 0; top: -1px; width: 26px; height: 26px; border-radius: 50%; background: #eef3f9;
+    color: var(--brand); font-weight: 700; font-size: .8rem; display: grid; place-items: center; }
+  .how li b { display: block; color: var(--ink); font-weight: 600; }
+  .demo-p { display: grid; gap: 6px; }
+  .demo-p button { margin: 0; justify-content: space-between; background: #fff; color: var(--ink); border: 1px solid var(--card-line); font-weight: 500; font-size: .85rem; padding: 9px 12px; }
+  .demo-p button:hover { border-color: var(--brand); color: var(--brand); background: #fff; }
+  .demo-p button span { color: var(--quiet); font-family: var(--mono); font-size: .78rem; }
+  /* one applicant */
+  .head-c { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-bottom: 22px; }
+  .applicant { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .applicant .fin { font: 600 1.02rem var(--mono); letter-spacing: .06em; color: var(--ink-2); }
+  dl.kv2 { margin: 0; display: grid; gap: 14px; }
+  dl.kv2 > div { display: grid; gap: 2px; }
+  dl.kv2 dt { font-size: .76rem; color: var(--quiet); font-weight: 550; }
+  dl.kv2 dd { margin: 0; font-size: .9rem; color: var(--ink); overflow-wrap: anywhere; }
+  .tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 2px; }
+  .tags span { font-size: .78rem; background: #f2f5f9; border: 1px solid var(--card-line); color: var(--ink-2); padding: 2px 8px; border-radius: 6px; }
+  .wait-c { display: flex; align-items: center; gap: 18px; }
+  .pulse { width: 48px; height: 48px; border-radius: 50%; background: #eef3f9; display: grid; place-items: center; flex: none; position: relative; }
+  .pulse::after { content: ""; position: absolute; inset: 0; border-radius: 50%; border: 2px solid var(--brand); opacity: .5; animation: ring 1.6s ease-out infinite; }
+  .pulse svg { width: 22px; height: 22px; color: var(--brand); }
+  @keyframes ring { from { transform: scale(.8); opacity: .6; } to { transform: scale(1.5); opacity: 0; } }
+  .wait-c h2 { margin: 0 0 4px; } .wait-c p { margin: 0; color: var(--quiet); font-size: .9rem; }
+  .ready-c { display: flex; align-items: center; gap: 14px; }
+  .ok-dot { width: 40px; height: 40px; border-radius: 50%; background: #e3f4ec; color: var(--good); display: grid; place-items: center; flex: none; }
+  .ok-dot svg { width: 20px; height: 20px; }
+  .vform { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); }
+  .vform .v { border: 1px solid var(--card-line); border-radius: 10px; padding: 12px 14px; background: #fff; }
+  .vform .v span { display: block; font-size: .74rem; color: var(--quiet); font-weight: 550; }
+  .vform .v b { display: block; font-size: .98rem; margin: 2px 0 6px; font-weight: 600; }
+  .vform .v i { font-style: normal; font-size: .74rem; font-weight: 650; color: var(--good); display: inline-flex; align-items: center; gap: 5px; }
+  .vform .v i::before { content: "✓"; width: 14px; height: 14px; border-radius: 50%; background: #e3f4ec; display: grid; place-items: center; font-size: .6rem; }
+  /* the result */
+  .result-c { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 30px; align-items: start; }
+  .big { display: flex; align-items: baseline; gap: 6px; }
+  .big b { font-size: 4.2rem; line-height: 1; font-weight: 750; letter-spacing: -.04em; font-variant-numeric: tabular-nums; color: var(--ink); }
+  .big span { font-size: 1.05rem; color: var(--quiet); font-weight: 550; }
+  .band-l { margin: 10px 0 16px; display: flex; align-items: center; gap: 8px; font-size: .9rem; color: var(--ink-2); }
+  .band-l .dot { width: 9px; height: 9px; border-radius: 50%; }
+  .scale { position: relative; height: 8px; display: grid; grid-template-columns: 55fr 20fr 25fr; gap: 3px; margin-top: 6px; }
+  .scale i { border-radius: 4px; display: block; }
+  .scale .m { position: absolute; top: 50%; width: 16px; height: 16px; border-radius: 50%; background: var(--rail); border: 3px solid #fff;
+    box-shadow: 0 0 0 1px rgba(11,37,69,.25); transform: translate(-50%, -50%); }
+  .scale-l { display: grid; grid-template-columns: 55fr 20fr 25fr; gap: 3px; text-align: center; font-size: .72rem; color: var(--quiet); margin-top: 8px; }
+  .why-t { margin-bottom: 6px; }
+  .why-t h2 { margin: 0; } .why-t span { display: block; font-size: .8rem; color: var(--quiet); margin-top: 2px; }
+  ul.reasons li { padding: 12px 0; font-size: .9rem; }
+  ul.reasons li:first-child { border-top: 0; }
+  .pts { background: transparent !important; padding: 0; font-size: .9rem; }
+  .kpis { display: grid; gap: 14px; grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 20px 0 0; }
+  .kpi { border: 1px solid var(--card-line); border-radius: 12px; padding: 16px 18px; background: #fff; }
+  .kpi span { display: block; font-size: .78rem; color: var(--quiet); font-weight: 550; }
+  .kpi b { display: block; font-size: 1.6rem; font-weight: 700; letter-spacing: -.02em; margin: 6px 0 2px; font-variant-numeric: tabular-nums; }
+  .kpi small { display: block; font-size: .76rem; color: var(--quiet); line-height: 1.4; }
+  details.about { margin-top: 18px; border-top: 1px solid var(--card-line); padding-top: 14px; }
+  details.about summary { cursor: pointer; font-size: .85rem; font-weight: 600; color: var(--brand); list-style: none; }
+  details.about summary::-webkit-details-marker { display: none; }
+  details.about summary::before { content: "＋ "; } details.about[open] summary::before { content: "－ "; }
+  details.about p { font-size: .82rem; color: var(--quiet); margin: 10px 0 0; line-height: 1.5; }
+  .notice-c { margin-top: 14px; border: 1px solid var(--card-line); border-radius: 10px; padding: 14px 16px; background: #fafbfc; font-size: .92rem; line-height: 1.6; }
+  /* tables */
+  table { font-size: .9rem; }
+  th { text-transform: none; letter-spacing: 0; font-size: .78rem; background: #f7f9fb; color: var(--quiet); padding: 11px 14px; }
+  td { padding: 13px 14px; border-top-color: #edf0f4; vertical-align: middle; }
+  .card > .scroll:first-child { margin: -24px; } .card > .scroll:first-child table { border-radius: 12px; overflow: hidden; }
+  .card > .scroll:not(:first-child) { margin: 14px -24px 0; border-top: 1px solid var(--card-line); }
+  input[type="file"] { padding: 9px 10px; background: #fafbfc; }
+  th:first-child, th:last-child { border-radius: 0; }
+  a.btn.plain { background: #fff; color: var(--ink); border: 1px solid var(--line-2); } a.btn.plain:hover { border-color: var(--brand); color: var(--brand); }
+  /* sign in */
+  .login-wrap { min-height: 100vh; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .login-art { background: var(--rail); color: #fff; padding: 56px 64px; display: flex; flex-direction: column; justify-content: space-between; }
+  .login-art .brand { color: #fff; font-size: 1.3rem; } .login-art .brand b { color: #fff; } .login-art .brand svg { width: 38px; height: 38px; }
+  .login-art h2 { font-size: 2rem; line-height: 1.2; letter-spacing: -.02em; margin: 0 0 18px; max-width: 18ch; }
+  .login-art ul { list-style: none; padding: 0; margin: 0; display: grid; gap: 12px; color: rgba(255,255,255,.78); font-size: .95rem; }
+  .login-art li { display: flex; gap: 10px; } .login-art li::before { content: "✓"; color: #7fe0b0; font-weight: 700; }
+  .login-art small { color: rgba(255,255,255,.5); font-size: .78rem; }
+  .login-side { display: grid; place-items: center; padding: 40px; background: #fff; }
+  .login { width: 100%; max-width: 380px; border: 0; box-shadow: none; padding: 0; }
+  .login h2 { font-size: 1.5rem; margin: 0 0 6px; letter-spacing: -.02em; }
+  .card.login .sub { margin: 0 0 28px; }
+  .login .field + .field { margin-top: 16px; }
+  .login button.block { margin-top: 22px; padding: 13px; }
+  .demo-acc { margin-top: 26px; border: 1px solid var(--card-line); border-radius: 10px; overflow: hidden; }
+  .demo-acc p { margin: 0; padding: 10px 14px; font-size: .76rem; font-weight: 600; color: #8a5a00; background: #fff7e6; border-bottom: 1px solid #f3dca8; }
+  .demo-acc button { margin: 0; width: 100%; justify-content: space-between; background: #fff; color: var(--ink); border: 0; border-top: 1px solid #edf0f4;
+    border-radius: 0; font-weight: 500; font-size: .85rem; padding: 10px 14px; }
+  .demo-acc button:first-of-type { border-top: 0; }
+  .demo-acc button:hover { background: #f7f9fb; color: var(--brand); }
+  .demo-acc button span { color: var(--quiet); font-size: .78rem; }
+  @media (max-width: 1100px) { .grid-c, .result-c { grid-template-columns: 1fr; } .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
   @media (max-width: 860px) {
-    .shell-c { grid-template-columns: 1fr; }
-    .side { position: static; height: auto; flex-direction: row; flex-wrap: wrap; align-items: center; padding: 10px 12px; border-right: 0; border-bottom: 1px solid var(--line); }
-    .side .brand { margin: 0 8px 0 0; } .side .who-is { display: none; } .side .foot-i { margin: 0 0 0 auto; border: 0; padding: 0; }
+    .shell-c { grid-template-columns: 1fr; background: var(--canvas); }
+    .side { position: static; height: auto; flex-direction: row; flex-wrap: wrap; align-items: center; padding: 10px 12px; gap: 4px; }
+    .side .brand { margin: 0 8px 0 0; } .side .product, .side .group, .who-is, .avatar { display: none; }
+    .side .foot-i { margin: 0 0 0 auto; border: 0; padding: 0; }
     .side a.nav-i { padding: 8px 10px; font-size: .85rem; } .side a.nav-i span { display: none; } .side a.nav-i[aria-current="page"] span { display: inline; }
-    .main-c { padding: 20px 14px 50px; }
+    .side a.nav-i[aria-current="page"]::before { display: none; }
+    .top-c { padding: 0 16px; } .main-c { padding: 20px 16px 50px; } .grid2c { grid-template-columns: 1fr; }
+    .login-wrap { grid-template-columns: 1fr; } .login-art { padding: 32px 24px; gap: 24px; }
   }
 </style>
 </head>
 <body>
 <div id="loginView" class="login-wrap" hidden>
-  <section class="card login">
-    <a class="brand" href="/" aria-label="FINline"><svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="16" fill="#0b2545"/><path d="M11.00 38.00 A21 21 0 0 1 14.49 26.41" fill="none" stroke="#ef4444" stroke-width="8"/><path d="M15.57 24.93 A21 21 0 0 1 24.65 18.33" fill="none" stroke="#f97316" stroke-width="8"/><path d="M26.39 17.76 A21 21 0 0 1 37.61 17.76" fill="none" stroke="#facc15" stroke-width="8"/><path d="M39.35 18.33 A21 21 0 0 1 48.43 24.93" fill="none" stroke="#84cc16" stroke-width="8"/><path d="M49.51 26.41 A21 21 0 0 1 53.00 38.00" fill="none" stroke="#22c55e" stroke-width="8"/><circle cx="50.19" cy="27.50" r="4.6" fill="#ffffff" stroke="#0b2545" stroke-width="2"/><text x="32" y="47.5" text-anchor="middle" font-family="-apple-system, Helvetica, Arial, sans-serif" font-weight="800" font-size="19" letter-spacing="-0.5" fill="#ffffff">92</text></svg><span>FIN<b>line</b> console</span></a>
-    <h2 style="text-align:center">Sign in</h2>
-    <p class="sub" style="text-align:center;margin-bottom:20px">For staff of a connected lender.</p>
-    <form id="loginForm">
-      <div class="field"><label for="u">User name</label><input id="u" autocomplete="username" required></div>
-      <div class="field"><label for="p">Password</label><input id="p" type="password" autocomplete="current-password" required></div>
-      <button class="block" type="submit">Sign in</button>
-    </form>
-    <div id="loginMsg"></div>
-    <div id="demoAccounts"></div>
-  </section>
+  <div class="login-art">
+    <a class="brand" href="/" aria-label="FINline"><svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="16" fill="#ffffff"/><path d="M11.00 38.00 A21 21 0 0 1 14.49 26.41" fill="none" stroke="#ef4444" stroke-width="8"/><path d="M15.57 24.93 A21 21 0 0 1 24.65 18.33" fill="none" stroke="#f97316" stroke-width="8"/><path d="M26.39 17.76 A21 21 0 0 1 37.61 17.76" fill="none" stroke="#facc15" stroke-width="8"/><path d="M39.35 18.33 A21 21 0 0 1 48.43 24.93" fill="none" stroke="#84cc16" stroke-width="8"/><path d="M49.51 26.41 A21 21 0 0 1 53.00 38.00" fill="none" stroke="#22c55e" stroke-width="8"/><circle cx="50.19" cy="27.50" r="4.6" fill="#0b2545" stroke="#ffffff" stroke-width="2"/><text x="32" y="47.5" text-anchor="middle" font-family="-apple-system, Helvetica, Arial, sans-serif" font-weight="800" font-size="19" letter-spacing="-0.5" fill="#0b2545">92</text></svg><span>FIN<b>line</b></span></a>
+    <div>
+      <h2>Repayment records any lender can use, with the person's consent.</h2>
+      <ul><li>The applicant approves on their own phone with a Fayda code.</li><li>A score with plain reasons, and the loans open elsewhere.</li><li>Each lender's records stay with that lender.</li></ul>
+    </div>
+    <small>Lender console · for staff of a connected bank, microfinance institution, SACCO or digital lender</small>
+  </div>
+  <div class="login-side">
+    <section class="card login">
+      <h2>Sign in</h2>
+      <p class="sub">Use your own staff account. Accounts are never shared.</p>
+      <form id="loginForm">
+        <div class="field"><label for="u">User name</label><input id="u" autocomplete="username" required></div>
+        <div class="field"><label for="p">Password</label><input id="p" type="password" autocomplete="current-password" required></div>
+        <button class="block" type="submit">Sign in</button>
+      </form>
+      <div id="loginMsg"></div>
+      <div id="demoAccounts"></div>
+    </section>
+  </div>
 </div>
 
 <div id="appView" class="shell-c" hidden>
   <aside class="side">
-    <a class="brand" href="/console" aria-label="FINline console"><svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="16" fill="#0b2545"/><path d="M11.00 38.00 A21 21 0 0 1 14.49 26.41" fill="none" stroke="#ef4444" stroke-width="8"/><path d="M15.57 24.93 A21 21 0 0 1 24.65 18.33" fill="none" stroke="#f97316" stroke-width="8"/><path d="M26.39 17.76 A21 21 0 0 1 37.61 17.76" fill="none" stroke="#facc15" stroke-width="8"/><path d="M39.35 18.33 A21 21 0 0 1 48.43 24.93" fill="none" stroke="#84cc16" stroke-width="8"/><path d="M49.51 26.41 A21 21 0 0 1 53.00 38.00" fill="none" stroke="#22c55e" stroke-width="8"/><circle cx="50.19" cy="27.50" r="4.6" fill="#ffffff" stroke="#0b2545" stroke-width="2"/><text x="32" y="47.5" text-anchor="middle" font-family="-apple-system, Helvetica, Arial, sans-serif" font-weight="800" font-size="19" letter-spacing="-0.5" fill="#ffffff">92</text></svg><span>FIN<b>line</b></span></a>
-    <div class="who-is" id="whoIs"></div>
+    <a class="brand" href="/console" aria-label="FINline console"><svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="16" fill="#ffffff"/><path d="M11.00 38.00 A21 21 0 0 1 14.49 26.41" fill="none" stroke="#ef4444" stroke-width="8"/><path d="M15.57 24.93 A21 21 0 0 1 24.65 18.33" fill="none" stroke="#f97316" stroke-width="8"/><path d="M26.39 17.76 A21 21 0 0 1 37.61 17.76" fill="none" stroke="#facc15" stroke-width="8"/><path d="M39.35 18.33 A21 21 0 0 1 48.43 24.93" fill="none" stroke="#84cc16" stroke-width="8"/><path d="M49.51 26.41 A21 21 0 0 1 53.00 38.00" fill="none" stroke="#22c55e" stroke-width="8"/><circle cx="50.19" cy="27.50" r="4.6" fill="#0b2545" stroke="#ffffff" stroke-width="2"/><text x="32" y="47.5" text-anchor="middle" font-family="-apple-system, Helvetica, Arial, sans-serif" font-weight="800" font-size="19" letter-spacing="-0.5" fill="#0b2545">92</text></svg><span>FIN<b>line</b></span></a>
+    <div class="product">Lender console</div>
+    <div class="group">Lending</div>
     <a class="nav-i" href="#new" data-view="new"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5M11 8v6M8 11h6"/></svg><span>New check</span></a>
     <a class="nav-i" href="#requests" data-view="requests"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg><span>Requests</span></a>
     <a class="nav-i" href="#disputes" data-view="disputes"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg><span>Disputes</span></a>
+    <div class="group">Connection</div>
     <a class="nav-i" href="#file" data-view="file"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 14l2 2 4-4"/></svg><span>Check a file</span></a>
     <a class="nav-i" href="#team" data-view="team" id="teamLink" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0M16 3.5a4 4 0 0 1 0 8M22 21a7 7 0 0 0-4-6.3"/></svg><span>Team</span></a>
-    <div class="foot-i"><button id="signOut" class="ghost sm">Sign out</button></div>
+    <div class="foot-i"><div class="avatar" id="avatar"></div><div class="who-is" id="whoIs"></div>
+      <button id="signOut" title="Sign out" aria-label="Sign out"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg></button></div>
   </aside>
-
-  <main class="main-c" id="main"></main>
+  <div class="col-c">
+    <header class="top-c"><div class="crumb" id="crumb"></div><div class="top-r" id="topR"></div></header>
+    <main class="main-c" id="main"></main>
+  </div>
 </div>
 
 <script src="/assets/finline.js"></script>
@@ -82,6 +226,10 @@
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const FIELDS = { name: "Full name", birthdate: "Date of birth", gender: "Sex", address: "Address", phone_number: "Phone number" };
+const CATS = { repayment_record: "Repayment record", score_with_reasons: "Score with reasons", loans_open_elsewhere: "Loans open elsewhere",
+               warnings_to_check: "Warnings to check", regular_payments: "Regular payments" };
+const METHODS = { fayda_one_time_code: "a Fayda one-time code", fayda_sign_in: "Sign in with Fayda", repeat_borrowing: "a repeat-borrowing consent" };
+const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 let token = sessionStorage.getItem("finline.console") || null, me = null, demo = false, poll = null;
 const work = {};   // consent id -> {fin, demoCode, fields}: this tab only
 
@@ -96,9 +244,22 @@ async function call(method, path, body) {
 }
 const msg = (text, kind = "ok") => `<div class="msg ${kind}">${esc(text)}</div>`;
 const masked = fin => "•••• •••• " + String(fin).slice(-4);
-const when = iso => esc(String(iso || "").slice(0, 16).replace("T", " "));
+const when = iso => {   // "2026-12-07T01:38:..." -> "7 Dec 2026, 01:38" (UTC, as stored)
+  const m = String(iso || "").match(/^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2}))?/);
+  return m ? esc(`${Number(m[3])} ${MON[Number(m[2]) - 1]} ${m[1]}${m[4] ? `, ${m[4]}:${m[5]}` : ""}`) : esc(iso);
+};
 const badge = (text, kind) => `<span class="badge ${kind}">${esc(text)}</span>`;
 const statusBadge = s => badge(s, s === "active" ? "good" : s === "pending" ? "fair" : "bad");
+const initials = name => String(name || "").replace(/\(.*?\)/g, "").trim().split(/\s+/).slice(0, 2).map(w => w[0] || "").join("").toUpperCase();
+const ICON = {
+  shield: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6z"/><path d="M9 12l2 2 4-4"/></svg>',
+  phone: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="6" y="2" width="12" height="20" rx="3"/><path d="M11 18h2"/></svg>',
+  check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
+  cal: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="5" width="18" height="15" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>',
+};
+function page(crumb) {
+  $("crumb").innerHTML = `${esc(me.lender)} <span style="margin:0 6px;opacity:.5">/</span> <b>${esc(crumb)}</b>`;
+}
 
 function signedOut() {
   token = null; me = null; sessionStorage.removeItem("finline.console"); clearInterval(poll);
@@ -119,7 +280,9 @@ $("signOut").onclick = async () => { await call("POST", "/v1/console/logout").ca
 async function start() {
   try { me = await call("GET", "/v1/console/me"); } catch { return signedOut(); }
   $("loginView").hidden = true; $("appView").hidden = false;
-  $("whoIs").innerHTML = `<b>${esc(me.name)}</b>${esc(me.lender)} · ${esc(me.role)}`;
+  $("avatar").textContent = initials(me.name);
+  $("whoIs").innerHTML = `<b>${esc(String(me.name).replace(/\s*\(.*?\)/, ""))}</b>${esc(me.lender)} · ${esc(me.role)}`;
+  $("topR").innerHTML = demo ? `<span class="pill-demo">Demo · every person and loan is made up</span>` : "";
   $("teamLink").hidden = me.role !== "manager";
   route();
 }
@@ -131,22 +294,40 @@ function route() {
   const here = view === "check" ? "new" : view;
   document.querySelectorAll(".side a.nav-i").forEach(a => a.dataset.view === here ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current"));
   ({ new: viewNew, requests: viewRequests, disputes: viewDisputes, team: viewTeam, check: viewCheck, file: viewFile }[view] || viewNew)(arg);
+  window.scrollTo(0, 0);
 }
 
 // ---- new check -------------------------------------------------------------------------------
+const DEMO_PEOPLE = [["100000000001", "Steady repayer"], ["100000000002", "One loan open"], ["100000000003", "Often late"], ["100000000004", "Overdue now"], ["100000000005", "No loans yet"]];
 function viewNew() {
-  $("main").innerHTML = `<span class="tag">${demo ? "Demo: every person and loan here is made up" : "Live"}</span>
-    <h1>New check</h1><p class="lead">Ask the applicant for consent. They agree on their own phone; nothing reaches you before that.</p>
-    <section class="card"><form id="ask">
-      <div class="row"><div class="grow"><label for="fin">Applicant's Fayda number</label><input id="fin" inputmode="numeric" maxlength="12" pattern="[0-9]{12}" required placeholder="12 digits"></div>
-        <div class="grow"><label for="why">Purpose the applicant will see</label><input id="why" value="Loan application at ${esc(me.lender)}" maxlength="200" required></div></div>
-      <div class="row" style="margin-top:14px"><div class="grow"><label for="months">History to see</label><select id="months"><option value="12">Last 12 months</option><option value="24">Last 24 months</option><option value="36" selected>Last 36 months</option><option value="60">Last 60 months</option></select></div>
-        <div class="grow"><label for="checks">Checks this consent allows</label><select id="checks"><option>1</option><option>2</option><option selected>3</option></select></div></div>
-      <fieldset><legend>Fill the application form from Fayda</legend><div class="checks">${Object.entries(FIELDS).map(([k, v]) =>
-        `<label><input type="checkbox" data-field="${k}" ${["name", "birthdate", "address"].includes(k) ? "checked" : ""}> ${v}</label>`).join("")}</div></fieldset>
-      <fieldset><legend>Wider data, shown beside the score and never in it</legend><div class="checks"><label><input type="checkbox" id="pay" checked> Regular payments: bills, rent, Equb, savings</label></div></fieldset>
-      <button type="submit">Send the request to the applicant</button></form><div id="askOut"></div></section>
-    ${demo ? `<p class="fine">Demo applicants: ${["100000000001 steady repayer", "100000000002 one loan open", "100000000003 often late", "100000000004 overdue", "100000000005 no loans"].join(" · ")}</p>` : ""}`;
+  page("New check");
+  $("main").innerHTML = `<h1>New check</h1><p class="lead">Ask the applicant for consent. They agree on their own phone; nothing reaches you before that.</p>
+    <div class="grid-c">
+      <section class="card"><form id="ask">
+        <div class="block-c"><div class="grid2c">
+          <div><label for="fin">Applicant's Fayda number</label><input id="fin" inputmode="numeric" maxlength="12" pattern="[0-9]{12}" required placeholder="12 digits from the application"></div>
+          <div><label for="why">Purpose the applicant will see</label><input id="why" value="Loan application at ${esc(me.lender)}" maxlength="200" required></div>
+          <div><label for="months">History to see</label><select id="months"><option value="12">Last 12 months</option><option value="24">Last 24 months</option><option value="36" selected>Last 36 months</option><option value="60">Last 60 months</option></select></div>
+          <div><label for="checks">Checks this consent allows</label><select id="checks"><option value="1">1 check</option><option value="2">2 checks</option><option value="3" selected>3 checks</option></select></div>
+        </div></div>
+        <div class="block-c"><p class="section-t">Fill the application form from Fayda</p><div class="chips">${Object.entries(FIELDS).map(([k, v]) =>
+          `<label class="chip"><input type="checkbox" data-field="${k}" ${["name", "birthdate", "address"].includes(k) ? "checked" : ""}><span>${v}</span></label>`).join("")}</div>
+          <p class="hint">Only the details chosen here. Never the photo, fingerprints or the Fayda number.</p></div>
+        <div class="block-c"><p class="section-t">Wider data, shown beside the score and never in it</p><div class="chips">
+          <label class="chip"><input type="checkbox" id="pay" checked><span>Regular payments: bills, rent, Equb, savings</span></label></div></div>
+        <div class="card-foot"><p class="fine">The applicant sees your name, the purpose and what you will see.</p>
+          <div class="acts"><button type="submit">Send the request</button></div></div>
+      </form><div id="askOut"></div></section>
+      <div class="stack">
+        <section class="card how"><h2 style="margin-bottom:16px">How a check works</h2><ol>
+          <li><b>You ask</b>The applicant gets the request on their phone, in their language.</li>
+          <li><b>They agree</b>With the code Fayda sends them, in the app or on any basic phone.</li>
+          <li><b>You read and decide</b>A score with reasons, loans open elsewhere and warnings. Your staff decide.</li></ol></section>
+        ${demo ? `<section class="card"><h2>Demo applicants</h2><p class="sub" style="margin:4px 0 12px">Made-up people. Pick one to fill the Fayda number.</p>
+          <div class="demo-p">${DEMO_PEOPLE.map(([f, t]) => `<button type="button" data-pick="${f}">${esc(t)}<span>${f}</span></button>`).join("")}</div></section>` : ""}
+      </div>
+    </div>`;
+  document.querySelectorAll("[data-pick]").forEach(b => b.onclick = () => { $("fin").value = b.dataset.pick; $("fin").focus(); });
   $("ask").onsubmit = async ev => {
     ev.preventDefault();
     const fin = $("fin").value.trim(), fields = [...document.querySelectorAll("[data-field]:checked")].map(i => i.dataset.field);
@@ -161,30 +342,38 @@ function viewNew() {
 
 // ---- one applicant: wait, check, decide ---------------------------------------------------------
 async function viewCheck(id) {
+  page("Applicant");
   const w = work[id];
   if (!w) {   // came from the list: the number is typed again, since FINline does not keep it
     $("main").innerHTML = `<h1>Continue a request</h1><p class="lead">FINline does not keep Fayda numbers. Type the applicant's number from the application.</p>
-      <section class="card"><form id="again" class="row"><div class="grow"><label for="fin2">Applicant's Fayda number</label><input id="fin2" inputmode="numeric" maxlength="12" pattern="[0-9]{12}" required></div><button type="submit">Continue</button></form></section>`;
+      <section class="card" style="max-width:560px"><form id="again"><label for="fin2">Applicant's Fayda number</label><input id="fin2" inputmode="numeric" maxlength="12" pattern="[0-9]{12}" required>
+      <div class="card-foot"><span></span><div class="acts"><button type="submit">Continue</button></div></div></form></section>`;
     $("again").onsubmit = ev => { ev.preventDefault(); work[id] = { fin: $("fin2").value.trim(), fields: null }; viewCheck(id); };
     return;
   }
-  $("main").innerHTML = `<h1>Applicant</h1><div class="applicant"><span class="fin">${masked(w.fin)}</span><span id="st"></span></div>
-    <div class="stack" style="margin-top:18px"><section class="card" id="consentCard"></section><div id="result"></div></div>`;
+  $("main").innerHTML = `<div class="head-c"><div><h1>Applicant</h1><div class="applicant"><span class="fin">${masked(w.fin)}</span><span id="st"></span></div></div></div>
+    <div class="grid-c"><div class="stack"><section class="card" id="waitBox"></section><div id="formOut"></div><div id="result" class="stack"></div></div>
+      <section class="card" id="consentCard"></section></div>`;
   const refresh = async () => {
     const r = await call("GET", `/v1/consents/${id}/record`);
     const rec = r.record;
     w.fields = rec.data.identity_fields;
     $("st").innerHTML = statusBadge(r.status);
-    $("consentCard").innerHTML = `<div class="card-head"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6z"/><path d="M9 12l2 2 4-4"/></svg></div>
-        <div><h2>Consent</h2><p class="sub">${esc(rec.purpose.text)}</p></div></div>
-      <dl class="kv"><dt>History</dt><dd>Last ${rec.data.history_months} months</dd><dt>Checks</dt><dd id="checksUsed">${r.checks_used} of ${rec.use.max_checks} used</dd>
-        <dt>Valid until</dt><dd>${when(rec.valid_until)}</dd><dt>Data</dt><dd>${rec.data.categories.map(esc).join(", ")}${rec.data.identity_fields.length ? "; from Fayda: " + rec.data.identity_fields.map(f => FIELDS[f]).join(", ") : ""}</dd>
-        <dt>Agreed</dt><dd>${rec.consent_given ? when(rec.consent_given.at) + " · " + esc(rec.consent_given.method.replaceAll("_", " ")) : "not yet"}</dd></dl>
-      <details class="raw"><summary>Signed consent record</summary><pre class="json">${esc(JSON.stringify(rec, null, 2))}</pre></details>
-      <div id="waitBox"></div>`;
+    $("consentCard").innerHTML = `<div class="card-head"><div class="ico">${ICON.shield}</div><div><h2>Consent</h2><p class="sub">${esc(rec.purpose.text)}</p></div></div>
+      <dl class="kv2">
+        <div><dt>History</dt><dd>Last ${rec.data.history_months} months</dd></div>
+        <div><dt>Checks</dt><dd id="checksUsed">${r.checks_used} of ${rec.use.max_checks} used</dd></div>
+        <div><dt>Valid until</dt><dd>${when(rec.valid_until)}</dd></div>
+        <div><dt>Shares</dt><dd><div class="tags">${rec.data.categories.map(c => `<span>${esc(CATS[c] || c.replaceAll("_", " "))}</span>`).join("")}</div></dd></div>
+        ${rec.data.identity_fields.length ? `<div><dt>From Fayda</dt><dd>${rec.data.identity_fields.map(f => esc(FIELDS[f] || f)).join(", ")}</dd></div>` : ""}
+        <div><dt>Agreed</dt><dd>${rec.consent_given ? `${when(rec.consent_given.at)}, with ${esc(METHODS[rec.consent_given.method] || rec.consent_given.method.replaceAll("_", " "))}` : "Not yet"}</dd></div>
+      </dl>
+      <details class="raw" style="margin-top:16px"><summary>Signed consent record</summary><pre class="json">${esc(JSON.stringify(rec, null, 2))}</pre></details>`;
     if (r.status === "pending") {
-      $("waitBox").innerHTML = `<div class="form-box"><div class="waiting"><span class="spinner"></span>Waiting for the applicant to agree on their own phone…</div>
-        ${w.demoCode ? `<p class="fine">Demo only: the applicant's code is <b>${esc(w.demoCode)}</b>. <button id="playPhone" class="plain sm">Play the applicant's phone</button> or open <a href="/app" target="_blank">the borrower app</a>.</p>` : ""}</div>`;
+      $("waitBox").innerHTML = `<div class="wait-c"><div class="pulse">${ICON.phone}</div><div><h2>Waiting for the applicant</h2>
+        <p>They agree on their own phone with the code Fayda sends them. This page updates by itself.</p></div></div>
+        ${w.demoCode ? `<div class="card-foot"><p class="fine">Demo only: the applicant's code is <b>${esc(w.demoCode)}</b>.</p>
+          <div class="acts"><a class="btn plain sm" href="/app" target="_blank" style="text-decoration:none">Open the borrower app</a><button id="playPhone" class="plain sm">Play the applicant's phone</button></div></div>` : ""}`;
       if ($("playPhone")) $("playPhone").onclick = async () => {
         await fetch("/ussd", { method: "POST", headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ sessionId: "console-" + id, phoneNumber: "demo", fin: w.fin, text: "1*" + w.demoCode, language: "en" }) });
@@ -192,10 +381,15 @@ async function viewCheck(id) {
       };
     } else if (r.status === "active") {
       clearInterval(poll);
-      $("waitBox").innerHTML = `<div class="row" style="margin-top:14px">${w.fields?.length ? '<button id="fill" class="plain">Fill the form from Fayda</button>' : ""}
-        <button id="run" ${r.checks_used >= rec.use.max_checks ? "disabled" : ""}>Run the check</button></div><div id="formOut"></div>`;
-      $("run").onclick = () => runCheck(id, w);
-      if ($("fill")) $("fill").onclick = () => fill(id, w);
+      if (!$("run")) {
+        $("waitBox").innerHTML = `<div class="ready-c"><div class="ok-dot">${ICON.check}</div><div><h2 style="margin:0 0 2px">The applicant agreed</h2>
+          <p class="sub" style="margin:0">Run the check to read their record. Each check uses one of the checks they allowed.</p></div></div>
+          <div class="card-foot"><span class="fine">${w.fields?.length ? "Fayda can fill your application form with the details they agreed to." : ""}</span>
+            <div class="acts">${w.fields?.length ? '<button id="fill" class="plain">Fill the form from Fayda</button>' : ""}
+            <button id="run" ${r.checks_used >= rec.use.max_checks ? "disabled" : ""}>Run the check</button></div></div>`;
+        $("run").onclick = () => runCheck(id, w);
+        if ($("fill")) $("fill").onclick = () => fill(id, w);
+      }
     } else {
       clearInterval(poll);
       $("waitBox").innerHTML = msg(`This consent is ${r.status}. Ask the applicant again with a new check.`, "warn");
@@ -210,10 +404,9 @@ async function viewCheck(id) {
 async function fill(id, w) {
   try {
     const d = await call("GET", `/v1/consents/${id}/identity`);
-    $("formOut").innerHTML = `<div class="form-box"><b>Application form</b><div class="grid2">${w.fields.map(f =>
-      `<div><label>${FIELDS[f]}</label><input readonly value="${esc(d.details[f] ?? "")}" placeholder="Not given">${d.details[f] ? '<span class="verified">Verified by Fayda</span>' : ""}</div>`).join("")}</div>
-      <p class="fine">${esc(d.note)}</p></div>`;
-    $("fill").disabled = true;
+    $("formOut").innerHTML = `<section class="card"><h2>Application form</h2><p class="sub" style="margin:4px 0 14px">${esc(d.note)}</p>
+      <div class="vform">${w.fields.map(f => `<div class="v"><span>${FIELDS[f]}</span><b>${esc(d.details[f] ?? "Not given")}</b>${d.details[f] ? "<i>Verified by Fayda</i>" : ""}</div>`).join("")}</div></section>`;
+    $("fill").disabled = true; $("fill").textContent = "Form filled";
   } catch (e) { $("formOut").innerHTML = msg(e.message, "err"); }
 }
 
@@ -224,8 +417,17 @@ function paymentsView(p) {
     return `<li class="${up ? "up" : "down"}"><span>${esc(k.text)} <span class="muted">· ${k.providers.map(esc).join(", ")}</span></span>
       <span class="pts ${up ? "up" : "down"}">${Math.round(100 * share)}%</span><span class="bar"><i style="width:${Math.round(100 * share)}%"></i></span></li>`;
   }).join("") : `<li><span class="muted">No regular payments found at the connected providers.</span></li>`;
-  return `<section class="card"><div class="card-head"><div class="ico gold"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="5" width="18" height="15" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg></div>
-    <div><h2>Regular payments</h2><p class="sub">Since ${esc(p.from)}. ${esc(p.note)}</p></div></div><ul class="reasons">${rows}</ul></section>`;
+  return `<section class="card"><div class="card-head"><div class="ico gold">${ICON.cal}</div>
+    <div><h2>Regular payments</h2><p class="sub">Since ${when(p.from)}. ${esc(p.note)}</p></div></div><ul class="reasons">${rows}</ul></section>`;
+}
+
+const BANDS = { strong: ["Strong", "#1f9d6b"], fair: ["Fair", "#d98e04"], weak: ["Weak", "#d6453d"] };
+function scoreBlock(r) {
+  const [label, colour] = BANDS[r.band] || [r.band, "#5e6e82"], s = Math.max(0, Math.min(100, Number(r.score)));
+  return `<div><div class="big"><b>${s}</b><span>/ 100</span></div>
+    <div class="band-l"><span class="dot" style="background:${colour}"></span><b>${esc(label)}</b> record</div>
+    <div class="scale" role="img" aria-label="Score ${s} of 100"><i style="background:#e8a29d"></i><i style="background:#f3cf86"></i><i style="background:#8fd3b5"></i><span class="m" style="left:${s}%"></span></div>
+    <div class="scale-l"><span>Weak</span><span>Fair</span><span>Strong</span></div></div>`;
 }
 
 async function runCheck(id, w) {
@@ -234,23 +436,24 @@ async function runCheck(id, w) {
     const r = await call("POST", "/v1/checks", { fin: w.fin, consent_id: id });
     const dr = r.default_rate, lim = r.suggested_limit;
     $("result").innerHTML = `<section class="card">
-      ${r.usable ? `<div class="score">${FIN.gauge(r.score, r.band, `Score ${Number(r.score)} out of 100`, "out of 100")}
-        <div class="score-text"><span class="badge ${esc(r.band)}">${esc(r.band)}</span><p class="sub">Repayment facts only, with the points each reason added or took away.</p>${FIN.reasons(r.reasons, esc)}</div></div>`
+      ${r.usable ? `<div class="result-c">${scoreBlock(r)}
+        <div><div class="why-t"><h2>What shaped the score</h2><span>Repayment facts only, with the points each reason added or took away</span></div>${FIN.reasons(r.reasons, esc)}</div></div>`
         : msg(r.note, "warn")}
       <div class="kpis">
-        ${dr ? `<div class="tile"><b>${Math.round(100 * dr.default_rate)}%</b><span>Likely not to repay (${Math.round(100 * dr.low)}–${Math.round(100 * dr.high)}%)${dr.checked_in_ethiopia ? "" : ", not yet checked on Ethiopian loans"}</span></div>` : ""}
-        ${lim && lim.amount ? `<div class="tile"><b>${Number(lim.amount).toLocaleString()} birr</b><span>Suggested first limit</span></div>` : ""}
-        <div class="tile"><b>${r.loans_open_elsewhere}</b><span>Loans open elsewhere</span></div>
-        <div class="tile"><b>${r.lenders_answered} of ${r.lenders_asked}</b><span>Lenders that answered</span></div>
-        <div class="tile"><b>${r.consent.checks_used} of ${r.consent.max_checks}</b><span>Checks on this consent</span></div>
+        ${dr ? `<div class="kpi"><span>Likely not to repay</span><b>${Math.round(100 * dr.default_rate)}%</b><small>Range ${Math.round(100 * dr.low)}–${Math.round(100 * dr.high)}%${dr.checked_in_ethiopia ? "" : ". Not yet checked on Ethiopian loans"}</small></div>` : ""}
+        ${lim && lim.amount ? `<div class="kpi"><span>Suggested first limit</span><b>${Number(lim.amount).toLocaleString()} birr</b><small>A starting point your policy can change</small></div>` : ""}
+        <div class="kpi"><span>Open elsewhere</span><b>${r.loans_open_elsewhere}</b><small>At other lenders, now</small></div>
+        <div class="kpi"><span>Lenders answered</span><b>${r.lenders_answered} of ${r.lenders_asked}</b><small>Asked for this check</small></div>
       </div>
       ${r.signals.map(x => msg("Check before lending: " + x.text, "warn")).join("")}
-      ${lim && lim.basis ? `<p class="fine">${esc(lim.basis.join(" "))} ${esc(lim.note)}</p>` : ""}
-      ${dr ? `<p class="fine">${esc(dr.measured_on)}</p>` : ""}
-      <p class="fine">${esc(r.advice_only)}</p>
-      <div class="decide"><button id="approve">Approve</button><button id="decline" class="plain">Decline and send the notice</button></div><div id="decideOut"></div>
+      <details class="about"><summary>About these numbers</summary>
+        ${lim && lim.basis ? `<p>${esc(lim.basis.join(" "))} ${esc(lim.note)}</p>` : ""}${dr ? `<p>${esc(dr.measured_on)}</p>` : ""}<p>${esc(r.advice_only)}</p></details>
+      <div class="card-foot"><p class="fine">This score advises. Your own staff and rules make the decision.</p>
+        <div class="acts"><button id="decline" class="plain">Decline and send the notice</button><button id="approve">Approve</button></div></div>
+      <div id="decideOut"></div>
     </section>${paymentsView(r.regular_payments)}`;
     if ($("checksUsed")) $("checksUsed").textContent = `${r.consent.checks_used} of ${r.consent.max_checks} used`;
+    $("run").textContent = "Checked"; $("run").className = "plain";
     $("approve").onclick = () => decide(id, true);
     $("decline").onclick = () => decide(id, false);
   } catch (e) { $("result").innerHTML = msg(e.message, "err"); $("run").disabled = false; }
@@ -262,13 +465,14 @@ async function decide(id, approved) {
     $("approve").disabled = $("decline").disabled = true;
     $("decideOut").innerHTML = approved ? msg("Approved. Recorded in the applicant's own record.")
       : msg("Declined. This notice goes to the applicant by text message, in their language:") +
-        `<div class="form-box">${esc(d.notice_for_the_person?.text || d.notice?.en || "")}</div>
-         <p class="fine">The applicant can ask for a person at ${esc(me.lender)} to review the decision; it arrives as a case.</p>`;
+        `<div class="notice-c">${esc(d.notice_for_the_person?.text || d.notice?.en || "")}</div>
+         <p class="fine">The applicant can ask for a person at ${esc(me.lender)} to review the decision; it reaches you as a numbered case.</p>`;
   } catch (e) { $("decideOut").innerHTML = msg(e.message, "err"); }
 }
 
 // ---- lists -----------------------------------------------------------------------------------
 async function viewRequests() {
+  page("Requests");
   $("main").innerHTML = `<h1>Requests</h1><p class="lead">Your consent requests and where each stands. Fayda numbers are not kept: continuing a request asks for the number again.</p>
     <section class="card"><div class="scroll"><table id="reqs" class="cards-sm"></table></div></section>`;
   try {
@@ -276,21 +480,22 @@ async function viewRequests() {
     $("reqs").innerHTML = rows.length ? `<tr><th>Requested</th><th>Purpose</th><th>Status</th><th>Checks</th><th>Decision</th><th></th></tr>` + rows.map(r =>
       `<tr><td data-th="Requested">${when(r.requested_at)}</td><td data-th="Purpose">${esc(r.purpose)}${r.identity_fields.length ? ' <span class="muted">· Fayda details</span>' : ""}${r.regular_payments ? ' <span class="muted">· payments</span>' : ""}</td>
         <td data-th="Status">${statusBadge(r.status)}</td><td data-th="Checks">${r.checks_used} of ${r.max_checks}</td>
-        <td data-th="Decision">${r.decision === null ? "–" : badge(r.decision ? "approved" : "declined", r.decision ? "good" : "bad")}</td>
-        <td data-th="">${r.status === "active" || r.status === "pending" ? `<a class="btn sm plain" href="#check/${esc(r.consent_id)}" style="text-decoration:none">Open</a>` : ""}</td></tr>`).join("")
+        <td data-th="Decision">${r.decision === null ? '<span class="muted">–</span>' : badge(r.decision ? "approved" : "declined", r.decision ? "good" : "bad")}</td>
+        <td data-th="" class="n">${r.status === "active" || r.status === "pending" ? `<a class="btn sm plain" href="#check/${esc(r.consent_id)}" style="text-decoration:none">Open</a>` : ""}</td></tr>`).join("")
       : `<tr><td class="muted">No requests yet. Start one under New check.</td></tr>`;
   } catch (e) { $("reqs").innerHTML = `<tr><td>${esc(e.message)}</td></tr>`; }
 }
 
 async function viewDisputes() {
+  page("Disputes");
   $("main").innerHTML = `<h1>Disputes</h1><p class="lead">A person says an entry you hold about them is wrong. Answer within 5 working days (National Bank rule CRB/02/2019 Art. 9.2); the loan is left out of every score until you do.</p>
     <section class="card"><div class="scroll"><table id="ds"></table></div><div id="dsOut"></div></section>`;
   try {
     const ds = await call("GET", "/v1/lender/disputes");
-    $("ds").innerHTML = ds.length ? `<tr><th>Loan</th><th>What the person says</th><th>Answer due</th><th>Status</th><th>Answer</th></tr>` + ds.map(x =>
-      `<tr><td>${esc(x.loan_id)}</td><td>${esc(x.message)}</td><td>${esc(x.answer_due)}${x.overdue ? " " + badge("overdue", "bad") : ""}</td><td>${badge(x.status, x.status === "open" ? "fair" : "good")}</td>
-       <td style="min-width:240px">${x.status === "open" ? `<input data-ans="${esc(x.id)}" placeholder="What you found" maxlength="500">
-         <div class="row" style="margin-top:8px"><button class="sm" data-out="corrected" data-id="${esc(x.id)}">Corrected</button><button class="sm plain" data-out="upheld" data-id="${esc(x.id)}">Record stands</button></div>` : "–"}</td></tr>`).join("")
+    $("ds").innerHTML = ds.length ? `<tr><th>Loan</th><th>What the person says</th><th>Answer due</th><th>Status</th><th>Your answer</th></tr>` + ds.map(x =>
+      `<tr><td>${esc(x.loan_id)}</td><td>${esc(x.message)}</td><td>${when(x.answer_due)}${x.overdue ? " " + badge("overdue", "bad") : ""}</td><td>${badge(x.status, x.status === "open" ? "fair" : "good")}</td>
+       <td style="min-width:260px">${x.status === "open" ? `<input data-ans="${esc(x.id)}" placeholder="What you found" maxlength="500">
+         <div class="row" style="margin-top:8px"><button class="sm" data-out="corrected" data-id="${esc(x.id)}">Corrected</button><button class="sm plain" data-out="upheld" data-id="${esc(x.id)}">Record stands</button></div>` : '<span class="muted">–</span>'}</td></tr>`).join("")
       : `<tr><td class="muted">No disputes.</td></tr>`;
     $("ds").onclick = async ev => {
       const b = ev.target.closest("button[data-out]");
@@ -305,20 +510,21 @@ async function viewDisputes() {
 }
 
 async function viewTeam() {
+  page("Team");
   if (me.role !== "manager") { $("main").innerHTML = msg("Only a manager manages the team.", "warn"); return; }
   $("main").innerHTML = `<h1>Team</h1><p class="lead">Everyone at ${esc(me.lender)} who can use the console. Officers ask for consent, run checks and decide; managers also manage the team and see the reports.</p>
-    <div class="with-side"><section class="card"><div class="scroll"><table id="team"></table></div><div id="teamOut"></div></section>
-    <section class="card"><h2>Add a person</h2><form id="add">
+    <div class="grid-c"><section class="card"><div class="scroll"><table id="team"></table></div><div id="teamOut"></div></section>
+    <section class="card"><h2 style="margin-bottom:14px">Add a person</h2><form id="add">
       <div class="field"><label for="an">Full name</label><input id="an" required maxlength="120"></div>
       <div class="field"><label for="au">User name</label><input id="au" required maxlength="80" autocomplete="off"></div>
       <div class="field"><label for="ar">Role</label><select id="ar"><option value="officer">Officer</option><option value="manager">Manager</option></select></div>
       <div class="field"><label for="ap">First password (10 characters or more)</label><input id="ap" type="password" minlength="10" required autocomplete="new-password"></div>
-      <button type="submit">Add</button></form><div id="addOut"></div></section></div>`;
+      <button type="submit" class="block" style="margin-top:18px">Add</button></form><div id="addOut"></div></section></div>`;
   const load = async () => {
     const t = await call("GET", "/v1/console/team");
     $("team").innerHTML = `<tr><th>Name</th><th>User name</th><th>Role</th><th>Status</th><th></th></tr>` + t.map(s =>
       `<tr><td>${esc(s.name)}</td><td>${esc(s.username)}</td><td>${esc(s.role)}</td><td>${badge(s.active ? "active" : "switched off", s.active ? "good" : "bad")}</td>
-       <td>${s.staff_id === me.staff_id ? '<span class="muted">you</span>' : `<button class="sm plain" data-act="${esc(s.staff_id)}" data-on="${s.active ? "" : "1"}">${s.active ? "Switch off" : "Switch on"}</button>`}</td></tr>`).join("");
+       <td class="n">${s.staff_id === me.staff_id ? '<span class="muted">you</span>' : `<button class="sm plain" data-act="${esc(s.staff_id)}" data-on="${s.active ? "" : "1"}">${s.active ? "Switch off" : "Switch on"}</button>`}</td></tr>`).join("");
   };
   $("team").onclick = async ev => {
     const b = ev.target.closest("button[data-act]");
@@ -346,14 +552,14 @@ const SAMPLE = "የደንበኛ ስም;የፋይዳ ቁጥር;የብድር ቁ�
 let chosen = null;   // {name, text} of a file chosen from this computer; this tab only
 
 function viewFile() {
-  $("main").innerHTML = `<span class="tag">${demo ? "Demo: try it with a made-up file" : "Nothing from the file is kept"}</span>
-    <h1>Check a file</h1><p class="lead">See how FINline reads your loan file before your connector uses it. Any common layout works: your system's own column names, in English or Amharic; Gregorian or Ethiopian dates; amounts like "Br 3,000.00"; commas, semicolons or tabs. One row per instalment.</p>
+  page("Check a file");
+  $("main").innerHTML = `<h1>Check a file</h1><p class="lead">See how FINline reads your loan file before your connector uses it. Any common layout works: your system's own column names, in English or Amharic; Gregorian or Ethiopian dates; amounts like "Br 3,000.00"; commas, semicolons or tabs. One row per instalment.</p>
     <section class="card">
       <div class="field"><label for="ffile">Choose a file (CSV or text)</label><input id="ffile" type="file" accept=".csv,.txt,.tsv,text/csv,text/plain"></div>
       <div class="field"><label for="ftext">Or paste rows</label><textarea id="ftext" class="mono" rows="7" spellcheck="false"></textarea></div>
       <details class="raw"><summary>Use a saved profile</summary><div class="field"><label for="fprof">Profile (JSON). Leave it empty and FINline suggests one.</label><textarea id="fprof" class="mono" rows="8" spellcheck="false"></textarea></div></details>
-      <div class="row" style="margin-top:14px"><button id="fcheck">Check the file</button>${demo ? '<button id="fsample" class="plain">Try a made-up sample</button>' : ""}</div>
-      <p class="fine">The file is read in this browser and sent only to be checked. FINline keeps nothing from it, and shows Fayda numbers masked. In real use the file stays in your building: your connector reads it with the profile you save here.</p>
+      <div class="card-foot"><p class="fine">Read in this browser and sent only to be checked. FINline keeps nothing from it; Fayda numbers are masked. In real use the file stays in your building.</p>
+        <div class="acts">${demo ? '<button id="fsample" class="plain">Try a made-up sample</button>' : ""}<button id="fcheck">Check the file</button></div></div>
       <div id="fout"></div></section>
     <div id="fres" class="stack" style="margin-top:18px"></div>`;
   chosen = null;
@@ -417,8 +623,11 @@ function showFileCheck(r) {
 (async () => {
   const accounts = await fetch("/demo/console-accounts").then(r => r.ok ? r.json() : []).catch(() => []);
   demo = accounts.length > 0;
-  if (demo) $("demoAccounts").innerHTML = `<div class="msg warn" style="margin-top:16px">Demo accounts (made up):<br>${accounts.map(a =>
-    `<b>${esc(a.username)}</b> / ${esc(a.password)} · ${esc(a.role)}`).join("<br>")}</div>`;
+  if (demo) {
+    $("demoAccounts").innerHTML = `<div class="demo-acc"><p>Demo accounts, made up. Pick one to fill the form.</p>${accounts.map((a, i) =>
+      `<button type="button" data-acc="${i}">${esc(a.username)}<span>${esc(a.role)}</span></button>`).join("")}</div>`;
+    document.querySelectorAll("[data-acc]").forEach(b => b.onclick = () => { const a = accounts[Number(b.dataset.acc)]; $("u").value = a.username; $("p").value = a.password; });
+  }
   if (token) await start(); else signedOut();
 })();
 </script>

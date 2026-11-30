@@ -20,17 +20,6 @@
   --focus: rgba(20, 50, 90, .2);
   color-scheme: light;
 }
-@media (prefers-color-scheme: dark) {
-  :root {
-    --hdr: #0e1b2e; --hdr-2: #08111e; --brand: #2b5a94; --brand-ink: #8ab4f0;
-    --bg: #0a0f17; --surface: #111827; --tile: #1a2536; --notice: #16243a;
-    --ink: #e6ecf3; --ink-2: #b0bccb; --ink-3: #8796a8; --line: #1f2a3a;
-    --good: #45c99a; --bad: #f2877c; --warn: #f0b45a;
-    --ok-bg: #10291f; --err-bg: #3a1b18; --demo-bg: #161f2e; --demo-line: #475569;
-    --focus: rgba(138, 180, 240, .25);
-    color-scheme: dark;
-  }
-}
 * { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; }
 body {
@@ -39,8 +28,8 @@ body {
   -webkit-tap-highlight-color: transparent;
 }
 html:lang(am) body { font-size: 17px; }
-@media (min-width: 520px) { body { background: #dfe5ec; } }
-@media (min-width: 520px) and (prefers-color-scheme: dark) { body { background: #04070c; } }
+/* On a computer the app sits in the middle like a phone screen; one light theme, whatever the computer's setting. */
+@media (min-width: 520px) { body { background: #e8edf3; } .app { box-shadow: 0 0 0 1px #d8e0e9, 0 28px 70px -30px rgba(11, 37, 69, .35); } }
 .app { max-width: 440px; margin: 0 auto; min-height: 100vh; min-height: 100dvh; background: var(--bg); position: relative;
   padding-bottom: calc(76px + env(safe-area-inset-bottom)); opacity: 0; }
 body.ready .app { opacity: 1; transition: opacity .15s; }

@@ -2939,7 +2939,7 @@ def test_every_screen_shares_one_look_and_only_those_files_are_served(client):
         assert f'href="{path}" aria-current="page"' in html, path            # the screen marks itself in the menu
     css = client.get("/assets/finline.css")
     assert css.status_code == 200 and css.headers["content-type"].startswith("text/css")
-    assert "Noto Sans Ethiopic" in css.text and "prefers-color-scheme: dark" in css.text
+    assert "Noto Sans Ethiopic" in css.text and "color-scheme: light" in css.text and "prefers-color-scheme: dark" not in css.text   # one light theme
     assert "gauge(" in client.get("/assets/finline.js").text
     assert client.get("/assets/mark.svg").headers["content-type"].startswith("image/svg")
     for bad in ("/assets/nothing.css", "/assets/..%2Fapi.py", "/assets/me.html"):

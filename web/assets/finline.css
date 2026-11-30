@@ -1,4 +1,4 @@
-/* FINline design system: one stylesheet for every screen. Light and dark, phone first, Ge'ez fonts listed.
+/* FINline design system: one stylesheet for every screen. One light theme, phone first, Ge'ez fonts listed.
    Identity: deep navy for trust, emerald only for good news, amber and red only for warnings. */
 :root {
   --bg: #f4f6f9; --surface: #ffffff; --surface-2: #f8fafc; --ink: #0e1a2b; --ink-2: #33445a; --quiet: #5e6e82;
@@ -14,19 +14,6 @@
   --font: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", "Noto Sans Ethiopic", "Nyala", "Ebrima", "Kefa", sans-serif;
   --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   color-scheme: light;
-}
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #0a0f17; --surface: #111827; --surface-2: #161f2e; --ink: #e6ecf3; --ink-2: #b8c4d3; --quiet: #8796a8;
-    --line: #1f2a3a; --line-2: #2b384b;
-    --brand: #8ab4f0; --brand-deep: #b5cff5; --brand-soft: #16243a; --on-brand: #0a1220;
-    --gold: #b8c4d3; --gold-soft: #1a2433;
-    --good: #45c99a; --good-soft: #10291f; --fair: #f0b45a; --fair-soft: #33260f; --weak: #f2877c; --weak-soft: #3a1b18;
-    --info: #8ab4f0; --info-soft: #16243a;
-    --phone: #03060b; --phone-screen: #111827;
-    --shadow-1: 0 1px 2px rgba(0, 0, 0, .4); --shadow-2: 0 16px 40px -20px rgba(0, 0, 0, .7);
-    color-scheme: dark;
-  }
 }
 *, *::before, *::after { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; }
@@ -108,7 +95,6 @@ button, .btn { font: inherit; font-size: .92rem; font-weight: 600; line-height: 
   border: 1px solid transparent; cursor: pointer; background: var(--brand); color: var(--on-brand); margin-top: 12px;
   display: inline-flex; align-items: center; justify-content: center; gap: 8px; transition: background .15s, border-color .15s, transform .05s; }
 button:hover { background: var(--brand-deep); }
-@media (prefers-color-scheme: dark) { button:hover { background: color-mix(in srgb, var(--brand) 85%, white); } }
 button:active { transform: translateY(1px); }
 button.plain, button.secondary { background: var(--surface); color: var(--ink); border-color: var(--line-2); }
 button.plain:hover, button.secondary:hover { background: var(--surface-2); border-color: color-mix(in srgb, var(--brand) 45%, var(--line-2)); color: var(--brand); }
