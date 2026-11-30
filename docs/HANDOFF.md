@@ -11,7 +11,7 @@ The application answers challenge 03. The same code also carries the measures fo
 
 ## State today (version 0.21)
 
-Added in 0.21 (29 November 2026), 206 tests:
+Added in 0.21 (29 November 2026), 207 tests:
 - Overview review fixes (29 Nov 2026): a restructured loan is never repaid in full, even when the new schedule is
   paid (README rule now enforced, tested); the consent record names only the person's own page for withdrawing (the
   menu can refuse or lock, not withdraw); the default-rate label says how many people in the band it was measured on;

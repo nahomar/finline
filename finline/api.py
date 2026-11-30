@@ -403,6 +403,10 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
     gateway = _hash_key(ussd_key) if ussd_key else None
     cases = CaseTracker(store.db)
     onboarding = Onboarding(store.db)
+    # The phone menu keeps one thing per gateway session: how many of its keys chose the language, so the rest of
+    # the session (the gateway sends every key pressed so far) is read from the right place. No personal data.
+    store.db.execute("CREATE TABLE IF NOT EXISTS menu_sessions (session_id TEXT PRIMARY KEY, skip INTEGER NOT NULL, at TEXT NOT NULL)")
+    store.db.commit()
     for connector in lenders or []:
         service.register_lender(connector)
 
@@ -1127,7 +1131,8 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
 
         Only the telecom operator's gateway may call this: it must send X-Gateway-Key, and on
         every request the Fayda number it matched to the caller's phone. Outside demo mode the
-        menu stays off until FINLINE_USSD_KEY is set. Nothing about the session is kept here."""
+        menu stays off until FINLINE_USSD_KEY is set. Of the session only its id is kept, for an hour, with
+        the number of keys that chose the language."""
         from .i18n import fit_screen, show_date, show_when, t
         if gateway is None and not demo:
             raise HTTPException(503, {"code": "menu_off", "message": "The phone menu is not connected to a telecom operator."})
@@ -1142,7 +1147,10 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
             key = service._key(fin)
         except FinlineError:
             return {"reply": "END " + t("menu.no_match", body.language or "en")}
-        steps = [x for x in body.text.split("*") if x != ""]
+        sid = body.sessionId
+        row = store.db.execute("SELECT skip FROM menu_sessions WHERE session_id = ?", (sid,)).fetchone()
+        skip = row["skip"] if row else 0           # keys this session already used to choose the language
+        steps = [x for x in body.text.split("*") if x != ""][skip:]
         # The language: the person's own stored choice, else the operator's setting, else ask once, as telebirr does.
         lang = service.language_of(fin) or (body.language if body.language in ("en", "am", "om", "ti", "so") else None)
         if lang is None:
@@ -1151,6 +1159,11 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
             lang = language_from_menu(steps[0])
             service.set_language(fin, lang)
             steps = steps[1:]
+            now = datetime.now(timezone.utc)
+            store.db.execute("DELETE FROM menu_sessions WHERE at < ?", ((now - timedelta(hours=1)).isoformat(),))
+            store.db.execute("INSERT INTO menu_sessions (session_id, skip, at) VALUES (?, ?, ?) "
+                             "ON CONFLICT (session_id) DO UPDATE SET skip = excluded.skip, at = excluded.at", (sid, skip + 1, now.isoformat()))
+            store.db.commit()
         if steps and steps[0] == "7":            # change language at any time
             if len(steps) == 1 or language_from_menu(steps[1]) is None:
                 return {"reply": "CON " + LANGUAGE_MENU}

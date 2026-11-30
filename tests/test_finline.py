@@ -2837,10 +2837,12 @@ def test_a_first_time_caller_picks_a_language_once_and_it_is_kept():
     assert menu == "CON " + _i18n.LANGUAGE_MENU and "አማርኛ" in menu and "Afaan Oromoo" in menu and len(menu[4:]) <= 80
     home = c.post("/ussd", json={**first, "text": "1"}).json()["reply"]                    # 1 = Amharic
     assert "ፊንላይን" in home and "7. ቋንቋ" in home
-    assert "ፊንላይን" in c.post("/ussd", json={**first, "text": ""}).json()["reply"]         # remembered next time
-    saved = c.post("/ussd", json={**first, "text": "7*5"}).json()["reply"]                 # 7 = change language, 5 = English
+    later = lambda n: {**first, "sessionId": f"f{n}"}                                        # each call is a new session
+    assert "ፊንላይን" in c.post("/ussd", json={**later(2), "text": ""}).json()["reply"]      # remembered next time
+    saved = c.post("/ussd", json={**later(3), "text": "7*5"}).json()["reply"]              # 7 = change language, 5 = English
     assert saved == "END Your language is saved."
-    assert "7. Language" in c.post("/ussd", json={**first, "text": ""}).json()["reply"]
+    assert "7. Language" in c.post("/ussd", json={**later(4), "text": ""}).json()["reply"]
+    assert c.post("/ussd", json={**first, "text": "1*7*5"}).json()["reply"] == "END Your language is saved."   # same session, every key so far
 
 
 def test_the_refusal_notice_comes_in_the_persons_own_language(client):
@@ -3393,3 +3395,16 @@ def test_each_lenders_answers_and_answer_time_are_counted():
     login = c.post("/v1/console/login", json={"username": "manager@bankb", "password": "demo-manager-pass"}).json()
     q = c.get("/v1/admin/quality", headers={"Authorization": "Bearer " + login["token"]}).json()
     assert q["answers"]["lender-a"]["answered"] == 1          # shown to a lender's manager
+
+
+def test_a_first_time_caller_chooses_a_language_then_agrees_in_the_same_session(client):
+    """The gateway sends every key pressed so far. The language chosen at the start must not shift the rest."""
+    r = client.post("/v1/consents", headers=B, json={"fin": "100000000004", "purpose": "Loan application"}).json()
+    s = {"sessionId": "first-call", "phoneNumber": "+251911000004", "fin": "100000000004"}
+    assert client.post("/ussd", json={**s, "text": ""}).json()["reply"].startswith("CON 1.")             # which language?
+    assert "Bank B" in client.post("/ussd", json={**s, "text": "1"}).json()["reply"]                       # the request, in Amharic
+    assert client.post("/ussd", json={**s, "text": "1*1"}).json()["reply"].startswith("CON")               # asks for the code
+    assert client.post("/ussd", json={**s, "text": "1*1*" + r["demo_code"]}).json()["reply"].startswith("END")
+    assert client.get(r["consent_record"], headers=B).json()["status"] == "active"
+    other = {**s, "sessionId": "next-day"}                                                                # a later call: no language step
+    assert client.post("/ussd", json={**other, "text": ""}).json()["reply"].startswith("CON")
