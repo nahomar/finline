@@ -144,3 +144,18 @@ alert is a permitted "periodic portfolio review" (CRB 7.14.2); and whether both 
 - Capital, 18 Oct 2026, FaydaVerse begins charging banks: https://capitalethiopia.com/2026/10/18/faydaverse-begins-charging-banks-for-digital-id-verification/
 - stockmarket.et, 25 Apr 2025, 28 banks report 1.3 billion birr fraud losses: https://www.stockmarket.et/28-banks-in-ethiopia-report-losses-of-1-3-billion-birr-due-to-fraud/
 - Godwin Kirimi, 28 Oct 2026, digital ID banking deadline extended: https://godwinkirimi.substack.com/p/ethiopia-extends-digital-id-banking
+
+## The National Bank's draft digital payments strategy, read in full (30 November 2026)
+
+National Bank of Ethiopia, "National Digital Payments Strategy 2026-2030", marked DRAFT, © 2025, 133 pages
+(nbe.gov.et/wp-content/uploads/2025/12/NATIONAL_DIGITAL_PAYMENT_STRATEGY_2026-2030_Draft_Document.pdf). It names no company.
+
+| Action | What it plans | Timeline | Where FINline stands |
+| --- | --- | --- | --- |
+| 11 | A data exchange framework: data protection, exchange protocols, security standards, consent management, dispute resolution. "valuable financial data is largely siloed within individual institutions" | 12 months | Built to it: signed consent records, disputes on a clock |
+| 12 | Shared infrastructure for "safe and secure consent management and data exchange"; consent "secure, transparent, and auditable"; data shared only "with their explicit and revocable permission" | 12 months | This is FINline's core |
+| 13 | Expand the NBE credit reference bureau, which today "mainly covers banks; digital lenders/MFIs not integrated", with alternative data | 24 months | FINline adds to the bureau check, never replaces it |
+| 14 | A framework for a private-sector-led credit reference bureau ("Quick Win"); baseline "No private digital credit reference bureaus licensed in Ethiopia"; target "1 licensed private credit reference bureau operational under the framework"; at minimum "right of access, right to dispute/correct, and protection of consumer data/consent" | 6 months | The licence FINline would seek after the pilot |
+| 15 | A Fayda authentication service for private firms, for steps from opening an account to "consenting to share financial data" | not read here | FINline's consent runs on Fayda |
+
+Timelines count from the strategy's adoption, which this draft does not date.
