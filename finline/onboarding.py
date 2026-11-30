@@ -11,13 +11,18 @@ by the system, not by a person. The measures in the challenge 02 brief come out 
 """
 from __future__ import annotations
 
+import hashlib
+import hmac
 import ipaddress
 import json
+import os
+import re
 import secrets
 import socket
 import threading
 import time
 from datetime import datetime, timedelta, timezone
+from base64 import b64decode, b64encode
 from urllib.parse import urlparse
 
 from . import importer
@@ -33,7 +38,35 @@ CREATE TABLE IF NOT EXISTS partners (
     failed_attempts INTEGER NOT NULL DEFAULT 0,
     test_key TEXT,
     live_url TEXT,
-    live_checked_at TEXT
+    live_checked_at TEXT,
+    documents TEXT,
+    connection_key TEXT,
+    lender_id TEXT,
+    switched_on_at TEXT,
+    switched_on_by TEXT,
+    key_waiting TEXT,
+    key_collected_at TEXT,
+    refused_at TEXT,
+    refused_reason TEXT
+);
+CREATE TABLE IF NOT EXISTS members (
+    lender_id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    partner_id TEXT NOT NULL,
+    base_url TEXT NOT NULL,
+    connection_key TEXT NOT NULL,
+    switched_on_at TEXT NOT NULL,
+    switched_on_by TEXT NOT NULL,
+    switched_off_at TEXT,
+    switched_off_reason TEXT
+);
+CREATE TABLE IF NOT EXISTS member_keys (
+    key_hash TEXT PRIMARY KEY,
+    lender_id TEXT NOT NULL,
+    role TEXT NOT NULL,
+    issued_at TEXT NOT NULL,
+    revoked_at TEXT
 );
 CREATE TABLE IF NOT EXISTS partner_stages (
     partner_id TEXT NOT NULL,
@@ -294,12 +327,48 @@ def check_live(url: str, api_key: str, *, allow_local: bool = False, transport=N
     return {"passed": not problems, "people": len(TEST_FINS), "slowest_seconds": round(slowest, 2), "problems": problems}
 
 
+def key_hash(key: str) -> str:
+    return hashlib.sha256(key.encode()).hexdigest()
+
+
+def lender_id_for(name: str, taken: set[str]) -> str:
+    """A short id from the institution's name: "Example Microfinance S.C." -> "example-microfinance-s-c"."""
+    plain = re.sub(r"\(.*?\)", " ", name)       # "Wello Microfinance (made up)" -> "Wello Microfinance"
+    base = re.sub(r"[^a-z0-9]+", "-", plain.lower()).strip("-")[:40].strip("-") or "lender"
+    out, n = base, 2
+    while out in taken or out in RESERVED_IDS:
+        out, n = f"{base}-{n}", n + 1
+    return out
+
+
+RESERVED_IDS = {"service", "demo", "admin", "operator"}
+
+
 class Onboarding:
-    def __init__(self, db) -> None:
+    def __init__(self, db, secret: str | None = None) -> None:
         self.db = db
         self.db.add_column("partners", "live_url", "TEXT")   # tables made before version 0.9
         self.db.add_column("partners", "live_checked_at", "TEXT")
+        for column in ("documents", "connection_key", "lender_id", "switched_on_at", "switched_on_by",
+                       "key_waiting", "key_collected_at", "refused_at", "refused_reason"):   # before 0.22
+            self.db.add_column("partners", column, "TEXT")
         self.db.executescript(SCHEMA)
+        # Keys at rest are sealed (AES-GCM) with a key made from the service's secret: the key FINline sends to a
+        # lender's connection, and a new lender key until the lender collects it once.
+        self._aead = None
+        if secret:
+            from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+            self._aead = AESGCM(hmac.new(secret.encode(), b"finline partner keys v1", hashlib.sha256).digest())
+
+    def _seal(self, bound_to: str, text: str) -> str:
+        if self._aead is None:
+            raise ValueError("Keys cannot be kept: this service has no secret.")
+        nonce = os.urandom(12)
+        return b64encode(nonce + self._aead.encrypt(nonce, text.encode(), bound_to.encode())).decode()
+
+    def _unseal(self, bound_to: str, sealed: str) -> str:
+        raw = b64decode(sealed)
+        return self._aead.decrypt(raw[:12], raw[12:], bound_to.encode()).decode()
 
     # ---- the path --------------------------------------------------------------------
     def request(self, name: str, kind: str, at: datetime | None = None) -> dict:
@@ -346,7 +415,9 @@ class Onboarding:
             self._fail(pid)
             return dict(self.status(pid), accepted=False, missing=missing)
         ts = (at or _now()).isoformat()
-        self.db.execute("UPDATE partners SET test_key = ? WHERE id = ?", ("test-" + secrets.token_hex(8), pid))
+        kept = {d: str(documents.get(d, "")).strip()[:300] for d in documents_for(p["kind"])}   # for staff to check
+        self.db.execute("UPDATE partners SET test_key = ?, documents = ? WHERE id = ?",
+                        ("test-" + secrets.token_hex(8), json.dumps(kept), pid))
         self._complete(pid, "documents", "test_area", ts)
         self._complete(pid, "test_area", "conformance", ts)   # the test key is issued at once
         return dict(self.status(pid), accepted=True, missing=[])
@@ -371,8 +442,9 @@ class Onboarding:
     def run_live_check(self, pid: str, url: str, api_key: str, at: datetime | None = None, **options) -> dict:
         """The other way to pass conformance: a live connection that answers correctly for the test people."""
         p = self._partner(pid)
-        if p["stage"] != "conformance":
-            raise ValueError(f"Conformance checks are not open. This partner is at: {p['stage']}.")
+        adding = p["stage"] == "live" and not p["live_url"]   # the file passed: now the connector's address
+        if p["stage"] != "conformance" and not adding:
+            raise ValueError(f"Connection checks are not open. This partner is at: {p['stage']}.")
         last = p["live_checked_at"]
         if last and (_now() - datetime.fromisoformat(last)).total_seconds() < LIVE_WAIT_SECONDS:
             raise Busy(f"Wait a minute between live checks.")
@@ -382,11 +454,16 @@ class Onboarding:
             self._fail(pid)
             return dict(self.status(pid), report=report)
         ts = (at or _now()).isoformat()
+        sealed = self._seal(pid, api_key) if self._aead else None   # FINline will send this key once switched on
         with self.db.transaction():
-            self.db.execute("UPDATE partner_stages SET completed_at = ? WHERE partner_id = ? AND stage = 'conformance' "
-                            "AND completed_at IS NULL", (ts, pid))
-            self.db.execute("UPDATE partners SET stage = 'live', live_at = ?, live_url = ? WHERE id = ?", (ts, url, pid))
-            self.db.execute("INSERT INTO partner_stages VALUES (?,?,?,?)", (pid, "live", ts, ts))
+            if p["stage"] == "live":    # the file passed before: this adds the connection that will answer
+                self.db.execute("UPDATE partners SET live_url = ?, connection_key = ? WHERE id = ?", (url, sealed, pid))
+            else:
+                self.db.execute("UPDATE partner_stages SET completed_at = ? WHERE partner_id = ? AND stage = 'conformance' "
+                                "AND completed_at IS NULL", (ts, pid))
+                self.db.execute("UPDATE partners SET stage = 'live', live_at = ?, live_url = ?, connection_key = ? WHERE id = ?",
+                                (ts, url, sealed, pid))
+                self.db.execute("INSERT INTO partner_stages VALUES (?,?,?,?)", (pid, "live", ts, ts))
         return dict(self.status(pid), report=report)
 
     def status(self, pid: str) -> dict:
@@ -396,17 +473,145 @@ class Onboarding:
         stages.sort(key=lambda r: (r["entered_at"], STAGES.index(r["stage"])))   # stages entered in the same instant stay in order
         kind = _stored_kind(p["kind"])
         doc = KINDS[kind]["document"]
-        todo = {"documents": f"Send: {doc} ({KINDS[kind]['from']}), {', '.join(CONTACT_DOCUMENTS)}.",
+        todo = {"documents": f"Send: your {doc} ({KINDS[kind]['from']}), a data protection contact and a technical contact.",
                 "conformance": "Upload a sample file, or give the address of your live connection. "
-                               "Either is checked at once, and you go live when it passes.",
-                "live": "Connected."}.get(p["stage"], "")
+                               "Either is checked at once.",
+                "live": self._live_step(p)}.get(p["stage"], "")
         return {"partner_id": p["id"], "name": p["name"], "kind": kind, "kind_name": KINDS[kind]["name"],
                 "documents_needed": [{"document": d, "what": KINDS[kind]["what"] if d == doc else
                                       {"data_protection_contact": "Who answers for data protection",
                                        "technical_contact": "Who runs the connection"}[d]} for d in documents_for(kind)],
                 "stage": p["stage"], "next_step": todo,
                 "test_key": p["test_key"], "live": p["stage"] == "live", "failed_attempts": p["failed_attempts"],
-                "stages": stages}
+                "stages": stages,
+                "connection": p["live_url"], "switched_on": bool(p["switched_on_at"]), "lender_id": p["lender_id"],
+                "key_waiting": bool(p["key_waiting"]), "refused_reason": p["refused_reason"]}
+
+    @staticmethod
+    def _live_step(p) -> str:
+        if p["switched_on_at"]:
+            return ("Switched on. Collect your key once, then make your first console account with it."
+                    if p["key_waiting"] else "Switched on.")
+        if not p["live_url"]:
+            return ("Your file passed. To answer requests, run the FINline connector in your building beside the file, "
+                    "then give its address here. FINline never holds your file.")
+        if p["refused_reason"]:
+            return "FINline could not switch you on yet: " + p["refused_reason"]
+        return "Checks passed. FINline staff check your licence with its issuer and switch you on."
+
+    # ---- switching a lender on: the one step people at FINline take ----------------------
+    def waiting(self) -> list[dict]:
+        """Every institution, newest first, with what staff need to check: documents, checks passed, connection."""
+        out = []
+        for p in self.db.execute("SELECT * FROM partners ORDER BY requested_at DESC"):
+            out.append({"partner_id": p["id"], "name": p["name"], "kind": _stored_kind(p["kind"]),
+                        "kind_name": KINDS[_stored_kind(p["kind"])]["name"], "stage": p["stage"],
+                        "requested_at": p["requested_at"], "checks_passed_at": p["live_at"],
+                        "documents": json.loads(p["documents"]) if p["documents"] else {},
+                        "connection": p["live_url"], "failed_attempts": p["failed_attempts"],
+                        "ready": p["stage"] == "live" and bool(p["live_url"]) and not p["switched_on_at"],
+                        "switched_on": bool(p["switched_on_at"]), "lender_id": p["lender_id"],
+                        "refused_reason": p["refused_reason"]})
+        return out
+
+    def switch_on(self, pid: str, by: str, taken: set[str], at: datetime | None = None) -> dict:
+        """Staff have checked the licence with its issuer. The institution becomes a member: it gets a lender id,
+        FINline starts asking its connection, and a manager key waits for it to collect once."""
+        p = self._partner(pid)
+        if p["switched_on_at"]:
+            raise ValueError("Already switched on.")
+        if p["stage"] != "live":
+            raise ValueError("Its checks have not passed yet.")
+        if not p["live_url"] or not p["connection_key"]:
+            raise ValueError("No checked connection yet: it must pass the live check (its own link or the FINline connector).")
+        ts = (at or _now()).isoformat()
+        taken = taken | {r["lender_id"] for r in self.db.execute("SELECT lender_id FROM members")}
+        lender_id = lender_id_for(p["name"], taken)
+        connection_key = self._unseal(pid, p["connection_key"])
+        key = "fl-live-" + secrets.token_urlsafe(24)
+        with self.db.transaction():
+            self.db.execute("INSERT INTO members (lender_id, name, kind, partner_id, base_url, connection_key, "
+                            "switched_on_at, switched_on_by) VALUES (?,?,?,?,?,?,?,?)",
+                            (lender_id, p["name"], _stored_kind(p["kind"]), pid, p["live_url"],
+                             self._seal(lender_id, connection_key), ts, by))
+            self.db.execute("INSERT INTO member_keys VALUES (?,?,?,?,?)", (key_hash(key), lender_id, "manager", ts, None))
+            self.db.execute("UPDATE partners SET lender_id = ?, switched_on_at = ?, switched_on_by = ?, key_waiting = ?, "
+                            "connection_key = NULL, refused_at = NULL, refused_reason = NULL WHERE id = ?",
+                            (lender_id, ts, by, self._seal(pid, key), pid))
+        return self.status(pid)
+
+    def refuse(self, pid: str, reason: str, at: datetime | None = None) -> dict:
+        p = self._partner(pid)
+        if p["switched_on_at"]:
+            raise ValueError("Already switched on. Switch the member off instead.")
+        if not reason.strip():
+            raise ValueError("Say why, so the institution can put it right.")
+        self.db.execute("UPDATE partners SET refused_at = ?, refused_reason = ? WHERE id = ?",
+                        ((at or _now()).isoformat(), reason.strip()[:300], pid))
+        return self.status(pid)
+
+    def collect_key(self, pid: str, at: datetime | None = None) -> dict:
+        """The new lender key, shown once. If someone else collected it first, the lender tells FINline,
+        which switches that key off and issues a new one."""
+        p = self._partner(pid)
+        if not p["switched_on_at"]:
+            raise ValueError("Not switched on yet.")
+        if not p["key_waiting"]:
+            raise ValueError("The key was already collected. If it was not you, ask FINline for a new one at once.")
+        key = self._unseal(pid, p["key_waiting"])
+        cur = self.db.execute("UPDATE partners SET key_waiting = NULL, key_collected_at = ? WHERE id = ? AND key_waiting IS NOT NULL",
+                              ((at or _now()).isoformat(), pid))
+        if cur.rowcount == 0:
+            raise ValueError("The key was already collected.")
+        return {"lender_id": p["lender_id"], "api_key": key, "role": "manager",
+                "note": "Shown once. Keep it in your system's secret store. Send it as X-Lender-Key. With it, "
+                        "add your staff's console accounts (POST /v1/console/team)."}
+
+    def new_key(self, lender_id: str, at: datetime | None = None) -> dict:
+        """Switch off every key of this member and leave one new manager key for it to collect."""
+        m = self.db.execute("SELECT * FROM members WHERE lender_id = ? AND switched_off_at IS NULL", (lender_id,)).fetchone()
+        if m is None:
+            raise KeyError(lender_id)
+        ts, key = (at or _now()).isoformat(), "fl-live-" + secrets.token_urlsafe(24)
+        with self.db.transaction():
+            self.db.execute("UPDATE member_keys SET revoked_at = ? WHERE lender_id = ? AND revoked_at IS NULL", (ts, lender_id))
+            self.db.execute("INSERT INTO member_keys VALUES (?,?,?,?,?)", (key_hash(key), lender_id, "manager", ts, None))
+            self.db.execute("UPDATE partners SET key_waiting = ?, key_collected_at = NULL WHERE id = ?",
+                            (self._seal(m["partner_id"], key), m["partner_id"]))
+        return {"lender_id": lender_id, "key_waiting": True}
+
+    def switch_off(self, lender_id: str, reason: str, at: datetime | None = None) -> dict:
+        if not reason.strip():
+            raise ValueError("Say why the member is switched off.")
+        ts = (at or _now()).isoformat()
+        with self.db.transaction():
+            cur = self.db.execute("UPDATE members SET switched_off_at = ?, switched_off_reason = ? "
+                                  "WHERE lender_id = ? AND switched_off_at IS NULL", (ts, reason.strip()[:300], lender_id))
+            if cur.rowcount == 0:
+                raise KeyError(lender_id)
+            self.db.execute("UPDATE member_keys SET revoked_at = ? WHERE lender_id = ? AND revoked_at IS NULL", (ts, lender_id))
+        return {"lender_id": lender_id, "switched_off": True}
+
+    def members(self, *, with_keys: bool = False) -> list[dict]:
+        out = []
+        for m in self.db.execute("SELECT * FROM members ORDER BY switched_on_at"):
+            row = {k: m[k] for k in ("lender_id", "name", "kind", "base_url", "switched_on_at", "switched_on_by",
+                                     "switched_off_at", "switched_off_reason")}
+            if with_keys and not m["switched_off_at"]:
+                row["connection_key"] = self._unseal(m["lender_id"], m["connection_key"])
+            out.append(row)
+        return out
+
+    def members_version(self) -> tuple:
+        """Changes whenever a member is switched on or off, so every server process can catch up."""
+        r = self.db.execute("SELECT COUNT(*) AS n, MAX(switched_on_at) AS a, MAX(switched_off_at) AS b, "
+                            "SUM(CASE WHEN switched_off_at IS NULL THEN 1 ELSE 0 END) AS live FROM members").fetchone()
+        return (r["n"], r["a"], r["b"], r["live"])
+
+    def key_owner(self, hashed: str) -> str | None:
+        """'lender-id:role' for a live member key, else None."""
+        r = self.db.execute("SELECT lender_id, role FROM member_keys WHERE key_hash = ? AND revoked_at IS NULL", (hashed,)).fetchone()
+        return f"{r['lender_id']}:{r['role']}" if r else None
 
     # ---- questions -------------------------------------------------------------------
     def ask(self, pid: str, question: str, at: datetime | None = None) -> dict:
@@ -451,6 +656,8 @@ class Onboarding:
             "partners": len(partners),
             "live": len(live),
             "median_days_request_to_live": round(to_live[len(to_live) // 2], 2) if to_live else None,
+            "median_days_request_to_switched_on": (lambda v: round(v[len(v) // 2], 2) if v else None)(
+                sorted(days(p["requested_at"], p["switched_on_at"]) for p in partners if p.get("switched_on_at"))),
             "baseline_days": 14,
             "average_days_in_each_stage": {s: round(sum(v) / len(v), 2) for s, v in per_stage.items() if s in ("documents", "conformance")},
             "completed_right_first_time": round(sum(1 for p in live if p["failed_attempts"] == 0) / len(live), 4) if live else None,

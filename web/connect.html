@@ -24,11 +24,11 @@
 <div class="shell page-head">
   <span class="tag">Demo: nothing here is sent to a real institution</span>
   <h1>Connect your institution</h1>
-  <p class="lead">Three steps, no meetings. Your file is checked at once; then FINline switches you on.</p>
+  <p class="lead">Three steps, no meetings. Your data is checked at once; FINline staff check your licence and switch you on.</p>
 </div>
 
 <main class="shell">
-  <ol class="steps" id="steps" aria-label="Progress"><li>Who you are</li><li>Documents</li><li>Check your data</li><li>Live</li></ol>
+  <ol class="steps" id="steps" aria-label="Progress"><li>Who you are</li><li>Documents</li><li>Check your data</li><li>Switched on</li></ol>
   <div class="with-side">
     <section class="card">
       <div class="step" id="s1"><h3><span class="num">1</span>Tell us who you are</h3>
@@ -51,10 +51,12 @@ X1,100000000001,01/05/2026,"Br 3,000",31/05/2026,"Br 1,500",30/05/2026
 X1,100000000001,01/05/2026,"Br 3,000",30/06/2026,"Br 1,500",</textarea>
         <button id="check">Check my file</button><div id="m3"></div>
         <div class="or">OR</div>
-        <p class="sub">If you offer a live connection, give its address. The service asks it about the five test people and checks every answer.</p>
-        <div class="field"><label for="liveurl">Your live connection (HTTPS)</label><input id="liveurl"></div>
-        <div class="field"><label for="livekey">Key the service should use (only for this check, never stored)</label><input id="livekey" value="demo-lender-key"></div>
-        <button id="live" class="plain">Check my live connection</button><div id="m4"></div></div>
+        <p class="sub" id="liveLead">If you offer a live connection, give its address. The service asks it about the five test people and checks every answer.</p>
+        <div class="field"><label for="liveurl">Your live connection, or your FINline connector (HTTPS)</label><input id="liveurl"></div>
+        <div class="field"><label for="livekey">Key FINline sends to it (kept sealed, used only to ask you)</label><input id="livekey" value="demo-lender-key"></div>
+        <button id="live" class="plain">Check my connection</button><div id="m4"></div></div>
+      <div class="step off" id="s4"><h3><span class="num">4</span>Switched on</h3>
+        <div id="m5"></div></div>
     </section>
 
     <aside class="stack">
@@ -96,12 +98,46 @@ const readAs = rep => !rep?.mapping_text ? "" : `<br><br><b>How your columns wer
   (rep.unused.length ? `<br>Not read: ${rep.unused.map(esc).join(", ")}` : "") + `<br>${rep.notes.map(esc).join("<br>")}` +
   `<br><a download="finline-profile.json" href="data:application/json,${encodeURIComponent(JSON.stringify(rep.profile, null, 1))}">Download the profile</a> to give your connector.`;
 $("check").onclick = async () => { const r = await post(`/v1/partners/${pid}/conformance`, { file_text: $("file").value });
-  if (r.live) { say("m3", `Passed: ${r.report.rows} rows read. Ready: FINline switches your connection on.` + readAs(r.report), true); stage(4); }
+  if (r.live) { say("m3", `Passed: ${r.report.rows} rows read.` + readAs(r.report), true); stage(2);
+    $("liveLead").innerHTML = "<b>Next: the connection that answers.</b> Your file stays in your building: run the FINline connector beside it (<code>python -m finline.connector_server</code>) and give its address. FINline never holds your file."; }
   else say("m3", (r.report ? r.report.problems : [r.detail?.message || "Something went wrong."]).map(esc).join("<br>") + readAs(r.report), false); };
 $("liveurl").value = location.origin + "/demo/lender-api";   // the demo's own made-up lender, to try it on
 $("live").onclick = async () => { const r = await post(`/v1/partners/${pid}/live-check`, { url: $("liveurl").value, api_key: $("livekey").value });
-  if (r.live) { say("m4", `Passed: all ${r.report.people} test people answered correctly. Ready: FINline switches your connection on.`, true); stage(4); }
+  if (r.live) { say("m4", `Passed: all ${r.report.people} test people answered correctly.`, true); waitForSwitchOn(); }
   else say("m4", (r.report ? r.report.problems : [r.detail?.message || "Something went wrong."]).map(esc).join("<br>"), false); };
+// After the checks pass, a person at FINline checks the licence with its issuer and switches the institution on.
+// This page waits for that, then hands over the institution's own key once.
+let waitTimer = null;
+function waitForSwitchOn() {
+  stage(3); $("s4").classList.remove("off");
+  const tick = async () => {
+    const r = await fetch(`/v1/partners/${pid}`).then(x => x.json());
+    if (r.switched_on) { clearInterval(waitTimer); stage(4); showSwitchedOn(r); return; }
+    say("m5", (r.refused_reason ? "" : "⏳ ") + esc(r.next_step), !r.refused_reason);
+  };
+  tick(); waitTimer = setInterval(tick, 3000);
+}
+function showSwitchedOn(r) {
+  $("m5").innerHTML = `<div class="msg ok">Switched on. Your lender id is <b>${esc(r.lender_id)}</b>. FINline now asks your connection about your own customers.</div>
+    ${r.key_waiting ? `<p class="sub">Your manager key is shown once. Keep it in your system's secret store.</p><button id="getKey">Show my key once</button>` : ""}<div id="keyOut"></div>`;
+  if ($("getKey")) $("getKey").onclick = async () => {
+    const k = await post(`/v1/partners/${pid}/key`, {});
+    if (!k.api_key) return say("keyOut", esc(k.detail?.message || "Something went wrong."), false);
+    $("getKey").remove();
+    $("keyOut").innerHTML = `<pre class="json" style="user-select:all">${esc(k.api_key)}</pre><p class="sub">${esc(k.note)}</p>
+      <h3 style="margin-top:18px">Make your first console account</h3>
+      <div class="field"><label for="mn">Full name</label><input id="mn" value="First Manager (made up)"></div>
+      <div class="field"><label for="mu">User name</label><input id="mu" value="manager@${esc(r.lender_id)}"></div>
+      <div class="field"><label for="mp">Password (10 characters or more)</label><input id="mp" type="password" value="demo-manager-pass"></div>
+      <button id="mk">Create the account</button><div id="mkOut"></div>`;
+    $("mk").onclick = async () => {
+      const res = await fetch("/v1/console/team", { method: "POST", headers: { ...J, "X-Lender-Key": k.api_key },
+        body: JSON.stringify({ name: $("mn").value, username: $("mu").value, role: "manager", password: $("mp").value }) }).then(x => x.json());
+      if (res.staff_id) say("mkOut", `Done. Sign in at <a href="/console">the lender console</a> as <b>${esc($("mu").value)}</b>.`, true);
+      else say("mkOut", esc(res.detail?.message || "Something went wrong."), false);
+    };
+  };
+}
 $("ask").onclick = async () => { if (!pid) { pid = (await post("/v1/partners", { name: $("name").value, kind: $("kind").value })).partner_id; }
   const r = await post(`/v1/partners/${pid}/questions`, { question: $("q").value }); say("ans", r.answer ? esc(r.answer) : "Sent to staff. You will get an answer here.", !!r.answer); };
 </script>

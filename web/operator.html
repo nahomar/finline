@@ -1,0 +1,360 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Operations · FINline</title>
+<link rel="icon" href="/assets/mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/assets/finline.css">
+<style>
+  /* The lender console: a navy rail, a quiet canvas, white cards. Light only, like the rest of FINline. */
+  :root { --rail: #0b2545; --rail-2: #12305a; --canvas: #f4f6f9; --card-line: #e3e8ef; }
+  body { background: var(--canvas); }
+  .shell-c { display: grid; grid-template-columns: 256px minmax(0, 1fr); min-height: 100vh;
+    background: linear-gradient(to right, var(--rail) 256px, var(--canvas) 256px); }
+  .side { background: var(--rail); color: #fff; padding: 22px 16px 18px; display: flex; flex-direction: column; gap: 2px;
+    position: sticky; top: 0; height: 100vh; }
+  .side .brand { color: #fff; margin: 0 8px 4px; gap: 11px; font-size: 1.12rem; }
+  .side .brand b { color: #fff; }
+  .side .brand svg { width: 32px; height: 32px; }
+  .side .product { margin: 0 8px 26px 51px; font-size: .74rem; color: rgba(255,255,255,.55); letter-spacing: .02em; }
+  .side .group { font-size: .72rem; color: rgba(255,255,255,.45); margin: 14px 12px 6px; font-weight: 600; }
+  .side a.nav-i { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 8px; color: rgba(255,255,255,.74);
+    text-decoration: none; font-weight: 550; font-size: .92rem; position: relative; }
+  .side a.nav-i svg { width: 18px; height: 18px; flex: none; opacity: .9; }
+  .side a.nav-i:hover { background: rgba(255,255,255,.06); color: #fff; }
+  .side a.nav-i[aria-current="page"] { background: rgba(255,255,255,.11); color: #fff; }
+  .side a.nav-i[aria-current="page"]::before { content: ""; position: absolute; left: -16px; top: 8px; bottom: 8px; width: 3px; border-radius: 0 3px 3px 0; background: #fff; }
+  .side .foot-i { margin-top: auto; border-top: 1px solid rgba(255,255,255,.1); padding: 14px 6px 0; display: flex; align-items: center; gap: 11px; }
+  .avatar { width: 36px; height: 36px; border-radius: 50%; background: rgba(255,255,255,.14); color: #fff; display: grid; place-items: center;
+    font-weight: 700; font-size: .82rem; flex: none; letter-spacing: .02em; }
+  .who-is { min-width: 0; flex: 1; font-size: .76rem; color: rgba(255,255,255,.6); line-height: 1.35; }
+  .who-is b { display: block; color: #fff; font-size: .86rem; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .side #signOut { background: transparent; border: 0; color: rgba(255,255,255,.7); padding: 6px; margin: 0; border-radius: 8px; }
+  .side #signOut:hover { background: rgba(255,255,255,.08); color: #fff; }
+  .side #signOut svg { width: 18px; height: 18px; }
+
+  .col-c { min-width: 0; display: flex; flex-direction: column; }
+  .top-c { height: 64px; display: flex; align-items: center; justify-content: space-between; padding: 0 36px; background: #fff;
+    border-bottom: 1px solid var(--card-line); position: sticky; top: 0; z-index: 5; }
+  .crumb { font-size: .88rem; color: var(--quiet); } .crumb b { color: var(--ink); font-weight: 600; }
+  .top-r { display: flex; align-items: center; gap: 12px; }
+  .pill-demo { font-size: .76rem; font-weight: 600; color: #8a5a00; background: #fff7e6; border: 1px solid #f3dca8; padding: 4px 10px; border-radius: 99px; }
+  .main-c { padding: 30px 36px 64px; max-width: 1180px; width: 100%; }
+  .main-c h1 { font-size: 1.5rem; margin: 0 0 6px; letter-spacing: -.02em; line-height: 1.25; }
+  .main-c .lead { color: var(--quiet); margin: 0 0 24px; font-size: .95rem; max-width: 72ch; }
+  .card { border-radius: 12px; border-color: var(--card-line); box-shadow: 0 1px 2px rgba(16, 24, 40, .04); padding: 24px; }
+  .card h2 { font-size: 1rem; font-weight: 650; }
+  .card-foot { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin: 22px -24px -24px;
+    padding: 16px 24px; border-top: 1px solid var(--card-line); background: #fafbfc; border-radius: 0 0 12px 12px; }
+  .card-foot .fine { margin: 0; }
+  .card-foot .acts { display: flex; gap: 10px; margin-left: auto; } .card-foot .acts button { margin: 0; }
+  .grid-c { display: grid; gap: 20px; grid-template-columns: minmax(0, 1fr) 340px; align-items: start; }
+  .section-t { font-size: .8rem; font-weight: 650; color: var(--ink); margin: 0 0 12px; }
+  .section-t + .section-t { margin-top: 0; }
+  .block-c + .block-c { margin-top: 24px; padding-top: 22px; border-top: 1px solid var(--card-line); }
+  .grid2c { display: grid; gap: 16px; grid-template-columns: 1fr 1fr; }
+  label { color: var(--ink-2); font-weight: 600; font-size: .8rem; }
+  input, select { padding: 11px 13px; border-radius: 8px; }
+  .hint { font-size: .78rem; color: var(--quiet); margin-top: 6px; }
+  /* choice chips: a checkbox that looks like a pressed button */
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+  .chip { position: relative; margin: 0; }
+  .chip input { position: absolute; opacity: 0; pointer-events: none; }
+  .chip span { display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px; border: 1px solid var(--line-2); border-radius: 8px;
+    background: #fff; color: var(--ink-2); font-size: .88rem; font-weight: 550; cursor: pointer; }
+  .chip span::before { content: ""; width: 16px; height: 16px; border-radius: 4px; border: 1.5px solid var(--line-2); background: #fff; flex: none; }
+  .chip input:checked + span { border-color: var(--brand); background: #f2f6fb; color: var(--brand); }
+  .chip input:checked + span::before { background: var(--brand) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 8.5l2.5 2.5L12 5.5' fill='none' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/12px no-repeat; border-color: var(--brand); }
+  .chip input:focus-visible + span { outline: 3px solid color-mix(in srgb, var(--brand) 35%, transparent); outline-offset: 2px; }
+  /* the side column on the new-check page */
+  .how ol { margin: 0; padding: 0; list-style: none; counter-reset: h; }
+  .how li { counter-increment: h; position: relative; padding: 0 0 16px 38px; font-size: .88rem; color: var(--ink-2); line-height: 1.45; }
+  .how li:last-child { padding-bottom: 0; }
+  .how li::before { content: counter(h); position: absolute; left: 0; top: -1px; width: 26px; height: 26px; border-radius: 50%; background: #eef3f9;
+    color: var(--brand); font-weight: 700; font-size: .8rem; display: grid; place-items: center; }
+  .how li b { display: block; color: var(--ink); font-weight: 600; }
+  .demo-p { display: grid; gap: 6px; }
+  .demo-p button { margin: 0; justify-content: space-between; background: #fff; color: var(--ink); border: 1px solid var(--card-line); font-weight: 500; font-size: .85rem; padding: 9px 12px; }
+  .demo-p button:hover { border-color: var(--brand); color: var(--brand); background: #fff; }
+  .demo-p button span { color: var(--quiet); font-family: var(--mono); font-size: .78rem; }
+  /* one applicant */
+  .head-c { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-bottom: 22px; }
+  .applicant { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .applicant .fin { font: 600 1.02rem var(--mono); letter-spacing: .06em; color: var(--ink-2); }
+  dl.kv2 { margin: 0; display: grid; gap: 14px; }
+  dl.kv2 > div { display: grid; gap: 2px; }
+  dl.kv2 dt { font-size: .76rem; color: var(--quiet); font-weight: 550; }
+  dl.kv2 dd { margin: 0; font-size: .9rem; color: var(--ink); overflow-wrap: anywhere; }
+  .tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 2px; }
+  .tags span { font-size: .78rem; background: #f2f5f9; border: 1px solid var(--card-line); color: var(--ink-2); padding: 2px 8px; border-radius: 6px; }
+  .wait-c { display: flex; align-items: center; gap: 18px; }
+  .pulse { width: 48px; height: 48px; border-radius: 50%; background: #eef3f9; display: grid; place-items: center; flex: none; position: relative; }
+  .pulse::after { content: ""; position: absolute; inset: 0; border-radius: 50%; border: 2px solid var(--brand); opacity: .5; animation: ring 1.6s ease-out infinite; }
+  .pulse svg { width: 22px; height: 22px; color: var(--brand); }
+  @keyframes ring { from { transform: scale(.8); opacity: .6; } to { transform: scale(1.5); opacity: 0; } }
+  .wait-c h2 { margin: 0 0 4px; } .wait-c p { margin: 0; color: var(--quiet); font-size: .9rem; }
+  .ready-c { display: flex; align-items: center; gap: 14px; }
+  .ok-dot { width: 40px; height: 40px; border-radius: 50%; background: #e3f4ec; color: var(--good); display: grid; place-items: center; flex: none; }
+  .ok-dot svg { width: 20px; height: 20px; }
+  .vform { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); }
+  .vform .v { border: 1px solid var(--card-line); border-radius: 10px; padding: 12px 14px; background: #fff; }
+  .vform .v span { display: block; font-size: .74rem; color: var(--quiet); font-weight: 550; }
+  .vform .v b { display: block; font-size: .98rem; margin: 2px 0 6px; font-weight: 600; }
+  .vform .v i { font-style: normal; font-size: .74rem; font-weight: 650; color: var(--good); display: inline-flex; align-items: center; gap: 5px; }
+  .vform .v i::before { content: "✓"; width: 14px; height: 14px; border-radius: 50%; background: #e3f4ec; display: grid; place-items: center; font-size: .6rem; }
+  /* the result */
+  .result-c { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 30px; align-items: start; }
+  .big { display: flex; align-items: baseline; gap: 6px; }
+  .big b { font-size: 4.2rem; line-height: 1; font-weight: 750; letter-spacing: -.04em; font-variant-numeric: tabular-nums; color: var(--ink); }
+  .big span { font-size: 1.05rem; color: var(--quiet); font-weight: 550; }
+  .band-l { margin: 10px 0 16px; display: flex; align-items: center; gap: 8px; font-size: .9rem; color: var(--ink-2); }
+  .band-l .dot { width: 9px; height: 9px; border-radius: 50%; }
+  .scale { position: relative; height: 8px; display: grid; grid-template-columns: 55fr 20fr 25fr; gap: 3px; margin-top: 6px; }
+  .scale i { border-radius: 4px; display: block; }
+  .scale .m { position: absolute; top: 50%; width: 16px; height: 16px; border-radius: 50%; background: var(--rail); border: 3px solid #fff;
+    box-shadow: 0 0 0 1px rgba(11,37,69,.25); transform: translate(-50%, -50%); }
+  .scale-l { display: grid; grid-template-columns: 55fr 20fr 25fr; gap: 3px; text-align: center; font-size: .72rem; color: var(--quiet); margin-top: 8px; }
+  .why-t { margin-bottom: 6px; }
+  .why-t h2 { margin: 0; } .why-t span { display: block; font-size: .8rem; color: var(--quiet); margin-top: 2px; }
+  ul.reasons li { padding: 12px 0; font-size: .9rem; }
+  ul.reasons li:first-child { border-top: 0; }
+  .pts { background: transparent !important; padding: 0; font-size: .9rem; }
+  .kpis { display: grid; gap: 14px; grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 20px 0 0; }
+  .kpi { border: 1px solid var(--card-line); border-radius: 12px; padding: 16px 18px; background: #fff; }
+  .kpi span { display: block; font-size: .78rem; color: var(--quiet); font-weight: 550; }
+  .kpi b { display: block; font-size: 1.5rem; font-weight: 700; letter-spacing: -.02em; margin: 6px 0 2px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .kpi small { display: block; font-size: .76rem; color: var(--quiet); line-height: 1.4; }
+  details.about { margin-top: 18px; border-top: 1px solid var(--card-line); padding-top: 14px; }
+  details.about summary { cursor: pointer; font-size: .85rem; font-weight: 600; color: var(--brand); list-style: none; }
+  details.about summary::-webkit-details-marker { display: none; }
+  details.about summary::before { content: "＋ "; } details.about[open] summary::before { content: "－ "; }
+  details.about p { font-size: .82rem; color: var(--quiet); margin: 10px 0 0; line-height: 1.5; }
+  .notice-c { margin-top: 14px; border: 1px solid var(--card-line); border-radius: 10px; padding: 14px 16px; background: #fafbfc; font-size: .92rem; line-height: 1.6; }
+  /* tables */
+  table { font-size: .9rem; }
+  th { text-transform: none; letter-spacing: 0; font-size: .78rem; background: #f7f9fb; color: var(--quiet); padding: 11px 14px; }
+  td { padding: 13px 14px; border-top-color: #edf0f4; vertical-align: middle; }
+  .card > .scroll:first-child { margin: -24px; } .card > .scroll:first-child table { border-radius: 12px; overflow: hidden; }
+  .card > .scroll:not(:first-child) { margin: 14px -24px 0; border-top: 1px solid var(--card-line); }
+  input[type="file"] { padding: 9px 10px; background: #fafbfc; }
+  th:first-child, th:last-child { border-radius: 0; }
+  a.btn.plain { background: #fff; color: var(--ink); border: 1px solid var(--line-2); } a.btn.plain:hover { border-color: var(--brand); color: var(--brand); }
+  /* sign in */
+  .login-wrap { min-height: 100vh; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .login-art { background: var(--rail); color: #fff; padding: 56px 64px; display: flex; flex-direction: column; justify-content: space-between; }
+  .login-art .brand { color: #fff; font-size: 1.3rem; } .login-art .brand b { color: #fff; } .login-art .brand svg { width: 38px; height: 38px; }
+  .login-art h2 { font-size: 2rem; line-height: 1.2; letter-spacing: -.02em; margin: 0 0 18px; max-width: 18ch; }
+  .login-art ul { list-style: none; padding: 0; margin: 0; display: grid; gap: 12px; color: rgba(255,255,255,.78); font-size: .95rem; }
+  .login-art li { display: flex; gap: 10px; } .login-art li::before { content: "✓"; color: #7fe0b0; font-weight: 700; }
+  .login-art small { color: rgba(255,255,255,.5); font-size: .78rem; }
+  .login-side { display: grid; place-items: center; padding: 40px; background: #fff; }
+  .login { width: 100%; max-width: 380px; border: 0; box-shadow: none; padding: 0; }
+  .login h2 { font-size: 1.5rem; margin: 0 0 6px; letter-spacing: -.02em; }
+  .card.login .sub { margin: 0 0 28px; }
+  .login .field + .field { margin-top: 16px; }
+  .login button.block { margin-top: 22px; padding: 13px; }
+  .demo-acc { margin-top: 26px; border: 1px solid var(--card-line); border-radius: 10px; overflow: hidden; }
+  .demo-acc p { margin: 0; padding: 10px 14px; font-size: .76rem; font-weight: 600; color: #8a5a00; background: #fff7e6; border-bottom: 1px solid #f3dca8; }
+  .demo-acc button { margin: 0; width: 100%; justify-content: space-between; background: #fff; color: var(--ink); border: 0; border-top: 1px solid #edf0f4;
+    border-radius: 0; font-weight: 500; font-size: .85rem; padding: 10px 14px; }
+  .demo-acc button:first-of-type { border-top: 0; }
+  .demo-acc button:hover { background: #f7f9fb; color: var(--brand); }
+  .demo-acc button span { color: var(--quiet); font-size: .78rem; }
+  @media (max-width: 1100px) { .grid-c, .result-c { grid-template-columns: 1fr; } .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @media (max-width: 860px) {
+    .shell-c { grid-template-columns: 1fr; background: var(--canvas); }
+    .side { position: static; height: auto; flex-direction: row; flex-wrap: wrap; align-items: center; padding: 10px 12px; gap: 4px; }
+    .side .brand { margin: 0 8px 0 0; } .side .product, .side .group, .who-is, .avatar { display: none; }
+    .side .foot-i { margin: 0 0 0 auto; border: 0; padding: 0; }
+    .side a.nav-i { padding: 8px 10px; font-size: .85rem; } .side a.nav-i span { display: none; } .side a.nav-i[aria-current="page"] span { display: inline; }
+    .side a.nav-i[aria-current="page"]::before { display: none; }
+    .top-c { padding: 0 16px; } .main-c { padding: 20px 16px 50px; } .grid2c { grid-template-columns: 1fr; }
+    .login-wrap { grid-template-columns: 1fr; } .login-art { padding: 32px 24px; gap: 24px; }
+  }
+
+  /* operations: FINline's own staff switch institutions on and handle the exceptions */
+  .q-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 16px; align-items: start; padding: 18px 0; border-top: 1px solid var(--card-line); }
+  .q-row:first-child { border-top: 0; padding-top: 0; }
+  .q-row h3 { margin: 0 0 4px; font-size: 1rem; }
+  .q-row .meta { font-size: .82rem; color: var(--quiet); }
+  .docs { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 14px; margin: 12px 0 0; font-size: .86rem; }
+  .docs dt { color: var(--quiet); } .docs dd { margin: 0; overflow-wrap: anywhere; }
+  .acts-c { display: grid; gap: 8px; min-width: 230px; }
+  .acts-c button { margin: 0; }
+  .acts-c label.ck { display: flex; gap: 8px; align-items: flex-start; font-weight: 500; font-size: .82rem; color: var(--ink-2); }
+  .acts-c label.ck input { width: auto; margin-top: 2px; }
+  .kpis.k3 { grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 0 0 20px; }
+  .empty-c { color: var(--quiet); font-size: .9rem; margin: 0; }
+  @media (max-width: 860px) { .q-row { grid-template-columns: 1fr; } .kpis.k3 { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<div id="loginView" class="login-wrap" hidden>
+  <div class="login-art">
+    <a class="brand" href="/" aria-label="FINline"><svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="16" fill="#ffffff"/><path d="M11.00 38.00 A21 21 0 0 1 14.49 26.41" fill="none" stroke="#ef4444" stroke-width="8"/><path d="M15.57 24.93 A21 21 0 0 1 24.65 18.33" fill="none" stroke="#f97316" stroke-width="8"/><path d="M26.39 17.76 A21 21 0 0 1 37.61 17.76" fill="none" stroke="#facc15" stroke-width="8"/><path d="M39.35 18.33 A21 21 0 0 1 48.43 24.93" fill="none" stroke="#84cc16" stroke-width="8"/><path d="M49.51 26.41 A21 21 0 0 1 53.00 38.00" fill="none" stroke="#22c55e" stroke-width="8"/><circle cx="50.19" cy="27.50" r="4.6" fill="#0b2545" stroke="#ffffff" stroke-width="2"/><text x="32" y="47.5" text-anchor="middle" font-family="-apple-system, Helvetica, Arial, sans-serif" font-weight="800" font-size="19" letter-spacing="-0.5" fill="#0b2545">92</text></svg><span>FIN<b>line</b></span></a>
+    <div>
+      <h2>Switch lenders on. Handle the exceptions.</h2>
+      <ul><li>Institutions connect themselves; the system runs every check.</li><li>A person checks each licence with its issuer, then switches it on.</li><li>FINline never lends and never holds a lender's file.</li></ul>
+    </div>
+    <small>Operations · for FINline's own staff</small>
+  </div>
+  <div class="login-side">
+    <section class="card login">
+      <h2>Sign in</h2>
+      <p class="sub">With your operator key. It stays in this tab only.</p>
+      <form id="loginForm">
+        <div class="field"><label for="k">Operator key</label><input id="k" type="password" autocomplete="off" required></div>
+        <div class="field"><label for="sid">Your staff id (recorded with every action)</label><input id="sid" required maxlength="60" value=""></div>
+        <button class="block" type="submit">Sign in</button>
+      </form>
+      <div id="loginMsg"></div>
+      <div id="demoKey"></div>
+    </section>
+  </div>
+</div>
+
+<div id="appView" class="shell-c" hidden>
+  <aside class="side">
+    <a class="brand" href="/operator" aria-label="FINline operations"><svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="16" fill="#ffffff"/><path d="M11.00 38.00 A21 21 0 0 1 14.49 26.41" fill="none" stroke="#ef4444" stroke-width="8"/><path d="M15.57 24.93 A21 21 0 0 1 24.65 18.33" fill="none" stroke="#f97316" stroke-width="8"/><path d="M26.39 17.76 A21 21 0 0 1 37.61 17.76" fill="none" stroke="#facc15" stroke-width="8"/><path d="M39.35 18.33 A21 21 0 0 1 48.43 24.93" fill="none" stroke="#84cc16" stroke-width="8"/><path d="M49.51 26.41 A21 21 0 0 1 53.00 38.00" fill="none" stroke="#22c55e" stroke-width="8"/><circle cx="50.19" cy="27.50" r="4.6" fill="#0b2545" stroke="#ffffff" stroke-width="2"/><text x="32" y="47.5" text-anchor="middle" font-family="-apple-system, Helvetica, Arial, sans-serif" font-weight="800" font-size="19" letter-spacing="-0.5" fill="#0b2545">92</text></svg><span>FIN<b>line</b></span></a>
+    <div class="product">Operations</div>
+    <div class="group">Institutions</div>
+    <a class="nav-i" href="#waiting" data-view="waiting"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6z"/><path d="M9 12l2 2 4-4"/></svg><span>To switch on</span></a>
+    <a class="nav-i" href="#members" data-view="members"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 10l9-6 9 6M5 10v8M9.5 10v8M14.5 10v8M19 10v8M3 21h18"/></svg><span>Members</span></a>
+    <a class="nav-i" href="#questions" data-view="questions"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg><span>Questions</span></a>
+    <div class="foot-i"><div class="avatar" id="avatar">OP</div><div class="who-is" id="whoIs"></div>
+      <button id="signOut" title="Sign out" aria-label="Sign out"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg></button></div>
+  </aside>
+  <div class="col-c">
+    <header class="top-c"><div class="crumb" id="crumb"></div><div class="top-r" id="topR"></div></header>
+    <main class="main-c" id="main"></main>
+  </div>
+</div>
+
+<script>
+// FINline operations. The operator key lives in this tab's memory only.
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const when = iso => { const m = String(iso || "").match(/^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2}))?/);
+  return m ? esc(`${Number(m[3])} ${MON[Number(m[2]) - 1]} ${m[1]}${m[4] ? `, ${m[4]}:${m[5]}` : ""}`) : "–"; };
+const msg = (text, kind = "ok") => `<div class="msg ${kind}">${esc(text)}</div>`;
+const badge = (text, kind) => `<span class="badge ${kind}">${esc(text)}</span>`;
+const DOCS = { licence: "Licence", registration: "Registration", data_protection_contact: "Data protection contact", technical_contact: "Technical contact" };
+const STAGE = { documents: "Sending documents", conformance: "Checking data", live: "Checks passed", request: "Started" };
+let key = null, staffId = "", data = null, demo = false, timer = null;
+
+async function call(method, path, body) {
+  const r = await fetch(path, { method, headers: { "Content-Type": "application/json", "X-Lender-Key": key, "X-Staff-Id": staffId },
+                                body: body ? JSON.stringify(body) : undefined });
+  const d = await r.json().catch(() => ({}));
+  if (r.status === 401 || r.status === 403) { signedOut(); throw new Error(d.detail?.message || "Not allowed."); }
+  if (!r.ok) throw new Error(d.detail?.message || "Something went wrong.");
+  return d;
+}
+function signedOut() { key = null; clearInterval(timer); $("appView").hidden = true; $("loginView").hidden = false; }
+$("loginForm").onsubmit = async ev => {
+  ev.preventDefault();
+  key = $("k").value.trim(); staffId = $("sid").value.trim();
+  try { await load(); $("k").value = ""; $("loginView").hidden = true; $("appView").hidden = false;
+    $("whoIs").innerHTML = `<b>${esc(staffId)}</b>FINline operations`;
+    $("topR").innerHTML = demo ? `<span class="pill-demo">Demo · every institution here is made up</span>` : "";
+    route(); timer = setInterval(() => load().then(() => { if (!document.querySelector("input:focus, textarea:focus")) route(); }).catch(() => {}), 5000);
+  } catch (e) { $("loginMsg").innerHTML = msg(e.message, "err"); key = null; }
+};
+$("signOut").onclick = signedOut;
+async function load() { data = await call("GET", "/v1/admin/partners"); }
+window.onhashchange = () => route();
+function page(crumb) { $("crumb").innerHTML = `FINline operations <span style="margin:0 6px;opacity:.5">/</span> <b>${esc(crumb)}</b>`; }
+function route() {
+  if (!key || !data) return;
+  const view = location.hash.slice(1) || "waiting";
+  document.querySelectorAll(".side a.nav-i").forEach(a => a.dataset.view === view ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current"));
+  ({ waiting: viewWaiting, members: viewMembers, questions: viewQuestions }[view] || viewWaiting)();
+}
+
+function docsList(d) {
+  const rows = Object.entries(d || {});
+  return rows.length ? `<dl class="docs">${rows.map(([k, v]) => `<dt>${esc(DOCS[k] || k)}</dt><dd>${esc(v)}</dd>`).join("")}</dl>` : "";
+}
+function viewWaiting() {
+  page("To switch on");
+  const m = data.metrics, ready = data.partners.filter(p => p.ready), going = data.partners.filter(p => !p.ready && !p.switched_on);
+  $("main").innerHTML = `<h1>To switch on</h1><p class="lead">The system has checked each institution's documents, data and connection. Check its licence or registration with the issuer, then switch it on. It collects its own key.</p>
+    <div class="kpis k3">
+      <div class="kpi"><span>Waiting for you</span><b>${ready.length}</b><small>Every check passed</small></div>
+      <div class="kpi"><span>Request to switched on</span><b>${m.median_days_request_to_switched_on ?? "–"}${m.median_days_request_to_switched_on != null ? " days" : ""}</b><small>Median. Today about ${m.baseline_days} days to connect to Fayda</small></div>
+      <div class="kpi"><span>Right first time</span><b>${m.completed_right_first_time != null ? Math.round(100 * m.completed_right_first_time) + "%" : "–"}</b><small>Passed every check at the first try</small></div>
+    </div>
+    <section class="card"><h2 style="margin-bottom:14px">Checks passed</h2><div id="ready">${ready.length ? ready.map(p => `<div class="q-row">
+      <div><h3>${esc(p.name)}</h3><div class="meta">${esc(p.kind_name)} · asked ${when(p.requested_at)} · checks passed ${when(p.checks_passed_at)}${p.failed_attempts ? ` · ${p.failed_attempts} failed tries` : ""}</div>
+        ${docsList(p.documents)}<dl class="docs"><dt>Connection</dt><dd>${esc(p.connection)}</dd></dl>
+        ${p.refused_reason ? msg("Sent back: " + p.refused_reason, "warn") : ""}<div id="o-${esc(p.partner_id)}"></div></div>
+      <div class="acts-c"><label class="ck"><input type="checkbox" id="ck-${esc(p.partner_id)}"> I checked the ${esc(p.documents.registration ? "registration" : "licence")} with its issuer</label>
+        <input id="note-${esc(p.partner_id)}" placeholder="Note (how you checked)" maxlength="300">
+        <button data-on="${esc(p.partner_id)}">Switch on</button>
+        <input id="why-${esc(p.partner_id)}" placeholder="What to put right" maxlength="300"><button class="plain" data-back="${esc(p.partner_id)}">Send back</button></div></div>`).join("")
+      : '<p class="empty-c">Nobody is waiting. Institutions appear here once every check has passed.</p>'}</div></section>
+    <section class="card" style="margin-top:20px"><h2 style="margin-bottom:6px">On their way</h2><p class="sub" style="margin:0 0 6px">Still sending documents or checking data. Nothing to do unless they ask.</p>
+      ${going.length ? `<div class="scroll"><table><tr><th>Institution</th><th>Kind</th><th>Asked</th><th>Where</th><th>Failed tries</th></tr>${going.map(p =>
+        `<tr><td>${esc(p.name)}</td><td>${esc(p.kind_name)}</td><td>${when(p.requested_at)}</td><td>${esc(p.stage === "live" && !p.connection ? "File passed; connector next" : STAGE[p.stage] || p.stage)}</td><td>${p.failed_attempts}</td></tr>`).join("")}</table></div>`
+        : '<p class="empty-c">None.</p>'}</section>`;
+  $("ready").onclick = async ev => {
+    const on = ev.target.closest("button[data-on]"), back = ev.target.closest("button[data-back]");
+    const pid = on?.dataset.on || back?.dataset.back;
+    if (!pid) return;
+    try {
+      if (on) await call("POST", `/v1/admin/partners/${pid}/switch-on`, { licence_checked: $("ck-" + pid).checked, note: $("note-" + pid).value });
+      else await call("POST", `/v1/admin/partners/${pid}/refuse`, { reason: $("why-" + pid).value });
+      await load(); route();
+    } catch (e) { $("o-" + pid).innerHTML = msg(e.message, "err"); }
+  };
+}
+function viewMembers() {
+  page("Members");
+  const rows = data.members;
+  $("main").innerHTML = `<h1>Members</h1><p class="lead">Institutions that ask and answer. Switching one off stops its keys at once; a new key replaces every old one, for a key that may have been seen by someone else.</p>
+    <section class="card"><div class="scroll"><table><tr><th>Member</th><th>Kind</th><th>Switched on</th><th>By</th><th>Status</th><th></th></tr>${rows.length ? rows.map(m =>
+      `<tr><td><b>${esc(m.name)}</b><br><span class="muted mono" style="font-size:.8rem">${esc(m.lender_id)}</span></td><td>${esc(m.kind)}</td><td>${when(m.switched_on_at)}</td><td>${esc(m.switched_on_by)}</td>
+       <td>${m.switched_off_at ? badge("switched off", "bad") + `<br><span class="muted" style="font-size:.8rem">${esc(m.switched_off_reason)}</span>` : badge("on", "good")}</td>
+       <td class="n">${m.switched_off_at ? "" : `<div class="row" style="justify-content:flex-end"><button class="sm plain" data-key="${esc(m.lender_id)}">New key</button>
+         <input data-reason="${esc(m.lender_id)}" placeholder="Why switch off" style="width:150px"><button class="sm plain" data-off="${esc(m.lender_id)}">Switch off</button></div>`}</td></tr>`).join("")
+      : '<tr><td colspan="6" class="muted">No members switched on yet. Built-in demo lenders are not listed.</td></tr>'}</table></div><div id="mOut"></div></section>`;
+  $("main").onclick = async ev => {
+    const k = ev.target.closest("button[data-key]"), off = ev.target.closest("button[data-off]");
+    if (!k && !off) return;
+    try {
+      if (k) await call("POST", `/v1/admin/members/${encodeURIComponent(k.dataset.key)}/new-key`);
+      else await call("POST", `/v1/admin/members/${encodeURIComponent(off.dataset.off)}/off`, { reason: document.querySelector(`input[data-reason="${CSS.escape(off.dataset.off)}"]`).value });
+      await load(); route();
+      if (k) $("mOut").innerHTML = msg("Every old key is off. The member collects its new key once, from its own connection page.");
+    } catch (e) { $("mOut").innerHTML = msg(e.message, "err"); }
+  };
+}
+function viewQuestions() {
+  page("Questions");
+  const qs = data.open_questions;
+  $("main").innerHTML = `<h1>Questions</h1><p class="lead">Questions the guide could not answer at once. Answers reach the institution on its connection page.</p>
+    <section class="card">${qs.length ? qs.map(q => `<div class="q-row"><div><h3>${esc(q.question)}</h3><div class="meta">Asked ${when(q.asked_at)}</div></div>
+      <div class="acts-c"><input data-ans="${esc(q.id)}" placeholder="Your answer" maxlength="300"><button data-q="${esc(q.id)}">Answer</button></div></div>`).join("")
+      : '<p class="empty-c">No open questions.</p>'}<div id="qOut"></div></section>`;
+  $("main").onclick = async ev => {
+    const b = ev.target.closest("button[data-q]");
+    if (!b) return;
+    try { await call("POST", `/v1/admin/questions/${encodeURIComponent(b.dataset.q)}/answer`, { reason: document.querySelector(`input[data-ans="${CSS.escape(b.dataset.q)}"]`).value });
+      await load(); route(); } catch (e) { $("qOut").innerHTML = msg(e.message, "err"); }
+  };
+}
+
+(async () => {
+  const accounts = await fetch("/demo/console-accounts").then(r => r.ok ? r.json() : []).catch(() => []);
+  demo = accounts.length > 0;
+  if (demo) {
+    $("demoKey").innerHTML = `<div class="demo-acc"><p>Demo only: a made-up operator key.</p><button type="button" id="useDemo">demo-key-ops<span>operator</span></button></div>`;
+    $("useDemo").onclick = () => { $("k").value = "demo-key-ops"; $("sid").value = $("sid").value || "ops-demo"; };
+  }
+  signedOut();
+})();
+</script>
+</body>
+</html>

@@ -29,10 +29,11 @@ from . import consent_record, deadlines, importer, jose, limits
 from .calibration import Calibrations
 from .cases import CaseTracker
 from .config import ROLES, Settings
-from .connectors import CsvLender, InMemoryLender, LenderConnector
+from .connectors import CsvLender, HttpLender, InMemoryLender, LenderConnector
 from .esignet import ESignet, ESignetError, SignIns
 from .consent import MIN_AUDIT_KEEP_DAYS, ConsentStore
 from .identity import IdentityProvider, KeyRing, MockFayda, valid_fin
+from .models import Loan
 from .onboarding import Onboarding
 from .pilot import PilotLog
 from .score import band_evidence, load_model
@@ -268,7 +269,16 @@ class FileCheck(BaseModel):
 
 class PartnerLive(BaseModel):
     url: str = Field(min_length=8, max_length=300)
-    api_key: str = Field(min_length=1, max_length=300)   # used for this check only, never stored
+    api_key: str = Field(min_length=1, max_length=300)   # the key FINline sends to the connection; kept sealed once it passes
+
+
+class SwitchOn(BaseModel):
+    licence_checked: bool        # a person at FINline checked the licence or registration with its issuer
+    note: str = Field(default="", max_length=300)
+
+
+class Reason(BaseModel):
+    reason: str = Field(min_length=3, max_length=300)
 
 
 class PartnerQuestion(BaseModel):
@@ -402,7 +412,7 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
         raise ValueError(f"Unknown role in lender keys: {sorted(bad_roles)}. Use one of: {', '.join(ROLES)}.")
     gateway = _hash_key(ussd_key) if ussd_key else None
     cases = CaseTracker(store.db)
-    onboarding = Onboarding(store.db)
+    onboarding = Onboarding(store.db, secret=keyring.secret)
     # The phone menu keeps one thing per gateway session: how many of its keys chose the language, so the rest of
     # the session (the gateway sends every key pressed so far) is read from the right place. No personal data.
     store.db.execute("CREATE TABLE IF NOT EXISTS menu_sessions (session_id TEXT PRIMARY KEY, skip INTEGER NOT NULL, at TEXT NOT NULL)")
@@ -441,11 +451,36 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
         if not issuer_pem:
             log.warning("Signed records use a key derived from the secret. Set FINLINE_ISSUER_KEY to an Ed25519 key.")
 
-    app = FastAPI(title="FINline", version="0.21.0")
+    # Members FINline staff switched on (onboarding.switch_on) answer through their checked connection. Every server
+    # process reads them from the database and catches up when one is switched on or off.
+    built_in = set(service.lenders)
+    synced: dict = {"version": None, "ids": set()}
+
+    def sync_members() -> None:
+        version = onboarding.members_version()
+        if version == synced["version"]:
+            return
+        live = {m["lender_id"]: m for m in onboarding.members(with_keys=True) if not m["switched_off_at"]}
+        lenders = {k: v for k, v in service.lenders.items() if k not in synced["ids"] or k in live}
+        for lender_id, m in live.items():
+            if lender_id not in built_in:
+                lenders[lender_id] = HttpLender(lender_id, m["name"], m["base_url"], m["connection_key"])
+        service.lenders = lenders          # one assignment, so a check reading the old list is not disturbed
+        synced["version"], synced["ids"] = version, set(live) - built_in
+
+    sync_members()
+
+    app = FastAPI(title="FINline", version="0.22.0")
     app.state.service, app.state.pilot, app.state.identity, app.state.demo = service, pilot, identity, demo
     app.state.cases, app.state.onboarding, app.state.sessions = cases, onboarding, sessions
     app.state.staff = staff
     app.state.records, app.state.calibrations, app.state.sign_ins = records, calibrations, sign_ins
+
+    @app.middleware("http")
+    async def members_up_to_date(request: Request, call_next):
+        if request.url.path.startswith(("/v1/", "/ussd")):
+            sync_members()
+        return await call_next(request)
 
     @app.middleware("http")
     async def safety_headers(request: Request, call_next):
@@ -456,7 +491,7 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
         path = request.url.path
         if path.startswith(("/v1/", "/ussd", "/demo/")):
             response.headers.setdefault("Cache-Control", "no-store")   # answers carry personal data
-        if path in ("/", "/lender", "/me", "/connect"):
+        if path in ("/", "/lender", "/me", "/connect", "/operator"):
             response.headers.setdefault("Content-Security-Policy", PAGE_POLICY)
         return response
 
@@ -469,7 +504,8 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
         return HTTPException(status, {"code": exc.code, "message": exc.message})
 
     def _who(x_lender_key: str) -> tuple[str, str]:
-        entry = keys.get(_hash_key(x_lender_key))
+        hashed = _hash_key(x_lender_key)
+        entry = keys.get(hashed) or (onboarding.key_owner(hashed) if x_lender_key else None)
         if entry is None:
             raise HTTPException(401, {"code": "bad_key", "message": "Unknown lender key."})
         lender_id, _, role = entry.partition(":")
@@ -669,10 +705,15 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
 
     @app.get("/v1/lender/billing/{month}")
     def billing_statement(month: str, lender_id: str = Depends(manager)) -> dict:
-        from .billing import statement
+        """A lender's monthly statement: what it owes for its checks, and what it earned by answering."""
+        from .billing import statement, terms
+        if not (len(month) == 7 and month[4] == "-" and month[:4].isdigit() and month[5:].isdigit() and 1 <= int(month[5:]) <= 12):
+            raise HTTPException(400, {"code": "bad_month", "message": "Give the month as YYYY-MM."})
         full = statement(store, month)
-        mine = full["lenders"].get(lender_id, {"checks_made": 0, "fees_owed": 0.0, "checks_answered": 0, "earned": 0.0, "net_to_pay": 0.0})
-        return {"month": month, "lender_id": lender_id, **mine}
+        mine = full["lenders"].get(lender_id, {"checks_made": 0, "fees_owed": 0.0, "checks_answered": 0, "asked": 0,
+                                               "answered_in_time": 0, "answer_rate": None, "earns_share": True,
+                                               "earned": 0.0, "withheld": 0.0, "net_to_pay": 0.0})
+        return {"month": month, "lender_id": lender_id, "currency": full["currency"], **mine, "terms": terms()}
 
     @app.get("/v1/admin/quality")
     def quality(lender_id: str = Depends(manager)) -> dict:
@@ -880,6 +921,57 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
             "lender_names": service.lender_names({l.lender_id for l in loans} | {h["lender_id"] for h in looked}
                                                  | {d["lender_id"] for d in decisions}),
         }
+
+    @app.get("/v1/me/report")
+    def me_report(fin: str = Depends(person), language: str = "en") -> dict:
+        """The person's own credit report: everything a lender could see, who looked, every consent, dispute and
+        complaint, and their rights. The right of access the National Bank's draft 2026-2030 strategy names for a
+        credit bureau (action 14). Fetched live from the lenders; FINline keeps no copy of the loans in it."""
+        from .i18n import show_when, t
+        made = datetime.now(timezone.utc)
+        record = me_record(fin, language)
+        today = date.today()
+        loans = []
+        for d in record["loans"]:
+            l = Loan.from_dict(d)
+            due = [i for i in l.instalments if i.is_due(today)]
+            loans.append({"lender_id": l.lender_id, "loan_id": l.loan_id, "role": l.role, "status": l.status,
+                          "group_id": l.group_id, "principal": l.principal, "balance": l.balance,
+                          "opened": d["opened"], "opened_shown": d["opened_shown"],
+                          "open_now": l.is_open(today), "repaid_in_full": l.repaid_in_full(today),
+                          "instalments": len(l.instalments), "due_so_far": len(due),
+                          "paid_on_time": sum(1 for i in due if i.paid is not None and i.on_time(today)),
+                          "paid_late": sum(1 for i in due if i.paid is not None and not i.on_time(today)),
+                          "unpaid_overdue": sum(1 for i in due if i.paid is None or i.paid > today),
+                          "longest_delay_days": l.worst_delay(today), "overdue_days_now": l.currently_overdue_days(today)})
+        disputes = store.disputes_for_person(service._keys(fin))
+        for x in disputes:
+            x["shown"], x["answer_due_shown"] = show_when(x["ts"], language), show_when(x["answer_due"], language)
+        names = dict(record["lender_names"])
+        names.update(service.lender_names({x["lender_id"] for x in disputes}))
+        out = {
+            "report": "finline-person-report/1",
+            "made_at": made.isoformat(), "made_at_shown": show_when(made.isoformat(), language),
+            "title": t("app.report_title", language),
+            "fetched": t("app.report_fetched", language, when=show_when(made.isoformat(), language) or ""),
+            "not_a_credential": t("app.report_not_credential", language),
+            "score": {k: record[k] for k in ("usable", "score", "band", "band_label", "note", "reasons", "model")},
+            "loans": loans,
+            "loans_open_now": sum(1 for l in loans if l["open_now"] and l["role"] == "borrower"),
+            "who_has_looked": record["who_has_looked"], "decisions": record["decisions"],
+            "consents": me_consents(fin, language),
+            "disputes": disputes,
+            "complaints": cases.for_person(service._key(fin)),
+            "protections": {k: record[k] for k in ("locked", "unlocks_at", "unlocks_at_shown", "fraud_alert_until",
+                                                   "fraud_alert_until_shown")},
+            "rights": [t(f"app.right_{k}", language) for k in ("see", "dispute", "withdraw", "lock", "review", "complain")],
+            "lender_names": names,
+        }
+        for c in out["consents"]:
+            c.pop("demo_code", None)
+        out["digest"] = hashlib.sha256(json.dumps(out, sort_keys=True, default=str).encode()).hexdigest()
+        store.log("report_viewed", fin_key=service._key(fin))
+        return out
 
     @app.get("/v1/me/summary")
     def me_summary(fin: str = Depends(person), language: str = "en") -> dict:
@@ -1315,6 +1407,62 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
     def partner_live_check(pid: str, body: PartnerLive) -> dict:
         """Call the lender's own HTTPS address for the five test people and check every answer."""
         return _partner_call(lambda: onboarding.run_live_check(pid, body.url, body.api_key, allow_local=demo))
+
+    @app.post("/v1/partners/{pid}/key")
+    def partner_collect_key(pid: str) -> dict:
+        """The member's first manager key, shown once."""
+        out = _partner_call(onboarding.collect_key, pid)
+        store.log("member_key_collected", lender_id=out["lender_id"], detail={"partner": pid})
+        return out
+
+    # ---- FINline's own staff: switch lenders on, handle the exceptions ------------------
+    @app.get("/v1/admin/partners")
+    def admin_partners(staff_id: str = Depends(operator)) -> dict:
+        return {"partners": onboarding.waiting(), "members": onboarding.members(),
+                "open_questions": onboarding.open_questions(), "metrics": onboarding.metrics()}
+
+    @app.post("/v1/admin/partners/{pid}/switch-on")
+    def admin_switch_on(pid: str, body: SwitchOn, staff_id: str = Depends(operator),
+                        x_staff_id: str = Header(default="")) -> dict:
+        if not body.licence_checked:
+            raise HTTPException(400, {"code": "licence_not_checked",
+                                      "message": "Check the licence or registration with its issuer first."})
+        by = x_staff_id.strip()[:60] or staff_id
+        out = _partner_call(lambda: onboarding.switch_on(pid, by, set(service.lenders)))
+        sync_members()
+        store.log("member_switched_on", lender_id=out["lender_id"],
+                  detail={"partner": pid, "by": by, "licence_checked": True, "note": body.note.strip()})
+        return out
+
+    @app.post("/v1/admin/partners/{pid}/refuse")
+    def admin_refuse(pid: str, body: Reason, staff_id: str = Depends(operator), x_staff_id: str = Header(default="")) -> dict:
+        out = _partner_call(onboarding.refuse, pid, body.reason)
+        store.log("member_refused", detail={"partner": pid, "by": x_staff_id.strip()[:60] or staff_id, "reason": body.reason})
+        return out
+
+    @app.post("/v1/admin/members/{member_id}/off")
+    def admin_switch_off(member_id: str, body: Reason, staff_id: str = Depends(operator),
+                         x_staff_id: str = Header(default="")) -> dict:
+        out = _partner_call(onboarding.switch_off, member_id, body.reason)
+        sync_members()
+        store.log("member_switched_off", lender_id=member_id,
+                  detail={"by": x_staff_id.strip()[:60] or staff_id, "reason": body.reason})
+        return out
+
+    @app.post("/v1/admin/members/{member_id}/new-key")
+    def admin_new_key(member_id: str, staff_id: str = Depends(operator), x_staff_id: str = Header(default="")) -> dict:
+        out = _partner_call(onboarding.new_key, member_id)
+        store.log("member_new_key", lender_id=member_id, detail={"by": x_staff_id.strip()[:60] or staff_id})
+        return out
+
+    @app.post("/v1/admin/questions/{qid}/answer")
+    def admin_answer(qid: str, body: Reason, staff_id: str = Depends(operator)) -> dict:
+        _partner_call(onboarding.answer, qid, body.reason)
+        return {"question_id": qid, "answered": True}
+
+    @app.get("/operator")
+    def operator_page() -> FileResponse:
+        return FileResponse(WEB / "operator.html")
 
     @app.post("/demo/lender-api/records")
     def demo_lender_api(body: OtpRequest, authorization: str = Header(default="")) -> dict:

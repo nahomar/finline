@@ -364,6 +364,21 @@ class ConsentStore:
         r = self.db.execute("SELECT until FROM fraud_alerts WHERE fin_key = ?", (fin_key,)).fetchone()
         return r["until"] if r and r["until"] > now().isoformat() else None
 
+    def disputes_for_person(self, fin_keys: list[str]) -> list[dict]:
+        """The person's own disputes, newest first, with the lender's answer and the answer-by date."""
+        if not fin_keys:
+            return []
+        rows = self.db.execute(
+            f"SELECT id, ts, lender_id, loan_id, reason, message, status, answer, answered_at FROM disputes "
+            f"WHERE fin_key IN ({', '.join('?' * len(fin_keys))}) ORDER BY ts DESC", tuple(fin_keys)).fetchall()
+        out = []
+        for r in rows:
+            d = dict(r)
+            d["answer_due"] = deadlines.answer_by(r["ts"], "record_dispute").isoformat()
+            d["overdue"] = r["status"] == "open" and now().date().isoformat() > d["answer_due"]
+            out.append(d)
+        return out
+
     def disputes_for_lender(self, lender_id: str) -> list[dict]:
         rows = self.db.execute(
             "SELECT id, ts, loan_id, reason, message, status, answer, answered_at FROM disputes WHERE lender_id = ? ORDER BY ts",

@@ -3342,7 +3342,7 @@ def test_a_sacco_connects_with_its_cooperative_registration_and_its_own_sheet(cl
     assert all("National Bank of Ethiopia" in kinds[k]["what"] for k in ("bank", "microfinance", "leasing"))
     assert "National Bank" not in kinds["sacco"]["what"]
     p = client.post("/v1/partners", json={"name": "Example SACCO (made up)", "kind": "sacco"}).json()
-    assert p["kind"] == "sacco" and p["next_step"].startswith("Send: registration (from the cooperative authority")
+    assert p["kind"] == "sacco" and p["next_step"].startswith("Send: your registration (from the cooperative authority")
     pid, contacts = p["partner_id"], {"data_protection_contact": "a@example.et", "technical_contact": "b@example.et"}
     first = client.post(f"/v1/partners/{pid}/documents", json={"documents": {"licence": "x", **contacts}}).json()
     assert first["accepted"] is False and first["missing"] == ["registration"]
@@ -3408,3 +3408,140 @@ def test_a_first_time_caller_chooses_a_language_then_agrees_in_the_same_session(
     assert client.get(r["consent_record"], headers=B).json()["status"] == "active"
     other = {**s, "sessionId": "next-day"}                                                                # a later call: no language step
     assert client.post("/ussd", json={**other, "text": ""}).json()["reply"].startswith("CON")
+
+
+# ---------------------------------------------------------------- switching a new lender on
+OPS = {"X-Lender-Key": "demo-key-ops", "X-Staff-Id": "ops-1"}
+
+
+def _passed_partner(client, monkeypatch, name="Example Microfinance S.C.", kind="microfinance"):
+    """An institution whose documents, file and connector address have all passed."""
+    from finline import onboarding as onb
+    monkeypatch.setattr(onb, "check_live", lambda url, key, **kw: {"passed": True, "people": 5, "problems": []})
+    pid = client.post("/v1/partners", json={"name": name, "kind": kind}).json()["partner_id"]
+    client.post(f"/v1/partners/{pid}/documents", json={"documents": {
+        "licence": "MFI/123/2026 (made up)", "data_protection_contact": "privacy@example.et", "technical_contact": "it@example.et"}})
+    after_file = client.post(f"/v1/partners/{pid}/conformance", json={"file_text": GOOD_FILE}).json()
+    assert after_file["live"] and not after_file["connection"] and "connector" in after_file["next_step"]
+    done = client.post(f"/v1/partners/{pid}/live-check", json={"url": "https://records.example.et/finline", "api_key": "conn-key-1"}).json()
+    assert done["connection"] == "https://records.example.et/finline" and "staff check your licence" in done["next_step"]
+    return pid
+
+
+def test_staff_switch_a_lender_on_and_it_collects_its_own_key_once(client, monkeypatch):
+    from finline.connectors import HttpLender
+    pid = _passed_partner(client, monkeypatch)
+    assert client.get("/v1/admin/partners", headers=B).status_code == 403                 # a lender is not FINline staff
+    row = next(p for p in client.get("/v1/admin/partners", headers=OPS).json()["partners"] if p["partner_id"] == pid)
+    assert row["ready"] and row["documents"]["licence"].startswith("MFI/123") and row["kind"] == "microfinance"
+    assert client.post(f"/v1/partners/{pid}/key").status_code == 400                       # nothing to collect yet
+    refused = client.post(f"/v1/admin/partners/{pid}/refuse", headers=OPS, json={"reason": "The licence number is not on the National Bank's list."}).json()
+    assert "could not switch you on" in refused["next_step"] and not refused["switched_on"]
+    assert client.post(f"/v1/admin/partners/{pid}/switch-on", headers=OPS, json={"licence_checked": False}).status_code == 400
+    on = client.post(f"/v1/admin/partners/{pid}/switch-on", headers=OPS, json={"licence_checked": True, "note": "Called the issuer"}).json()
+    assert on["switched_on"] and on["lender_id"] == "example-microfinance-s-c" and on["key_waiting"] and not on["refused_reason"]
+    connector = client.app.state.service.lenders["example-microfinance-s-c"]
+    assert isinstance(connector, HttpLender) and connector.name == "Example Microfinance S.C."
+    assert client.post(f"/v1/admin/partners/{pid}/switch-on", headers=OPS, json={"licence_checked": True}).status_code == 400
+    key = client.post(f"/v1/partners/{pid}/key").json()
+    assert key["api_key"].startswith("fl-live-") and key["role"] == "manager"
+    assert client.post(f"/v1/partners/{pid}/key").status_code == 400                       # shown once
+    mine = {"X-Lender-Key": key["api_key"]}
+    assert client.post("/v1/console/team", headers=mine, json={"username": "manager@example", "name": "First Manager",
+                                                               "role": "manager", "password": "a-long-made-up-pass"}).status_code == 200
+    asked = client.post("/v1/consents", headers=mine, json={"fin": FIN, "purpose": "Loan application"})
+    assert asked.status_code == 200                                                         # a member asks because it answers
+    events = [r["event"] for r in client.app.state.service.store.db.execute("SELECT event FROM audit")]
+    assert {"member_refused", "member_switched_on", "member_key_collected"} <= set(events)
+    # a stolen key: FINline switches every key off and leaves a new one to collect
+    assert client.post("/v1/admin/members/example-microfinance-s-c/new-key", headers=OPS).json()["key_waiting"]
+    assert client.post("/v1/consents", headers=mine, json={"fin": FIN, "purpose": "Loan application"}).status_code == 401
+    fresh = {"X-Lender-Key": client.post(f"/v1/partners/{pid}/key").json()["api_key"]}
+    assert client.get("/v1/lender/requests", headers=fresh).status_code == 200
+    off = client.post("/v1/admin/members/example-microfinance-s-c/off", headers=OPS, json={"reason": "Licence withdrawn"}).json()
+    assert off["switched_off"] and "example-microfinance-s-c" not in client.app.state.service.lenders
+    assert client.get("/v1/lender/requests", headers=fresh).status_code == 401
+    assert "demo-lender" not in str(client.get("/v1/admin/partners", headers=OPS).json()["members"])   # no keys in lists
+    m = client.get("/v1/admin/partners", headers=OPS).json()["metrics"]
+    assert m["median_days_request_to_switched_on"] is not None
+
+
+def test_a_member_switched_on_by_one_server_is_known_to_every_server(tmp_path, monkeypatch):
+    db = str(tmp_path / "finline.db")
+    one = TestClient(create_app(demo=True, secret="shared-secret", db_path=db))
+    two = TestClient(create_app(demo=True, secret="shared-secret", db_path=db))
+    pid = _passed_partner(one, monkeypatch, name="Bank Z", kind="bank")
+    one.post(f"/v1/partners/{pid}/switch-on", headers=OPS)                                    # wrong address: not a route
+    one.post(f"/v1/admin/partners/{pid}/switch-on", headers=OPS, json={"licence_checked": True})
+    key = {"X-Lender-Key": one.post(f"/v1/partners/{pid}/key").json()["api_key"]}
+    assert two.get("/v1/lender/requests", headers=key).status_code == 200                    # the other server knows the key
+    assert "bank-z" in two.app.state.service.lenders                                         # and asks the new member
+    three = TestClient(create_app(demo=True, secret="shared-secret", db_path=db))            # a restart keeps it
+    assert "bank-z" in three.app.state.service.lenders
+    one.post("/v1/admin/members/bank-z/off", headers=OPS, json={"reason": "Asked to leave"})
+    assert two.get("/v1/lender/requests", headers=key).status_code == 401 and "bank-z" not in two.app.state.service.lenders
+
+
+def test_a_lender_id_never_clashes():
+    from finline.onboarding import lender_id_for
+    assert lender_id_for("Bank B", {"bank-b"}) == "bank-b-2"
+    assert lender_id_for("Service", set()) == "service-2" and lender_id_for("!!!", set()) == "lender"
+    assert lender_id_for("የኢትዮጵያ ባንክ Ethio Bank", set()) == "ethio-bank"
+
+
+# ---------------------------------------------------------------- prices and the 80% bar
+def test_a_check_costs_half_a_percent_of_the_loan_between_10_and_1000_birr():
+    from finline.billing import price_for
+    assert price_for(2_000) == 10.0 and price_for(10_000) == 50.0 and price_for(200_000) == 1000.0
+    assert price_for(500) == 10.0 and price_for(5_000_000) == 1000.0 and price_for(15_000) == 75.0
+    assert price_for(None) == 1000.0                     # leaving out the loan size never pays less
+
+
+def test_an_answering_lender_earns_its_share_only_above_80_percent_answered(svc):
+    from finline.billing import statement
+    s, identity = svc
+    store = s.store
+    month = datetime.now(timezone.utc).strftime("%Y-%m")
+    for n in range(10):   # lender-c answered 7 of the 10 questions sent to it; lender-a answered every one
+        store.log("check", lender_id="lender-b", detail={
+            "price": 50.0, "answered_by": ["lender-a"] + (["lender-c"] if n < 7 else []),
+            "answer_ms": {"lender-a": 40, **({"lender-c": 90} if n < 7 else {})},
+            "lenders_failed": [] if n < 7 else ["lender-c"]})
+    st = statement(store, month)
+    a, b, cc = st["lenders"]["lender-a"], st["lenders"]["lender-b"], st["lenders"]["lender-c"]
+    assert b["checks_made"] == 10 and b["fees_owed"] == 500.0
+    assert a["answer_rate"] == 1.0 and a["earns_share"] and a["earned"] == round(3 * 20.0 + 7 * 10.0, 2)
+    assert cc["answer_rate"] == 0.7 and not cc["earns_share"] and cc["earned"] == 0.0 and cc["withheld"] == 70.0
+    assert st["withheld_below_answer_bar"] == 70.0 and st["kept_by_the_service"] == 500.0 - 130.0
+    assert b["net_to_pay"] == 500.0 and a["net_to_pay"] == -130.0
+
+
+# ---------------------------------------------------------------- the person's own credit report
+def _me(client, fin=FIN):
+    otp = client.post("/v1/me/otp", json={"fin": fin}).json()
+    token = client.post("/v1/me/session", json={"fin": fin, "txn_id": otp["txn_id"], "code": otp["demo_code"]}).json()["token"]
+    return {"Authorization": f"Bearer {token}"}
+
+
+def test_a_person_gets_their_whole_credit_report_with_disputes_and_rights(client):
+    r = client.post("/v1/consents", headers=B, json={"fin": "100000000002", "purpose": "Loan application"}).json()
+    client.post(f"/v1/consents/{r['consent_id']}/confirm", json={"fin": "100000000002", "code": r["demo_code"]})
+    client.post("/v1/checks", headers=B, json={"fin": "100000000002", "consent_id": r["consent_id"], "amount_requested": 5000})
+    me = _me(client, "100000000002")
+    loan_id = client.get("/v1/me/record", headers=me).json()["loans"][0]["loan_id"]
+    client.post("/v1/me/disputes", headers=me, json={"lender_id": "lender-a", "loan_id": loan_id, "message": "I paid this on time.",
+                                                    "reason": "paid_on_time"})
+    rep = client.get("/v1/me/report", headers=me).json()
+    assert rep["report"] == "finline-person-report/1" and "no copy" in rep["fetched"] and len(rep["digest"]) == 64
+    assert rep["score"]["usable"] and rep["loans"] and rep["loans_open_now"] >= 1
+    first = rep["loans"][0]
+    assert first["due_so_far"] == first["paid_on_time"] + first["paid_late"] + first["unpaid_overdue"]
+    assert [d["status"] for d in rep["disputes"]] == ["open"] and rep["disputes"][0]["answer_due"]
+    assert rep["lender_names"]["lender-a"] == "Digital Lender A" and rep["lender_names"]["lender-b"] == "Bank B"
+    assert any(h["event"] == "check" and h["lender_id"] == "lender-b" for h in rep["who_has_looked"])
+    assert any(c["lender_id"] == "lender-b" for c in rep["consents"]) and all("demo_code" not in c for c in rep["consents"])
+    assert len(rep["rights"]) == 6 and "5 working days" in rep["rights"][1]
+    assert "100000000002" not in str(rep)                                   # never the Fayda number
+    am = client.get("/v1/me/report?language=am", headers=me).json()
+    assert am["title"] == "የብድር ሪፖርቴ"
+    assert client.get("/v1/me/report").status_code == 401
