@@ -4040,3 +4040,17 @@ def test_the_score_is_fitted_on_lenders_past_loans_and_tested_on_later_ones(tmp_
     assert model.name == "scorecard-lenders"
     with pytest.raises(ValueError):
         fit_lenders.run([str(path)], test_from=date(2000, 1, 1))                           # nothing before: too few to fit
+
+
+def test_the_fayda_connection_check_times_each_step_and_hides_the_number():
+    from finline import fayda_check
+    fake = FakeFayda()
+    fayda = fayda_platform(fake)
+    report = fayda_check.run(FIN, fayda=fayda, code="246810", repeat=2)
+    steps = {s["step"]: s for s in report["steps"]}
+    assert steps["otp_request#1"]["ok"] and steps["otp_verify#2"]["accepted"] is True
+    assert report["times_ms"]["otp_request"]["calls"] == 2 and report["fin"].endswith("0001")
+    assert FIN not in json.dumps(report) and "csecret" not in json.dumps(report)
+    assert report["ok"] is False and report["errors"] == ["not_configured"]                 # eSignet not set here
+    bad = fayda_check.run(FIN, fayda=fayda, code="000000")
+    assert next(s for s in bad["steps"] if s["step"] == "otp_verify#1")["accepted"] is False
