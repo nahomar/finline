@@ -23,6 +23,7 @@ from pathlib import Path
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from pydantic import AwareDatetime, BaseModel, Field
+from typing import Literal
 
 from . import credentials as vc
 from . import consent_record, deadlines, importer, jose, limits
@@ -98,6 +99,10 @@ class DirectoryRequest(BaseModel):
 
 class DecisionRequest(BaseModel):
     approved: bool
+    # The lender's own check at the National Bank's Credit Reference System, which every loan needs (CRB/02/2019
+    # Art. 8.1): only whether the applicant has a record there. Never its contents, never shown to another lender,
+    # never in the score. It measures the pilot's aim: loans for people with no bureau record.
+    bureau: Literal["no_record", "has_record", "not_checked"] | None = None
 
 
 class StaffLogin(BaseModel):
@@ -272,6 +277,13 @@ class PartnerLive(BaseModel):
     api_key: str = Field(min_length=1, max_length=300)   # the key FINline sends to the connection; kept sealed once it passes
 
 
+class LimitRules(BaseModel):
+    starter: float
+    weak: float
+    fair: float
+    strong: float
+
+
 class SwitchOn(BaseModel):
     licence_checked: bool        # a person at FINline checked the licence or registration with its issuer
     note: str = Field(default="", max_length=300)
@@ -413,6 +425,7 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
     gateway = _hash_key(ussd_key) if ussd_key else None
     cases = CaseTracker(store.db)
     onboarding = Onboarding(store.db, secret=keyring.secret)
+    lender_limits = limits.LenderLimits(store.db)     # each lender's own starter amount and step-ups
     # The phone menu keeps one thing per gateway session: how many of its keys chose the language, so the rest of
     # the session (the gateway sends every key pressed so far) is read from the right place. No personal data.
     store.db.execute("CREATE TABLE IF NOT EXISTS menu_sessions (session_id TEXT PRIMARY KEY, skip INTEGER NOT NULL, at TEXT NOT NULL)")
@@ -673,7 +686,7 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
                           "record": f"/v1/consents/{consent.id}/record"}
         months = body.term_months
         out["default_rate"] = calibrations.default_rate(lender_id, used_model, out["score"], out["band"])
-        out["suggested_limit"] = limits.suggest(out["usable"], out["band"], out["largest_loan_repaid"],
+        out["suggested_limit"] = lender_limits.suggest_for(lender_id, out["usable"], out["band"], out["largest_loan_repaid"],
                                                 affordable_instalment=body.affordable_monthly_instalment, months=months)
         out["learning_approval"] = None
         if out["band"] == "weak" and pilot.pick_for_learning(service._key(body.fin), lender_id, body.consent_id):
@@ -687,7 +700,7 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
         """Tell the service what you decided. If you refused, send the person the notice that comes back."""
         from .i18n import refusal_notice, sms_parts
         try:
-            d = service.record_decision(consent_id, lender_id, body.approved)
+            d = service.record_decision(consent_id, lender_id, body.approved, bureau=body.bureau)
         except FinlineError as exc:
             raise fail(exc)
         out = {"consent_id": consent_id, "approved": d["approved"], "notice": None}
@@ -714,6 +727,25 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
                                                "answered_in_time": 0, "answer_rate": None, "earns_share": True,
                                                "earned": 0.0, "withheld": 0.0, "net_to_pay": 0.0})
         return {"month": month, "lender_id": lender_id, "currency": full["currency"], **mine, "terms": terms()}
+
+    @app.get("/v1/lender/inclusion")
+    def lender_inclusion(lender_id: str = Depends(lender), days: int = 90) -> dict:
+        """Of this lender's decisions, how many were for people with no record at the National Bank's bureau."""
+        return service.inclusion(lender_id, max(1, min(days, 366)))
+
+    @app.get("/v1/lender/limits")
+    def get_limits(lender_id: str = Depends(lender)) -> dict:
+        """The numbers behind this lender's suggested first limits."""
+        return lender_limits.get(lender_id)
+
+    @app.put("/v1/lender/limits")
+    def put_limits(body: LimitRules, lender_id: str = Depends(manager), member: dict | None = Depends(console_staff)) -> dict:
+        try:
+            out = lender_limits.set(lender_id, body.starter, body.weak, body.fair, body.strong, by=(member or {}).get("staff_id"))
+        except ValueError as exc:
+            raise HTTPException(400, {"code": "bad_limits", "message": str(exc)})
+        store.log("limits_set", lender_id=lender_id, detail={k: out[k] for k in ("starter", "weak", "fair", "strong")})
+        return out
 
     @app.get("/v1/admin/quality")
     def quality(lender_id: str = Depends(manager)) -> dict:
@@ -1225,7 +1257,7 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
         every request the Fayda number it matched to the caller's phone. Outside demo mode the
         menu stays off until FINLINE_USSD_KEY is set. Of the session only its id is kept, for an hour, with
         the number of keys that chose the language."""
-        from .i18n import fit_screen, show_date, show_when, t
+        from .i18n import fit_screen, screen_limit, show_date, show_when, t
         if gateway is None and not demo:
             raise HTTPException(503, {"code": "menu_off", "message": "The phone menu is not connected to a telecom operator."})
         if gateway is not None and not hmac.compare_digest(_hash_key(x_gateway_key), gateway):
@@ -1265,7 +1297,8 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
         pending = store.pending_for(key)
         if not steps:
             if not pending:
-                return {"reply": "CON " + t("menu.title", lang) + "\n" + t("menu.no_request", lang) + "\n" + t("menu.language_option", lang)}
+                return {"reply": "CON " + t("menu.title", lang) + "\n" + t("menu.no_request", lang) + "\n"
+                        + t("menu.consents_option", lang) + "\n" + t("menu.language_option", lang)}
             c = pending[0]
             if c.kind == "alerts":
                 months = max(1, round((c.expires_at - c.created_at).days / 30))
@@ -1295,6 +1328,28 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
                 key = {"identity_failed": "menu.try_later", "too_many": "menu.too_many"}.get(exc.code, "menu.bad_code")
                 return {"reply": "END " + t(key, lang)}
             return {"reply": "END " + t("menu.unlock_wait", lang, when=show_when(at, lang))}
+        if choice == "6":   # withdraw a consent: no code needed, since it only takes access away
+            active = [x for x in service.my_consents(fin) if x["status"] == "active"][:5]
+            if not active:
+                return {"reply": "END " + t("menu.no_consents", lang)}
+            if len(steps) == 1:
+                head = t("menu.withdraw_pick", lang)
+                names = [x["lender"] for x in active]
+                keep = max(len(n) for n in names)
+                screen = lambda: "\n".join([head] + [f"{i}. {n if len(n) <= keep else n[:keep].rstrip() + '...'}"
+                                                     for i, n in enumerate(names, 1)])
+                while len(screen()) > screen_limit(screen()) and keep > 4:
+                    keep -= 1
+                return {"reply": "CON " + screen()}
+            if not (steps[1].isdigit() and 1 <= int(steps[1]) <= len(active)):
+                return {"reply": "END " + t("menu.bad_choice", lang)}
+            picked = active[int(steps[1]) - 1]
+            if len(steps) == 2:
+                return {"reply": "CON " + fit_screen("menu.withdraw_confirm", lang, shorten=("lender",), lender=picked["lender"])}
+            if steps[2] != "1":
+                return {"reply": "END " + t("menu.kept", lang)}
+            service.withdraw_consent(picked["consent_id"], fin)
+            return {"reply": "END " + fit_screen("menu.withdrawn", lang, shorten=("lender",), lender=picked["lender"])}
         if not pending:
             return {"reply": "END " + t("menu.none_pending", lang)}
         c = pending[0]

@@ -501,7 +501,7 @@ class FinlineService:
         return {"facts": f, "view": v, "cashflow_score": self.cashflow_model.score(f),
                 "note": "A separate view. It never changes the repayment score. The statement was not kept."}
 
-    def record_decision(self, consent_id: str, lender_id: str, approved: bool) -> dict:
+    def record_decision(self, consent_id: str, lender_id: str, approved: bool, bureau: str | None = None) -> dict:
         """The lender says what it decided after a check. A refusal comes back with the score
         reasons that lowered the score, so the lender can tell the person why, and the person
         sees the same in their own record."""
@@ -516,9 +516,23 @@ class FinlineService:
         if any(r["event"] == "decision" for r in rows):
             raise FinlineError("already_decided", "A decision is already recorded for this consent.")
         lowered = [] if approved else [x["code"] for x in checks[-1].get("reasons", []) if x["points"] < 0]
-        self.store.log("decision", fin_key=consent.fin_key, lender_id=lender_id, consent_id=consent_id,
-                       detail={"approved": approved, "lowered_by": lowered})
+        detail = {"approved": approved, "lowered_by": lowered}
+        if bureau is not None:   # whether the applicant has a record at the National Bank's bureau; never its contents
+            detail["bureau"] = bureau
+        self.store.log("decision", fin_key=consent.fin_key, lender_id=lender_id, consent_id=consent_id, detail=detail)
         return {"approved": approved, "lowered_by": lowered}
+
+    def inclusion(self, lender_id: str, days: int = 90) -> dict:
+        """The pilot's aim, for one lender: of its decisions, how many were for people with no record at the
+        National Bank's bureau, and how many of those it approved."""
+        since = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
+        rows = [json.loads(r["detail"]) for r in self.store.db.execute(
+            "SELECT detail FROM audit WHERE event = 'decision' AND lender_id = ? AND ts >= ?", (lender_id, since))]
+        said = [d for d in rows if d.get("bureau") in ("no_record", "has_record")]
+        none = [d for d in said if d["bureau"] == "no_record"]
+        return {"days": days, "decisions": len(rows), "bureau_checked": len(said),
+                "no_bureau_record": len(none), "approved_with_no_bureau_record": sum(1 for d in none if d.get("approved")),
+                "not_checked": sum(1 for d in rows if d.get("bureau") == "not_checked")}
 
     # ---- what a person can do for themselves ----------------------------------------
     def request_sign_in(self, fin: str) -> str:

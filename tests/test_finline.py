@@ -3545,3 +3545,55 @@ def test_a_person_gets_their_whole_credit_report_with_disputes_and_rights(client
     am = client.get("/v1/me/report?language=am", headers=me).json()
     assert am["title"] == "የብድር ሪፖርቴ"
     assert client.get("/v1/me/report").status_code == 401
+
+
+def test_each_lender_sets_its_own_limit_numbers(client):
+    assert client.get("/v1/lender/limits", headers=B).json()["set_by_lender"] is False
+    officer = {"X-Lender-Key": "officer-key"}
+    assert client.put("/v1/lender/limits", headers=B, json={"starter": 2000, "weak": 1.0, "fair": 0.8, "strong": 2}).status_code == 400
+    assert client.put("/v1/lender/limits", headers=B, json={"starter": 50, "weak": 1, "fair": 1.2, "strong": 2}).status_code == 400
+    mine = client.put("/v1/lender/limits", headers=B, json={"starter": 2500, "weak": 1.0, "fair": 1.25, "strong": 1.75}).json()
+    assert mine["set_by_lender"] and mine["starter"] == 2500
+    r = client.post("/v1/consents", headers=B, json={"fin": "100000000005", "purpose": "Loan application"}).json()
+    client.post(f"/v1/consents/{r['consent_id']}/confirm", json={"fin": "100000000005", "code": r["demo_code"]})
+    out = client.post("/v1/checks", headers=B, json={"fin": "100000000005", "consent_id": r["consent_id"]}).json()
+    assert out["suggested_limit"]["amount"] == 2500 and out["suggested_limit"]["lender_numbers"]   # Selam: no loans, starter path
+    other = client.post("/v1/consents", headers={"X-Lender-Key": "demo-key-a"}, json={"fin": "100000000005", "purpose": "Loan"}).json()
+    client.post(f"/v1/consents/{other['consent_id']}/confirm", json={"fin": "100000000005", "code": other["demo_code"]})
+    theirs = client.post("/v1/checks", headers={"X-Lender-Key": "demo-key-a"}, json={"fin": "100000000005", "consent_id": other["consent_id"]}).json()
+    assert theirs["suggested_limit"]["amount"] == 1000 and not theirs["suggested_limit"]["lender_numbers"]   # others keep theirs
+
+
+def test_a_person_withdraws_a_consent_on_a_basic_phone(client):
+    from finline.i18n import screen_limit
+    fin = "100000000004"
+    r = client.post("/v1/consents", headers=B, json={"fin": fin, "purpose": "Loan application"}).json()
+    client.post(f"/v1/consents/{r['consent_id']}/confirm", json={"fin": fin, "code": r["demo_code"]})
+    for lang in ("en", "am"):
+        menu = lambda text: client.post("/ussd", json={**MENU, "fin": fin, "text": text, "language": lang}).json()["reply"]
+        home = menu("")
+        assert ("6. My consents" if lang == "en" else "6. ፈቃዶቼ") in home and len(home[4:]) <= screen_limit(home[4:])
+        if lang == "en":
+            pick = menu("6")
+            assert pick.startswith("CON") and "1. Bank B" in pick
+            assert "Keep it" in menu("6*1") and menu("6*1*2") == "END Nothing was changed."
+            assert client.post("/v1/checks", headers=B, json={"fin": fin, "consent_id": r["consent_id"]}).status_code == 200
+            assert menu("6*1*1").startswith("END Withdrawn. Bank B")
+            assert client.post("/v1/checks", headers=B, json={"fin": fin, "consent_id": r["consent_id"]}).status_code == 403
+            assert menu("6") == "END No lender may see your record now."
+            assert menu("6*9") .startswith("END")
+    rec = client.get(f"/v1/consents/{r['consent_id']}/record", headers=B).json()
+    assert rec["status"] == "withdrawn" and "the phone menu" in rec["record"]["withdraw"]["how"]
+
+
+def test_a_decision_records_only_whether_the_applicant_has_a_bureau_record(client):
+    for fin, bureau, approved in (("100000000001", "no_record", True), ("100000000002", "has_record", False), ("100000000004", "not_checked", False)):
+        r = client.post("/v1/consents", headers=B, json={"fin": fin, "purpose": "Loan application"}).json()
+        client.post(f"/v1/consents/{r['consent_id']}/confirm", json={"fin": fin, "code": r["demo_code"]})
+        client.post("/v1/checks", headers=B, json={"fin": fin, "consent_id": r["consent_id"], "amount_requested": 3000})
+        assert client.post(f"/v1/consents/{r['consent_id']}/decision", headers=B, json={"approved": approved, "bureau": bureau}).status_code == 200
+    assert client.post("/v1/consents/x/decision", headers=B, json={"approved": True, "bureau": "a bureau report"}).status_code == 422
+    n = client.get("/v1/lender/inclusion", headers=B).json()
+    assert n == {"days": 90, "decisions": 3, "bureau_checked": 2, "no_bureau_record": 1, "approved_with_no_bureau_record": 1, "not_checked": 1}
+    me = _me(client, "100000000001")
+    assert "bureau" not in str(client.get("/v1/me/record", headers=me).json()["decisions"])   # kept for the pilot measure only

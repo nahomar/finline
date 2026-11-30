@@ -32,6 +32,11 @@
   .case-c blockquote { margin: 12px 0 0; padding: 10px 14px; border-left: 3px solid var(--card-line); background: #fafbfc; font-size: .9rem; color: var(--ink-2); }
   .case-c .hist-c { margin: 10px 0 0; padding: 0; list-style: none; font-size: .82rem; color: var(--quiet); display: grid; gap: 4px; }
   .case-c .acts-c { display: grid; gap: 8px; align-content: start; } .case-c .acts-c button { margin: 0; }
+  .bureau-c { margin-top: 20px; display: grid; grid-template-columns: minmax(0, 1fr) 240px; gap: 18px; align-items: center; border: 1px solid var(--card-line);
+    border-radius: 10px; padding: 14px 16px; background: #fafbfc; }
+  .bureau-c b { display: block; font-size: .88rem; margin-bottom: 3px; } .bureau-c span { display: block; font-size: .8rem; color: var(--quiet); line-height: 1.45; }
+  .bureau-c select { margin: 0; }
+  @media (max-width: 860px) { .bureau-c { grid-template-columns: 1fr; } }
   .bill-terms { margin: 0; padding-left: 18px; font-size: .86rem; color: var(--ink-2); display: grid; gap: 6px; }
   @media (max-width: 1100px) { .case-c { grid-template-columns: 1fr; } }
   .side a.nav-i[aria-current="page"] { background: rgba(255,255,255,.11); color: #fff; }
@@ -223,6 +228,7 @@
     <a class="nav-i" href="#file" data-view="file"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 14l2 2 4-4"/></svg><span>Check a file</span></a>
     <div class="group" id="accountGroup" hidden>Account</div>
     <a class="nav-i" href="#billing" data-view="billing" id="billingLink" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18M7 15h4"/></svg><span>Billing</span></a>
+    <a class="nav-i" href="#limits" data-view="limits" id="limitsLink" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 21V14M4 10V3M12 21V12M12 8V3M20 21V16M20 12V3M1 14h6M9 8h6M17 16h6"/></svg><span>Limit rules</span></a>
     <a class="nav-i" href="#team" data-view="team" id="teamLink" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0M16 3.5a4 4 0 0 1 0 8M22 21a7 7 0 0 0-4-6.3"/></svg><span>Team</span></a>
     <div class="foot-i"><div class="avatar" id="avatar"></div><div class="who-is" id="whoIs"></div>
       <button id="signOut" title="Sign out" aria-label="Sign out"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg></button></div>
@@ -297,7 +303,7 @@ async function start() {
   $("avatar").textContent = initials(me.name);
   $("whoIs").innerHTML = `<b>${esc(String(me.name).replace(/\s*\(.*?\)/, ""))}</b>${esc(me.lender)} · ${esc(me.role)}`;
   $("topR").innerHTML = demo ? `<span class="pill-demo">Demo · every person and loan is made up</span>` : "";
-  $("teamLink").hidden = $("billingLink").hidden = $("accountGroup").hidden = me.role !== "manager";
+  $("teamLink").hidden = $("billingLink").hidden = $("limitsLink").hidden = $("accountGroup").hidden = me.role !== "manager";
   countCases();
   route();
 }
@@ -308,7 +314,7 @@ function route() {
   const [view, arg] = (location.hash.slice(1) || "new").split("/");
   const here = view === "check" ? "new" : view;
   document.querySelectorAll(".side a.nav-i").forEach(a => a.dataset.view === here ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current"));
-  ({ new: viewNew, requests: viewRequests, disputes: viewDisputes, cases: viewCases, billing: viewBilling, team: viewTeam, check: viewCheck,
+  ({ new: viewNew, requests: viewRequests, disputes: viewDisputes, cases: viewCases, billing: viewBilling, limits: viewLimits, team: viewTeam, check: viewCheck,
      file: viewFile }[view] || viewNew)(arg);
   window.scrollTo(0, 0);
 }
@@ -467,6 +473,8 @@ async function runCheck(id, w) {
       ${r.signals.map(x => msg("Check before lending: " + x.text, "warn")).join("")}
       <details class="about"><summary>About these numbers</summary>
         ${lim && lim.basis ? `<p>${esc(lim.basis.join(" "))} ${esc(lim.note)}</p>` : ""}${dr ? `<p>${esc(dr.measured_on)}</p>` : ""}<p>${esc(r.advice_only)}</p></details>
+      <div class="bureau-c"><div><b>National Bank bureau check</b><span>Every loan needs your own check at the National Bank's Credit Reference System (CRB/02/2019 Art. 8.1). FINline adds to it, never replaces it. Only whether the applicant has a record there is kept: never its contents, never shown to another lender.</span></div>
+        <select id="bur" aria-label="National Bank bureau check"><option value="">Choose…</option><option value="no_record">Checked: no record there</option><option value="has_record">Checked: has a record</option><option value="not_checked">Not checked yet</option></select></div>
       <div class="card-foot"><p class="fine">This score advises. Your own staff and rules make the decision.</p>
         <div class="acts"><button id="decline" class="plain">Decline and send the notice</button><button id="approve">Approve</button></div></div>
       <div id="decideOut"></div>
@@ -479,8 +487,13 @@ async function runCheck(id, w) {
 }
 
 async function decide(id, approved) {
+  const bureau = $("bur").value || null;
+  if (approved && (!bureau || bureau === "not_checked")) {
+    $("decideOut").innerHTML = msg("Check the applicant at the National Bank's Credit Reference System before you lend (CRB/02/2019 Art. 8.1), then say what you found.", "warn");
+    return;
+  }
   try {
-    const d = await call("POST", `/v1/consents/${id}/decision`, { approved });
+    const d = await call("POST", `/v1/consents/${id}/decision`, { approved, bureau });
     $("approve").disabled = $("decline").disabled = true;
     $("decideOut").innerHTML = approved ? msg("Approved. Recorded in the applicant's own record.")
       : msg("Declined. This notice goes to the applicant by text message, in their language:") +
@@ -493,7 +506,13 @@ async function decide(id, approved) {
 async function viewRequests() {
   page("Requests");
   $("main").innerHTML = `<h1>Requests</h1><p class="lead">Your consent requests and where each stands. Fayda numbers are not kept: continuing a request asks for the number again.</p>
+    <div class="kpis" id="incl" style="margin:0 0 20px"></div>
     <section class="card"><div class="scroll"><table id="reqs" class="cards-sm"></table></div></section>`;
+  call("GET", "/v1/lender/inclusion").then(n => { $("incl").innerHTML = `
+    <div class="kpi"><span>Decisions, last 90 days</span><b>${n.decisions}</b><small>${n.bureau_checked} with the bureau check said</small></div>
+    <div class="kpi"><span>No bureau record</span><b>${n.no_bureau_record}</b><small>People the National Bank's bureau does not know</small></div>
+    <div class="kpi"><span>Approved with no bureau record</span><b>${n.approved_with_no_bureau_record}</b><small>Credit FINline's records made possible</small></div>
+    <div class="kpi"><span>Bureau not checked</span><b>${n.not_checked}</b><small>Every loan needs the check (Art. 8.1)</small></div>`; }).catch(() => {});
   try {
     const rows = await call("GET", "/v1/lender/requests");
     $("reqs").innerHTML = rows.length ? `<tr><th>Requested</th><th>Purpose</th><th>Status</th><th>Checks</th><th>Decision</th><th></th></tr>` + rows.map(r =>
@@ -584,6 +603,34 @@ async function viewBilling(month) {
       </div>
       <section class="card" style="margin-top:20px"><h2 style="margin-bottom:12px">How prices work</h2><ul class="bill-terms">${b.terms.text.map(t => `<li>${esc(t)}</li>`).join("")}</ul></section>`;
   } catch (e) { $("bill").innerHTML = msg(e.message, "err"); }
+}
+
+// ---- limit rules: the numbers behind the suggested first limit, set by this lender's managers ----------
+async function viewLimits() {
+  page("Limit rules");
+  if (me.role !== "manager") { $("main").innerHTML = msg("Only a manager sets the limit rules.", "warn"); return; }
+  const L = await call("GET", "/v1/lender/limits");
+  $("main").innerHTML = `<h1>Limit rules</h1><p class="lead">The suggested first limit on every check uses these numbers: start small, and step up as the person repays. It is advice, like the score, and never refuses anyone.</p>
+    <div class="grid-c"><section class="card"><form id="lim">
+      <div class="block-c"><div class="grid2c">
+        <div><label for="ls">Starter amount (birr)</label><input id="ls" inputmode="numeric" value="${L.starter}" required><p class="hint">For someone with no usable record or no loan repaid in full yet.</p></div><div></div>
+        <div><label for="lw">Weak record</label><input id="lw" inputmode="decimal" value="${L.weak}" required><p class="hint">Times the largest loan repaid in full.</p></div>
+        <div><label for="lf">Fair record</label><input id="lf" inputmode="decimal" value="${L.fair}" required></div>
+        <div><label for="lt">Strong record</label><input id="lt" inputmode="decimal" value="${L.strong}" required></div>
+      </div></div>
+      <div class="card-foot"><p class="fine">${L.set_by_lender ? `Last changed ${when(L.updated_at)}.` : "FINline's starting numbers. Change them to match your credit policy."}</p>
+        <div class="acts"><button type="submit">Save</button></div></div></form><div id="limOut"></div></section>
+      <section class="card how"><h2 style="margin-bottom:16px">An example</h2><ol>
+        <li><b>No record yet</b>The starter amount: ${Number(L.starter).toLocaleString()} birr.</li>
+        <li><b>Fair record, 4,000 birr repaid</b>${(L.fair * 4000).toLocaleString()} birr.</li>
+        <li><b>Strong record, 4,000 birr repaid</b>${(L.strong * 4000).toLocaleString()} birr, then cut to what the applicant's money coming in can carry, if you sent a cash-flow view.</li></ol></section></div>`;
+  $("lim").onsubmit = async ev => {
+    ev.preventDefault();
+    try {
+      await call("PUT", "/v1/lender/limits", { starter: Number($("ls").value), weak: Number($("lw").value), fair: Number($("lf").value), strong: Number($("lt").value) });
+      viewLimits();
+    } catch (e) { $("limOut").innerHTML = msg(e.message, "err"); }
+  };
 }
 
 async function viewTeam() {

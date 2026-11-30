@@ -80,7 +80,7 @@ def build(consent, *, lender_name: str, issuer_url: str, given: dict | None) -> 
         "legal_basis": "consent",
         "rules": ["Personal Data Protection Proclamation No. 1321/2024",
                   "National Bank of Ethiopia directive CRB/02/2019"],
-        "withdraw": {"how": ["the person's own page"],
+        "withdraw": {"how": ["the person's own page", "the phone menu"],
                      "effect": "No further checks. Checks already made stay in the audit trail."},
     }
 

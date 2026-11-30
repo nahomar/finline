@@ -77,6 +77,13 @@ TEXT: dict[str, dict[str, str]] = {
     "menu.ask_alerts": {"en": "{lender} asks to be told for {months} months if you fall behind with another lender. "
                               "Saying no does not affect your loan.\n1. Agree\n2. Refuse",
                         "am": "{lender} ለ{months} ወር በሌላ ብድር ቢዘገዩ ማወቅ ይፈልጋል። እምቢ ቢሉ ብድርዎ አይነካም።\n1. እስማማለሁ\n2. አልስማማም"},
+    "menu.consents_option": {"en": "6. My consents", "am": "6. ፈቃዶቼ"},
+    "menu.withdraw_pick": {"en": "These lenders may see your record. Choose one to withdraw:", "am": "መዝገብዎን ማየት የሚችሉ። ለማንሳት ይምረጡ፦"},
+    "menu.withdraw_confirm": {"en": "Withdraw the consent you gave {lender}? It can no longer look at your record.\n1. Withdraw\n2. Keep it",
+                              "am": "ለ{lender} የሰጡትን ፈቃድ ያንሱ? ከእንግዲህ መዝገብዎን ማየት አይችልም።\n1. አንሳ\n2. ይቆይ"},
+    "menu.withdrawn": {"en": "Withdrawn. {lender} can no longer see your record.", "am": "ተነስቷል። {lender} ከእንግዲህ መዝገብዎን ማየት አይችልም።"},
+    "menu.kept": {"en": "Nothing was changed.", "am": "ምንም አልተቀየረም።"},
+    "menu.no_consents": {"en": "No lender may see your record now.", "am": "አሁን መዝገብዎን ማየት የሚችል አበዳሪ የለም።"},
     "menu.language_option": {"en": "7. Language", "am": "7. ቋንቋ"},
     "menu.language_saved": {"en": "Your language is saved.", "am": "ቋንቋዎ ተቀምጧል።"},
     "menu.not_locked": {"en": "Your record is not locked.", "am": "መዝገብዎ አልተቆለፈም።"},
