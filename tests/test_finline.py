@@ -4019,6 +4019,7 @@ def test_metrics_for_monitoring_need_a_key_and_hold_no_personal_data(client):
     assert 'finline_lender_answer_rate{lender="lender-a"}' in values and FIN not in body
     keyed = TestClient(create_app(demo=True, secret="s", metrics_key="m-key"))
     assert keyed.get("/metrics").status_code == 401 and keyed.get("/metrics", headers={"X-Metrics-Key": "m-key"}).status_code == 200
+    assert keyed.get("/metrics", headers={"Authorization": "Bearer m-key"}).status_code == 200
     real = TestClient(create_app(demo=False, secret="s" * 20, db_path=":memory:"))
     assert real.get("/metrics").status_code == 404                                        # off until a key is set
 
@@ -4073,3 +4074,21 @@ def test_week_three_sessions_are_recorded_by_code_and_checked_against_the_pass_m
     assert s["applicants"] == 10 and s["consent_unaided_and_explained"] == 0.8 and s["applicant_pass"] is True
     assert s["officers_unaided"] is True and s["basic_phone_share"] == 0.5 and s["tasks"]["approve_request"] == {"unaided": 8, "helped": 2}
     assert client.get("/v1/admin/study", headers=B).status_code == 403
+
+
+def test_the_restore_drill_checks_the_audit_chain_and_the_recorded_heads(tmp_path):
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("drill_verify", Path(__file__).resolve().parent.parent / "deploy" / "drill_verify.py")
+    drill = importlib.util.module_from_spec(spec); spec.loader.exec_module(drill)
+    from finline.identity import KeyRing
+    db = str(tmp_path / "restored.db")
+    store = ConsentStore(db, chain_key=KeyRing("s").audit_key())
+    for i in range(3):
+        store.log("check", detail={"i": i})
+    heads = tmp_path / "heads.jsonl"
+    heads.write_text(json.dumps(store.head()) + "\n")
+    ok, text = drill.verify(db, str(heads), env={"FINLINE_SECRET": "s"})
+    assert ok and "1 of 1 recorded heads found" in text
+    assert drill.verify(db, None, env={"FINLINE_SECRET": "wrong"})[0] is False             # wrong key: the chain does not check
+    heads.write_text(json.dumps({"hash": "not-in-the-trail"}) + "\n")
+    assert drill.verify(db, str(heads), env={"FINLINE_SECRET": "s"})[0] is False            # a rewritten trail is caught

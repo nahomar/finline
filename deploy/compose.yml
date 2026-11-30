@@ -1,0 +1,404 @@
+# FINline at one site: the service behind a TLS proxy, PostgreSQL 16, the hourly jobs and daily encrypted
+# backups. Optional profiles add a TEST-ONLY Vault, the monitoring stack and the backup tool box.
+# How to run it: docs/RUNBOOK.md. The second site: deploy/second-site.md (adds compose.standby.yml).
+#
+#   cp deploy/env.example deploy/site.env              # fill in
+#   cp deploy/finline.env.example deploy/finline.env   # fill in
+#   docker compose -f deploy/compose.yml --env-file deploy/site.env up -d --build
+#
+# Profiles:
+#   (none)       caddy, finline, jobs, postgres, backup, node-exporter (and a one-off volume-init)
+#   vault-dev    TEST ONLY. Vault in dev mode: in memory, unsealed, with a root token. Its key is lost on every
+#                restart, and with it every fingerprint made under it. Never with real people's data.
+#                The real Vault runs on its own servers in Ethiopia (deploy/vault/vault-production.example.hcl).
+#   monitoring   prometheus, alertmanager, blackbox-exporter, postgres-exporter (deploy/monitoring/)
+#   ops          the backup, restore and restore-drill tool box, for `docker compose run --rm ops ...`
+#
+# Personal data must be stored in Ethiopia (Personal Data Protection Proclamation 1321/2024, Art. 22(1)):
+# run this only on servers in Ethiopia, and keep the backups, the Vault and both sites there too.
+
+name: finline
+
+x-logging: &logging
+  driver: local
+  options:
+    max-size: "20m"
+    max-file: "5"
+
+x-finline-build: &finline-build
+  context: ..
+  dockerfile: Dockerfile
+
+x-ops-build: &ops-build
+  context: ..
+  dockerfile: deploy/ops/Dockerfile
+
+x-finline-env: &finline-env
+  FINLINE_DEMO: "0"
+  FINLINE_DB: postgresql://finline:${FINLINE_DB_PASSWORD:?set FINLINE_DB_PASSWORD in site.env}@db:5432/finline
+  DEPLOY_EXTRA_CA_FILE: ${DEPLOY_EXTRA_CA_FILE:-}
+
+# The service and the jobs share one image, one settings file and the same hardening.
+x-finline: &finline
+  image: finline:${FINLINE_VERSION:-local}
+  build: *finline-build
+  env_file: ${FINLINE_ENV_FILE:-finline.env}
+  entrypoint: ["sh", "/deploy/scripts/with-ca.sh"]
+  init: true
+  read_only: true
+  tmpfs: ["/tmp"]
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  restart: unless-stopped
+  logging: *logging
+
+services:
+  # ------------------------------------------------------------------ the public front door
+  caddy:
+    image: ${CADDY_IMAGE:-caddy:2.11.9-alpine}
+    restart: unless-stopped
+    ports:
+      - "${PUBLIC_BIND:-0.0.0.0}:80:80"
+      - "${PUBLIC_BIND:-0.0.0.0}:443:443"
+      - "${PUBLIC_BIND:-0.0.0.0}:443:443/udp"
+    environment:
+      FINLINE_DOMAIN: ${FINLINE_DOMAIN:?set FINLINE_DOMAIN in site.env}
+      ACME_EMAIL: ${ACME_EMAIL:?set ACME_EMAIL in site.env}
+    volumes:
+      - ./caddy:/etc/caddy:ro
+      - ./secrets/tls:/certs:ro          # only when you bring your own certificate (caddy/site.d/tls.caddy.example)
+      - caddy-data:/data
+      - caddy-config:/config
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    networks: [public]
+    depends_on:
+      finline:
+        condition: service_healthy
+    logging: *logging
+
+  # ------------------------------------------------------------------ the FINline service
+  finline:
+    <<: *finline
+    command: ["uvicorn", "finline.api:app", "--host", "0.0.0.0", "--port", "8000"]
+    environment: *finline-env
+    volumes:
+      - ./scripts:/deploy/scripts:ro
+      - ./config:/config:ro
+      - ./secrets:/secrets:ro
+      - ${VAULT_CA_DIR:-vault-dev-tls}:/vault-ca:ro
+    networks: [public, backend]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      vault-dev-setup:
+        condition: service_completed_successfully
+        required: false
+
+  # Runs `python -m finline.jobs` every hour and records the result for the alarms (deploy/jobs/runner.py).
+  jobs:
+    <<: *finline
+    command: ["python", "/deploy/jobs/runner.py"]
+    environment:
+      <<: *finline-env
+      JOBS_EVERY_SECONDS: ${JOBS_EVERY_SECONDS:-3600}
+      JOBS_STATE_DIR: /state
+      METRICS_TEXTFILE_DIR: /textfile
+      AUDIT_HEAD_POST_URL: ${AUDIT_HEAD_POST_URL:-}
+      AUDIT_HEAD_POST_TOKEN: ${AUDIT_HEAD_POST_TOKEN:-}
+    volumes:
+      - ./scripts:/deploy/scripts:ro
+      - ./jobs:/deploy/jobs:ro
+      - ./config:/config:ro
+      - ./secrets:/secrets:ro
+      - ${VAULT_CA_DIR:-vault-dev-tls}:/vault-ca:ro
+      - jobs-state:/state
+      - textfile:/textfile
+    healthcheck:
+      disable: true
+    networks: [public, backend]   # public: the jobs ask lenders that were down whether they answer again
+    depends_on:
+      postgres:
+        condition: service_healthy
+      volume-init:
+        condition: service_completed_successfully
+      vault-dev-setup:
+        condition: service_completed_successfully
+        required: false
+
+  # ------------------------------------------------------------------ the database
+  postgres:
+    image: ${POSTGRES_IMAGE:-postgres:16.16-bookworm}
+    restart: unless-stopped
+    command: ["postgres", "-c", "config_file=/etc/postgresql/postgresql.conf"]
+    environment:
+      POSTGRES_DB: finline
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in site.env}
+      POSTGRES_INITDB_ARGS: "--data-checksums --encoding=UTF8"
+      # Read only by postgres/init/10-roles.sh, on the very first start of an empty database.
+      FINLINE_DB_PASSWORD: ${FINLINE_DB_PASSWORD:?set FINLINE_DB_PASSWORD in site.env}
+      REPLICATION_PASSWORD: ${REPLICATION_PASSWORD:?set REPLICATION_PASSWORD in site.env}
+      MONITOR_DB_PASSWORD: ${MONITOR_DB_PASSWORD:?set MONITOR_DB_PASSWORD in site.env}
+      BACKUP_DB_PASSWORD: ${BACKUP_DB_PASSWORD:?set BACKUP_DB_PASSWORD in site.env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./postgres/postgresql.conf:/etc/postgresql/postgresql.conf:ro
+      - ./postgres/pg_hba.conf:/etc/postgresql/pg_hba.conf:ro
+      - ./postgres/tls:/etc/postgresql/tls:ro
+      - ./postgres/init:/docker-entrypoint-initdb.d:ro
+      - ./postgres/standby-init.sh:/deploy/postgres/standby-init.sh:ro
+    # Published only on the private site-to-site address, for the standby (127.0.0.1 until then).
+    ports:
+      - "${PG_PUBLISH_ADDR:-127.0.0.1}:${PG_PUBLISH_PORT:-5432}:5432"
+    shm_size: 256mb
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres", "-d", "finline"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    stop_grace_period: 60s
+    networks:
+      backend:
+        aliases: [db]   # clients use "db": it resolves only on the backend network, which pg_hba.conf allows
+      sitelink:         # only for the published replication port and, at a standby, to reach the primary
+    logging: *logging
+
+  # ------------------------------------------------------------------ daily encrypted backups
+  backup:
+    image: finline-ops:${FINLINE_VERSION:-local}
+    build: *ops-build
+    restart: unless-stopped
+    init: true
+    command: ["bash", "-c", "while true; do bash /deploy/backup.sh || echo 'backup failed: see above'; sleep \"$${BACKUP_EVERY_SECONDS}\"; done"]
+    environment:
+      SITE_NAME: ${SITE_NAME:-a}
+      PGHOST: db
+      PGPORT: "5432"
+      PGDATABASE: finline
+      PGUSER: backup
+      PGPASSWORD: ${BACKUP_DB_PASSWORD:?set BACKUP_DB_PASSWORD in site.env}
+      BACKUP_DIR: /backups
+      BACKUP_EVERY_SECONDS: ${BACKUP_EVERY_SECONDS:-86400}
+      BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-14}
+      BACKUP_KEEP_MIN: ${BACKUP_KEEP_MIN:-3}
+      BACKUP_ENCRYPTION: ${BACKUP_ENCRYPTION:-age}
+      BACKUP_AGE_RECIPIENTS: ${BACKUP_AGE_RECIPIENTS:-}
+      BACKUP_GPG_RECIPIENT_FILE: ${BACKUP_GPG_RECIPIENT_FILE:-}
+      METRICS_TEXTFILE_DIR: /textfile
+    volumes:
+      - ./backup.sh:/deploy/backup.sh:ro
+      - ./secrets:/secrets:ro
+      - backups:/backups
+      - textfile:/textfile
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    networks: [backend]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      volume-init:
+        condition: service_completed_successfully
+    logging: *logging
+
+  # The tool box for a manual backup, a restore and the weekly restore drill (docs/RUNBOOK.md):
+  #   docker compose ... run --rm -v /path/to/backup-identity.txt:/run/keys/backup-identity.txt:ro ops
+  ops:
+    image: finline-ops:${FINLINE_VERSION:-local}
+    build: *ops-build
+    profiles: [ops]
+    init: true
+    command: ["bash", "/deploy/restore_drill.sh"]
+    env_file: ${FINLINE_ENV_FILE:-finline.env}   # FINLINE_SECRET: the drill checks the audit chain with it
+    environment:
+      FINLINE_DEMO: "0"
+      PYTHONPATH: /app
+      SITE_NAME: ${SITE_NAME:-a}
+      PGHOST: db
+      PGPORT: "5432"
+      PGDATABASE: finline
+      PGUSER: backup
+      PGPASSWORD: ${BACKUP_DB_PASSWORD:?set BACKUP_DB_PASSWORD in site.env}
+      BACKUP_DIR: /backups
+      BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-14}
+      BACKUP_KEEP_MIN: ${BACKUP_KEEP_MIN:-3}
+      BACKUP_ENCRYPTION: ${BACKUP_ENCRYPTION:-age}
+      BACKUP_AGE_RECIPIENTS: ${BACKUP_AGE_RECIPIENTS:-}
+      BACKUP_GPG_RECIPIENT_FILE: ${BACKUP_GPG_RECIPIENT_FILE:-}
+      BACKUP_AGE_IDENTITY: /run/keys/backup-identity.txt
+      DRILL_AUDIT_HEADS: /state/audit-heads.jsonl
+      METRICS_TEXTFILE_DIR: /textfile
+    volumes:
+      - ./backup.sh:/deploy/backup.sh:ro
+      - ./restore.sh:/deploy/restore.sh:ro
+      - ./restore_drill.sh:/deploy/restore_drill.sh:ro
+      - ./drill_verify.py:/deploy/drill_verify.py:ro
+      - ./secrets:/secrets:ro
+      - backups:/backups
+      - jobs-state:/state:ro
+      - textfile:/textfile
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    networks: [backend]
+    depends_on:
+      volume-init:
+        condition: service_completed_successfully
+
+  # Gives the shared volumes to the unprivileged user (uid of "appuser" in both images), then exits.
+  volume-init:
+    image: finline:${FINLINE_VERSION:-local}
+    build: *finline-build
+    user: "0:0"
+    entrypoint: ["sh", "-c"]
+    command: ["chown appuser:appuser /state /textfile /backups && chmod 0700 /state /backups && chmod 0755 /textfile"]
+    volumes:
+      - jobs-state:/state
+      - textfile:/textfile
+      - backups:/backups
+    healthcheck:
+      disable: true
+    network_mode: none
+    restart: "no"
+
+  # ------------------------------------------------------------------ metrics of this server (disk, and the
+  # textfile metrics the jobs, backups and drills write). Scraped by Prometheus at either site.
+  node-exporter:
+    image: ${NODE_EXPORTER_IMAGE:-prom/node-exporter:v1.13.1}
+    restart: unless-stopped
+    command:
+      - "--path.rootfs=/host"
+      - "--collector.textfile.directory=/textfile"
+    volumes:
+      - /:/host:ro,rslave
+      - textfile:/textfile:ro
+    ports:
+      - "${METRICS_PUBLISH_ADDR:-127.0.0.1}:9100:9100"
+    networks: [backend, sitelink]
+    logging: *logging
+
+  # ------------------------------------------------------------------ TEST ONLY: Vault in dev mode
+  # In memory and unsealed, with a root token, and a new TLS authority on every start. Restarting it loses the
+  # fingerprint key: every record made under it can no longer be found. Use it to try the Vault path, then
+  # throw the whole test database away. The real Vault: docs/RUNBOOK.md, "Move the fingerprint key to Vault".
+  vault-dev:
+    image: ${VAULT_IMAGE:-hashicorp/vault:2.2.2}
+    profiles: [vault-dev]
+    hostname: vault
+    command: ["server", "-dev", "-dev-tls", "-dev-tls-cert-dir=/vault/file", "-dev-tls-san=vault"]
+    environment:
+      VAULT_DEV_ROOT_TOKEN_ID: ${VAULT_DEV_ROOT_TOKEN:?set VAULT_DEV_ROOT_TOKEN in site.env for the test Vault}
+      VAULT_ADDR: https://127.0.0.1:8200
+      VAULT_CACERT: /vault/file/vault-ca.pem
+    cap_add: [IPC_LOCK]
+    volumes:
+      - vault-dev-tls:/vault/file
+    healthcheck:
+      test: ["CMD", "vault", "status"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+    networks:
+      backend:
+        aliases: [vault]
+    logging: *logging
+
+  # TEST ONLY: turns on Transit, makes the fingerprint key, a narrow policy and the service's token.
+  vault-dev-setup:
+    image: ${VAULT_IMAGE:-hashicorp/vault:2.2.2}
+    profiles: [vault-dev]
+    entrypoint: ["sh", "/deploy/vault/dev-setup.sh"]
+    env_file: ${FINLINE_ENV_FILE:-finline.env}   # FINLINE_VAULT_TOKEN and FINLINE_VAULT_KEY, so both sides agree
+    environment:
+      VAULT_ADDR: https://vault:8200
+      VAULT_CACERT: /vault-dev-tls/vault-ca.pem
+      VAULT_TOKEN: ${VAULT_DEV_ROOT_TOKEN:?set VAULT_DEV_ROOT_TOKEN in site.env for the test Vault}
+    volumes:
+      - ./vault:/deploy/vault:ro
+      - vault-dev-tls:/vault-dev-tls:ro
+    networks: [backend]
+    depends_on:
+      vault-dev:
+        condition: service_healthy
+    restart: "no"
+
+  # ------------------------------------------------------------------ monitoring (deploy/monitoring/)
+  # Run it at both sites: each one also watches the other, so a whole site going dark still raises an alarm.
+  prometheus:
+    image: ${PROMETHEUS_IMAGE:-prom/prometheus:v3.16.0}
+    profiles: [monitoring]
+    restart: unless-stopped
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.path=/prometheus"
+      - "--storage.tsdb.retention.time=60d"
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./monitoring/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - ./monitoring/targets:/etc/prometheus/targets:ro
+      - prometheus-data:/prometheus
+    ports:
+      - "127.0.0.1:9090:9090"   # reach it through an SSH tunnel; never publish it
+    networks: [public, backend]
+    logging: *logging
+
+  alertmanager:
+    image: ${ALERTMANAGER_IMAGE:-prom/alertmanager:v0.35.1}
+    profiles: [monitoring]
+    restart: unless-stopped
+    command:
+      - "--config.file=/etc/alertmanager/alertmanager.yml"
+      - "--storage.path=/alertmanager"
+    volumes:
+      - ./monitoring/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro   # copy alertmanager.example.yml first
+      - alertmanager-data:/alertmanager
+    ports:
+      - "127.0.0.1:9093:9093"
+    networks: [public]
+    logging: *logging
+
+  blackbox:
+    image: ${BLACKBOX_IMAGE:-prom/blackbox-exporter:v0.29.1}
+    profiles: [monitoring]
+    restart: unless-stopped
+    command: ["--config.file=/etc/blackbox/blackbox.yml"]
+    volumes:
+      - ./monitoring/blackbox.yml:/etc/blackbox/blackbox.yml:ro
+      - ${VAULT_CA_DIR:-vault-dev-tls}:/vault-ca:ro
+    networks: [public, backend]
+    logging: *logging
+
+  postgres-exporter:
+    image: ${POSTGRES_EXPORTER_IMAGE:-prometheuscommunity/postgres-exporter:v0.21.1}
+    profiles: [monitoring]
+    restart: unless-stopped
+    environment:
+      DATA_SOURCE_URI: db:5432/finline?sslmode=disable
+      DATA_SOURCE_USER: monitor
+      DATA_SOURCE_PASS: ${MONITOR_DB_PASSWORD:?set MONITOR_DB_PASSWORD in site.env}
+    ports:
+      - "${METRICS_PUBLISH_ADDR:-127.0.0.1}:9187:9187"
+    networks: [backend, sitelink]
+    logging: *logging
+
+networks:
+  # The proxy, the service, and anything that must reach the internet or the other site's public address.
+  public:
+  # Only for ports published on the private site-to-site address: PostgreSQL replication and the exporters.
+  sitelink:
+  # The database side. No route to the internet. The subnet must match postgres/pg_hba.conf.
+  backend:
+    internal: true
+    ipam:
+      config:
+        - subnet: 172.30.10.0/24
+
+volumes:
+  pgdata:
+  caddy-data:
+  caddy-config:
+  jobs-state:
+  textfile:
+  backups:
+  vault-dev-tls:
+  prometheus-data:
+  alertmanager-data:

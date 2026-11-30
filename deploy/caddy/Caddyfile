@@ -1,0 +1,66 @@
+# The public front door: HTTPS, request size limits, and access logs with no keys and no full addresses.
+# FINLINE_DOMAIN and ACME_EMAIL come from deploy/site.env (through compose.yml).
+# Certificates: Let's Encrypt by default. To use your own, see site.d/tls.caddy.example.
+
+{
+	email {$ACME_EMAIL}
+}
+
+{$FINLINE_DOMAIN} {
+	# Your own certificate, if any (site.d/*.caddy). With no file there, Caddy gets one by itself.
+	import /etc/caddy/site.d/*.caddy
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		-Server
+	}
+
+	# Metrics are for Prometheus on the inside only (deploy/monitoring/METRICS.md).
+	@internal path /metrics /metrics/*
+	respond @internal 404
+
+	# Request size. The service checks every field itself; this stops oversized bodies before they reach it.
+	# Larger limits only where a lender sends a list or a file (calibration up to 500,000 outcomes, a customer
+	# list up to 50,000 numbers, a file check up to 5,000,000 characters, a cash-flow statement).
+	@bulk path /v1/lender/calibration /v1/lender/directory /v1/console/file-check /v1/partners/*/conformance /v1/cashflow
+	@normal not path /v1/lender/calibration /v1/lender/directory /v1/console/file-check /v1/partners/*/conformance /v1/cashflow
+	request_body @bulk {
+		max_size 32MB
+	}
+	request_body @normal {
+		max_size 2MB
+	}
+
+	reverse_proxy finline:8000
+
+	# Access log: no lender keys, gateway keys, staff ids or sign-in tokens, no Fayda sign-in codes,
+	# and only the first part of each address (a person's IP address is personal data).
+	log {
+		output stdout
+		format filter {
+			wrap json
+			fields {
+				request>headers>Authorization delete
+				request>headers>Cookie delete
+				request>headers>X-Lender-Key delete
+				request>headers>X-Gateway-Key delete
+				request>headers>X-Staff-Id delete
+				request>headers>X-Vault-Token delete
+				request>uri query {
+					delete code
+					delete state
+					delete ticket
+					delete token
+				}
+				request>remote_ip ip_mask {
+					ipv4 24
+					ipv6 48
+				}
+				request>client_ip ip_mask {
+					ipv4 24
+					ipv6 48
+				}
+			}
+		}
+	}
+}

@@ -1,0 +1,16 @@
+# Keep the image build small and keep local secrets and data out of it.
+.git
+.github
+.venv
+**/__pycache__
+.pytest_cache
+*.db
+*.db-wal
+*.db-shm
+*.parquet
+data/
+docs/
+tests/
+tools/
+deploy/
+!deploy/ops/

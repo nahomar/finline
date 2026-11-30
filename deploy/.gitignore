@@ -1,0 +1,26 @@
+# Real settings and keys for a site. Never commit them. Only the *.example files belong in git.
+site.env
+finline.env
+*.env
+!*.env.example
+secrets/
+config/*
+!config/lenders.example.json
+
+# Certificates and keys
+postgres/tls/*
+!postgres/tls/.gitkeep
+caddy/site.d/*.caddy
+*.pem
+*.key
+*.crt
+
+# Monitoring files that hold addresses or passwords for one site
+monitoring/alertmanager.yml
+monitoring/targets/*.yml
+
+# Backups never live in the repository
+backups/
+*.dump.age
+*.dump.gpg
+monitoring/targets/metrics-key

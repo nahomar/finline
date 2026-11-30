@@ -1,0 +1,36 @@
+# Prometheus for one FINline site. Run it at both sites: each also watches the other (deploy/second-site.md).
+# Targets that hold addresses go in monitoring/targets/*.yml (git-ignored); see targets/*.yml.example.
+global:
+  scrape_interval: 30s
+  evaluation_interval: 30s
+
+rule_files: [/etc/prometheus/alerts.yml]
+
+alerting:
+  alertmanagers:
+    - static_configs: [{targets: ["alertmanager:9093"]}]
+
+scrape_configs:
+  # FINline's own counts (GET /metrics). The key is FINLINE_METRICS_KEY, in a file mounted from secrets/.
+  - job_name: finline
+    metrics_path: /metrics
+    authorization:
+      credentials_file: /etc/prometheus/targets/metrics-key
+    file_sd_configs: [{files: [/etc/prometheus/targets/finline.yml]}]
+
+  # Disk, memory, and the textfile metrics the jobs runner, backups and restore drills write.
+  - job_name: node
+    file_sd_configs: [{files: [/etc/prometheus/targets/node.yml]}]
+
+  - job_name: postgres
+    file_sd_configs: [{files: [/etc/prometheus/targets/postgres.yml]}]
+
+  # From outside: is the public address up, and how long is its certificate good for?
+  - job_name: public_health
+    metrics_path: /probe
+    params: {module: [https_health]}
+    file_sd_configs: [{files: [/etc/prometheus/targets/public.yml]}]
+    relabel_configs:
+      - {source_labels: [__address__], target_label: __param_target}
+      - {source_labels: [__param_target], target_label: instance}
+      - {target_label: __address__, replacement: "blackbox:9115"}

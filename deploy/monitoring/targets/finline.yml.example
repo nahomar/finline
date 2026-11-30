@@ -1,0 +1,3 @@
+# Copy to finline.yml. Both sites' FINline services (scraped over the private site-to-site address).
+- targets: ["finline:8000"]
+  labels: {site: a}

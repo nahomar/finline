@@ -1,0 +1,4 @@
+[
+  {"id": "lender-example", "name": "Example Lender (made up)", "kind": "http",
+   "base_url": "https://records.lender.example.org/finline", "api_key_env": "LENDER_A_API_KEY", "timeout": 5}
+]

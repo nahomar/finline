@@ -1,0 +1,63 @@
+# Alarms for a FINline site. Every one names what to do in docs/RUNBOOK.md.
+groups:
+  - name: finline
+    rules:
+      - alert: FinlineDown
+        expr: up{job="finline"} == 0 or probe_success{job="public_health"} == 0
+        for: 3m
+        labels: {severity: page}
+        annotations: {summary: "FINline does not answer.", runbook: "RUNBOOK.md: Incident; if a whole site is gone, Fail over"}
+
+      - alert: AuditChainBroken
+        expr: finline_audit_chain_ok == 0 or finline_audit_chain_full_check_ok == 0 or finline_jobs_last_exit_code == 1
+        labels: {severity: page}
+        annotations: {summary: "The audit trail failed its check: an entry may have been changed or removed.", runbook: "RUNBOOK.md: Incident (security). The 24-hour report clock starts."}
+
+      - alert: JobsNotRunning
+        expr: time() - finline_jobs_last_run_timestamp_seconds > 3 * 3600
+        labels: {severity: warn}
+        annotations: {summary: "The hourly jobs have not run for 3 hours: retries, purges and dispute escalation have stopped."}
+
+      - alert: LenderAnswerRateLow
+        expr: finline_lender_answer_rate < 0.8
+        for: 1h
+        labels: {severity: warn}
+        annotations: {summary: "Lender {{ $labels.lender }} answered under 80% of questions in 7 days: it earns no share this month.", runbook: "RUNBOOK.md: A lender is not answering"}
+
+      - alert: DisputesOverdue
+        expr: finline_disputes_overdue > 0
+        for: 1h
+        labels: {severity: warn}
+        annotations: {summary: "{{ $value }} disputes are past the 5-working-day answer date (CRB/02/2019 Art. 9.2)."}
+
+      - alert: IncidentReportLate
+        expr: finline_incident_reports_overdue > 0
+        labels: {severity: page}
+        annotations: {summary: "An incident is past its 24-hour report time to the National Bank.", runbook: "RUNBOOK.md: Incident"}
+
+      - alert: BackupTooOld
+        expr: time() - finline_backup_last_success_timestamp_seconds > 26 * 3600
+        labels: {severity: page}
+        annotations: {summary: "No backup has been written for 26 hours.", runbook: "RUNBOOK.md: Take a backup"}
+
+      - alert: RestoreDrillFailed
+        expr: finline_restore_drill_ok == 0 or time() - finline_restore_drill_timestamp_seconds > 8 * 86400
+        labels: {severity: warn}
+        annotations: {summary: "The weekly restore drill failed or has not run for 8 days.", runbook: "RUNBOOK.md: Weekly checks"}
+
+      - alert: DiskFilling
+        expr: node_filesystem_avail_bytes{mountpoint="/"} / node_filesystem_size_bytes{mountpoint="/"} < 0.15
+        for: 15m
+        labels: {severity: warn}
+        annotations: {summary: "Less than 15% disk left on {{ $labels.instance }}."}
+
+      - alert: CertificateExpiring
+        expr: probe_ssl_earliest_cert_expiry - time() < 14 * 86400
+        labels: {severity: warn}
+        annotations: {summary: "The public certificate expires in under 14 days."}
+
+      - alert: ReplicationBroken
+        expr: pg_replication_lag_seconds > 300 or (pg_up == 0)
+        for: 5m
+        labels: {severity: page}
+        annotations: {summary: "The second site's copy of the database is behind or down.", runbook: "deploy/second-site.md"}

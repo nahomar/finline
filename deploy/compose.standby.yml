@@ -1,0 +1,26 @@
+# The second site while it is a standby. Use it on top of compose.yml, at the second site only:
+#
+#   docker compose -f deploy/compose.yml -f deploy/compose.standby.yml --env-file deploy/site.env up -d
+#
+# PostgreSQL follows the primary (after standby-init.sh). The backups run against the standby, so a copy
+# of every night's backup is made at this site too. The service, the jobs and the proxy stay off: a standby
+# is read-only, and two sites writing would split the audit trail in two.
+#
+# After a failover (deploy/second-site.md), this site becomes the primary: from then on, run it with
+# compose.yml alone, exactly like the first site.
+
+services:
+  finline:
+    profiles: [after-failover]
+  jobs:
+    profiles: [after-failover]
+  caddy:
+    profiles: [after-failover]
+
+  postgres:
+    environment:
+      # Read only by postgres/standby-init.sh.
+      PRIMARY_HOST: ${PRIMARY_HOST:?set PRIMARY_HOST in site.env}
+      PRIMARY_PORT: ${PRIMARY_PORT:-5432}
+      REPLICATION_SLOT: ${REPLICATION_SLOT:-site_b}
+      REPLICATION_SSLMODE: ${REPLICATION_SSLMODE:-verify-full}

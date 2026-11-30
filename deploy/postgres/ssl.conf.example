@@ -1,0 +1,11 @@
+# TLS for PostgreSQL, needed before replication crosses between sites.
+# 1. Put server.crt, server.key and root.crt (the authority that signed both sites' certificates) in
+#    deploy/postgres/tls/. The key must belong to the container's postgres user and be private:
+#      sudo chown 999:999 deploy/postgres/tls/server.key && sudo chmod 600 deploy/postgres/tls/server.key
+# 2. Copy this file to deploy/postgres/tls/ssl.conf and restart PostgreSQL.
+# The certificate's name must match the address the other site connects to (REPLICATION_SSLMODE=verify-full).
+ssl = on
+ssl_cert_file = '/etc/postgresql/tls/server.crt'
+ssl_key_file = '/etc/postgresql/tls/server.key'
+ssl_ca_file = '/etc/postgresql/tls/root.crt'
+ssl_min_protocol_version = 'TLSv1.2'

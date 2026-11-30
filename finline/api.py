@@ -1975,13 +1975,14 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
         return _ops(study.add, **body.model_dump())
 
     @app.get("/metrics")
-    def metrics(x_metrics_key: str = Header(default="")):
+    def metrics(x_metrics_key: str = Header(default=""), authorization: str = Header(default="")):
         """For monitoring (Prometheus text format). Counts only: no person, no Fayda number; lender ids only.
         Needs FINLINE_METRICS_KEY sent as X-Metrics-Key; open without one only in the demo."""
         from fastapi.responses import PlainTextResponse
         from .monitor import lender_answers
-        if metrics_key:
-            if not hmac.compare_digest(_hash_key(x_metrics_key), _hash_key(metrics_key)):
+        if metrics_key:   # sent as X-Metrics-Key, or as a bearer token (Prometheus's own "authorization" setting)
+            sent = x_metrics_key or authorization.removeprefix("Bearer ").strip()
+            if not hmac.compare_digest(_hash_key(sent), _hash_key(metrics_key)):
                 raise HTTPException(401, {"code": "bad_key", "message": "Unknown metrics key."})
         elif not demo:
             raise HTTPException(404)

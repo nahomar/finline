@@ -31,3 +31,20 @@ jobs:
       - run: python -m pytest -q
         env:
           FINLINE_TEST_PG: postgresql://postgres:postgres@localhost:5432/postgres
+
+  security:
+    # Known holes in the pinned packages, risky code patterns, and secrets committed by mistake.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install pip-audit bandit
+      - run: pip-audit -r requirements.lock
+      - run: bandit -r finline -lll -q
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

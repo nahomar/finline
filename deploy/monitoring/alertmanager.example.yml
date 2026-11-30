@@ -1,0 +1,13 @@
+# Copy to alertmanager.yml (git-ignored) and fill in. "page" alarms reach the person on duty at once.
+route:
+  receiver: team
+  group_by: [alertname]
+  routes:
+    - matchers: [severity="page"]
+      receiver: on-duty
+      repeat_interval: 1h
+receivers:
+  - name: team
+    email_configs: [{to: "ops@example.org", from: "alerts@example.org", smarthost: "smtp.example.org:587", auth_username: "alerts@example.org", auth_password_file: /etc/alertmanager/smtp-password}]
+  - name: on-duty
+    webhook_configs: [{url: "https://example.org/your-paging-hook"}]
