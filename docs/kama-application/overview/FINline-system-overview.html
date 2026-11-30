@@ -274,7 +274,7 @@ pre.json .k { color: #14325a; font-weight: 700; } pre.json .s { color: #0e7a55; 
       <div><b>Score with reasons</b><span>0 to 100, up to three reasons, a default rate and a suggested limit, as advice.</span></div>
       <div><b>Signed consent record</b><span>One lender, one purpose, a time limit, checkable offline.</span></div>
       <div><b>Signed copy for a wallet</b><span>The person chooses which facts to show. Built to the open standards Fayda uses.</span></div>
-      <div><b>Pilot measures</b><span>The brief's measures, counted against a random control group. 221 automated tests.</span></div>
+      <div><b>Pilot measures</b><span>The brief's measures, counted against a random control group. 244 automated tests.</span></div>
     </div>
   </div>
   <div class="src" style="left:46px; right:46px; bottom:30px;"><b>Sources.</b> 52 million: Capital, 1 Nov 2026. 5.65 million: The Reporter, 1 Aug 2026. 2.6% and 38.8%: the FaydaVerse challenge brief's key facts (World Bank Global Findex 2025). 194 million: Biometric Update, 24 Aug 2026.</div>
@@ -614,7 +614,7 @@ pre.json .k { color: #14325a; font-weight: 700; } pre.json .s { color: #0e7a55; 
     <div class="box a" style="left:0; top:782px; width:718px; padding:9px 13px;">
       <h3>Staff accounts and the audit trail</h3>
       <div class="grid2" style="gap:4px 18px;">
-        <ul class="ticks small"><li>Everyone signs in with their own account, never a shared key.</li><li>Passwords are kept only as scrypt hashes. Five wrong tries lock an account for 15 minutes; sessions end after 8 hours.</li></ul>
+        <ul class="ticks small"><li>Everyone signs in with their own account, never a shared key.</li><li>Passwords are kept only as scrypt hashes, plus a code from an authenticator app (required for managers). Five wrong tries lock an account for 15 minutes.</li></ul>
         <ul class="ticks small"><li>Every check records which staff member ran it. Staff who keep trying to look without consent are listed for review.</li><li>The Requests page shows every request and where it stands; continuing one asks for the Fayda number again.</li></ul>
       </div>
     </div>
@@ -715,7 +715,7 @@ pre.json .k { color: #14325a; font-weight: 700; } pre.json .s { color: #0e7a55; 
       <tr><td>One-payment model (logistic scorecard)</td><td>Scores a record too short for the points table, and says so. Also runs as a silent challenger</td><td>7 repayment facts; only fitted weights ship, no data</td><td>3,780 people, on loans it had not seen: AUC 0.706; 1,614 people with one or two payments: AUC 0.699</td><td>A sum of parts per fact, so the parts that lowered it are the reasons</td></tr>
       <tr><td>Boosted trees, 28 facts</td><td>A second silent challenger: scored and compared on every check, never shown</td><td>Adds recent trend, new loans, debt and overdue amounts</td><td>263,491 applicants: AUC 0.664; riskiest tenth 18.3% default against 3.1% in the safest</td><td>Off by default. Loads only a model file whose SHA-256 checksum matches</td></tr>
       <tr><td>Default rate</td><td>Turns a score into "about N in 100 like this did not repay", with a 95% range</td><td>The lender's own past loans: score and outcome only, at least 200, no names</td><td>Until a lender calibrates: the band's measured rate, labelled with where it came from</td><td>A higher score never shows a higher rate. Advice only</td></tr>
-      <tr><td>Suggested limit</td><td>The starter amount with no record; then 1, 1.5 or 2 times the largest loan repaid (weak, fair, strong), cut to what income can carry</td><td>Largest loan repaid in full; the cash-flow view if given</td><td>A rule a credit officer can explain, not a fitted model</td><td>Fixed defaults for now (a 1,000-birr starter); a setting per lender is planned. It never refuses anyone</td></tr>
+      <tr><td>Suggested limit</td><td>The starter amount with no record; then 1, 1.5 or 2 times the largest loan repaid (weak, fair, strong), cut to what income can carry</td><td>Largest loan repaid in full; the cash-flow view if given</td><td>A rule a credit officer can explain, not a fitted model</td><td>Each lender sets its own starter amount, step-ups and cut-offs. It never refuses anyone</td></tr>
       <tr><td>Risk signals</td><td>Warn: 3+ loans opened in 90 days, loans open at 3+ lenders, 3+ lenders asking in 7 days, repeated wrong codes, a guaranteed loan 30+ days overdue. A note when the amount asked is 5 times the largest repaid</td><td>Loans across lenders; the request log</td><td>3+ loans in 90 days: 22.0% default, 2.9 times the average. Past loans 3 times the usual size showed no extra risk, so they are not flagged</td><td>Warnings never change a score and never refuse</td></tr>
       <tr><td>Anomaly score</td><td>An isolation forest finds unusual borrowing without knowing who defaulted</td><td>The same 28 facts</td><td>Most unusual 1%: 20.5% default, 2.7 times the average. Adds nothing once the 28-fact model has the same facts</td><td>Kept in the study; live checks use the signals above</td></tr>
       <tr><td>Fraud rings and shared phones</td><td>Links people who share a phone or number. Flags groups of 6+, reported fraud, 4+ phones in 30 days, a new SIM; a model fitted on fraud reports adds a ring-risk warning above 50%</td><td>Keyed fingerprints of phone numbers and device ids, never the numbers</td><td>Tested on made-up rings only. 3.2 million ring lookups a second on one core</td><td>Up to 3 people on one phone is normal (families). Agent and branch phones are left out</td></tr>
@@ -757,8 +757,7 @@ pre.json .k { color: #14325a; font-weight: 700; } pre.json .s { color: #0e7a55; 
   <span class="k">"categories"</span>: [<span class="s">"repayment_record"</span>,
    <span class="s">"score_with_reasons"</span>, <span class="s">"loans_open_elsewhere"</span>,
    <span class="s">"warnings_to_check"</span>],
-  <span class="k">"history_months"</span>: 36,
-  <span class="k">"identity_fields"</span>: [<span class="s">"name"</span>] },
+  <span class="k">"history_months"</span>: 36, <span class="k">"identity_fields"</span>: [<span class="s">"name"</span>] },
  <span class="k">"use"</span>: { <span class="k">"max_checks"</span>: 3 },
  <span class="k">"valid_until"</span>: <span class="s">"2026-12-06T22:10:59.735023+00:00"</span>,
  <span class="k">"consent_given"</span>: {
@@ -768,20 +767,20 @@ pre.json .k { color: #14325a; font-weight: 700; } pre.json .s { color: #0e7a55; 
    Proclamation No. 1321/2024"</span>,
   <span class="s">"National Bank of Ethiopia directive
    CRB/02/2019"</span>],
- <span class="k">"withdraw"</span>: { <span class="k">"how"</span>: [<span class="s">"the person's own page"</span>] }
+ <span class="k">"withdraw"</span>: { <span class="k">"how"</span>: [<span class="s">"the person's own page"</span>, <span class="s">"the phone menu"</span>] }
 }</pre>
         </div>
         <p class="small" style="margin-top:7px;">Signed with FINline's Ed25519 key. Anyone, such as an auditor or the National Bank, can check it offline with the public key. A signed record proves what was agreed; whether it is still active is asked separately. Modelled on India's consent artefact and ISO/IEC TS 27560.</p>
-        <div class="box soft" style="margin-top:14px; padding:10px 12px;"><h3>Checked on every change</h3><p class="small">221 automated tests run on two databases, SQLite and PostgreSQL, every time the code changes. They cover consent, approval on the person's own phone, checks, disputes, locks and the audit trail.</p></div>
+        <div class="box soft" style="margin-top:14px; padding:10px 12px;"><h3>Checked on every change</h3><p class="small">244 automated tests run on two databases, SQLite and PostgreSQL, every time the code changes. They cover consent, approval on the person's own phone, checks, disputes, locks and the audit trail.</p></div>
       </div>
       <div>
         <div class="grid2" style="gap:8px;">
           <div class="box" style="padding:8px 10px;"><h3>Only the person approves</h3><p class="small">On the phone menu or their own signed-in page. A lender's system cannot send the code.</p></div>
-          <div class="box" style="padding:8px 10px;"><h3>Narrow by default</h3><p class="small">One lender, one purpose, at most 30 days and 3 checks. Withdraw any time.</p></div>
+          <div class="box" style="padding:8px 10px;"><h3>Narrow by default</h3><p class="small">One lender, one purpose, at most 30 days and 3 checks. Withdraw any time, in the app or on the phone menu.</p></div>
           <div class="box" style="padding:8px 10px;"><h3>Repeat borrowing, with limits</h3><p class="small">Only a lender that already lends to the person; up to 6 months, at most 4 looks in 30 days; no Fayda details.</p></div>
           <div class="box" style="padding:8px 10px;"><h3>Lock and fraud alert</h3><p class="small">Lock: no lender can ask; unlocking needs a Fayda code and waits 24 hours. Fraud alert: every check tells the lender to confirm the person.</p></div>
           <div class="box" style="padding:8px 10px;"><h3>Fingerprints, not numbers</h3><p class="small">Fayda numbers, phones and device ids are kept only as keyed fingerprints. The key can sit in a vault (HashiCorp Vault or OpenBao).</p></div>
-          <div class="box" style="padding:8px 10px;"><h3>No loan copies</h3><p class="small">Loan details are fetched, scored and discarded. A file check keeps and logs nothing.</p></div>
+          <div class="box" style="padding:8px 10px;"><h3>No loan copies</h3><p class="small">Loans are fetched, scored and discarded. People see how long the rest is kept, and can delete it.</p></div>
           <div class="box" style="padding:8px 10px;"><h3>Tamper-evident audit trail</h3><p class="small">It shows if any entry was changed or removed. An upkeep job, run every hour, checks the whole trail and can raise an alarm.</p></div>
           <div class="box" style="padding:8px 10px;"><h3>Fair over time</h3><p class="small">Lenders see at most 5 years, as agreed, plus debts still owed. Bad loans stop counting after 5 years. In a crisis a lender can excuse late payments on its loans.</p></div>
           <div class="box" style="padding:8px 10px;"><h3>A loan that ended badly</h3><p class="small">Restructured, settled for less, written off or in collection is never shown as repaid in full.</p></div>
@@ -807,7 +806,7 @@ pre.json .k { color: #14325a; font-weight: 700; } pre.json .s { color: #0e7a55; 
       <tr><td>Proclamation 1321/2024</td><td>Consent that is specific and informed, with evidence kept</td><td>Names lender, purpose and period; kept in the tamper-evident trail</td></tr>
     </table>
   </div>
-  <div class="src"><b>Sources.</b> National Bank of Ethiopia directives CRB/02/2019 (Credit Reference Bureau) and FCP/01/2020 (Financial Consumer Protection), read in full on 28 November 2026. Personal Data Protection Proclamation No. 1321/2024 (5A Law Firm guide, Legal 500, 30 March 2026).</div>
+  <div class="src"><b>Sources.</b> National Bank of Ethiopia directives CRB/02/2019 (Credit Reference Bureau) and FCP/01/2020 (Financial Consumer Protection), read in full on 28 November 2026. Personal Data Protection Proclamation No. 1321/2024 (Federal Negarit Gazette, 24 July 2024), read on 30 November 2026.</div>
   <div class="foot"><span>FINline · System overview</span><span>10 / 12</span></div>
 </section>
 
@@ -858,7 +857,7 @@ pre.json .k { color: #14325a; font-weight: 700; } pre.json .s { color: #0e7a55; 
           <h3>Pricing, proposed for the pilot (subject to change)</h3>
           <ul class="ticks small" style="color:#dbe5f1;">
             <li><b>0.5% of the loan</b> being considered, at least <b>10 birr</b> and at most <b>1,000 birr</b>, billed monthly.</li>
-            <li><b>40% goes to the lenders whose records answered</b>, so sharing earns money.</li>
+            <li><b>40% goes to the lenders whose records answered</b>, if 80% of their answers come in time, so sharing earns money.</li>
             <li>Example: a 10,000-birr loan → a <b>50-birr</b> check: 20 birr to the answering lenders, 30 to FINline.</li>
             <li>A 2,000-birr mobile loan at 9% to 36% a month earns at least 180 birr a month; its check costs 10 birr. A 200,000-birr bank loan, even at the National Bank's 16% rate, earns 32,000 birr a year; its check, 1,000 birr, is about 3%.</li>
             <li>Indian lenders pay about 10 to 12 birr per bank statement shared, close to our floor.</li>
@@ -959,7 +958,7 @@ pre.json .k { color: #14325a; font-weight: 700; } pre.json .s { color: #0e7a55; 
     </div>
     <p class="vision"><b>What it makes possible:</b> bank loans without collateral, credit lines for small businesses and, in time, credit cards.</p>
   </div>
-  <div class="status"><b>Status.</b> Today the MVP runs on made-up people and a stand-in for Fayda, with no telecom operator yet, and its Amharic awaits a native speaker's review. The pilot connects real Fayda, an operator and real lenders. Prices, plans and features described here are subject to change.</div>
+  <div class="status"><b>Status.</b> The product and the pilot's own tools (random groups, testing on past loans, incidents, the Week 3 study, reports, hosting at two sites) are built and run on made-up people with a stand-in for Fayda. The pilot connects real Fayda, an operator and real lenders; the Amharic awaits a native speaker's review. Prices, plans and features described here are subject to change.</div>
   <div class="foot"><span>FINline · System overview</span><span>12 / 12</span></div>
 </section>
 

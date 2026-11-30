@@ -16,3 +16,16 @@ Shared body; only the second paragraph's opening sentence changes per lender.
 Backups (same research): CBE cbecontactcenter@cbe.com.et; Wasasa MFI info@wasasamfi.com (site may be outdated);
 Tsedey Bank info@tsedeybank.com.et; AWACH SACCO info@awachsacco.com; AEMFI info@aemfi-ethiopia.org;
 Bank of Abyssinia ContactCenterSupport@bankofabyssinia.com. Hold Kifiya (info@kifiya.com): it sells its own scoring.
+
+## Sent so far (owner, 30 Nov 2026)
+
+- Cooperative Bank of Oromia: sent.
+- Commercial Bank of Ethiopia: bounced. The address cbecontactcenter@cbe.com.et is still the one on CBE's own site
+  (re-checked 30 Nov 2026), and cbe.com.et has mail servers, so the rejection came from CBE's side: read the bounce
+  message. Next: send again without attachments (links only), or call the contact centre (951) for the right address.
+
+## One email for everyone else (send with every address in BCC, so lenders do not see each other)
+
+BCC: info@siinqeebank.com, info@visionfundmfi.com, info@dashenbanksc.com, info@tsedeybank.com.et, info@wasasamfi.com,
+info@awachsacco.com, info@aemfi-ethiopia.org, ContactCenterSupport@bankofabyssinia.com
+(the last five are the backups; drop any you do not want). Not Kifiya.
