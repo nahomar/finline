@@ -236,6 +236,7 @@
     <a class="nav-i" href="#live" data-view="live"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg><span>Live</span></a>
     <a class="nav-i" href="#plan" data-view="plan"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3 8-8"/><path d="M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h9"/></svg><span>Plan and go/no-go</span></a>
     <a class="nav-i" href="#incidents" data-view="incidents"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg><span>Incidents</span><b class="nav-count" id="incCount" hidden></b></a>
+    <a class="nav-i" href="#study" data-view="study"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0M17 11l2 2 4-4"/></svg><span>Week 3 study</span></a>
     <a class="nav-i" href="#billing" data-view="billing"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18M7 15h4"/></svg><span>Billing</span></a>
     <a class="nav-i" href="#reports" data-view="reports"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg><span>Reports</span></a>
     <div class="foot-i"><div class="avatar" id="avatar">OP</div><div class="who-is" id="whoIs"></div>
@@ -290,7 +291,7 @@ function route() {
   const view = (location.hash.slice(1) || "waiting").split("/")[0];
   document.querySelectorAll(".side a.nav-i").forEach(a => a.dataset.view === view ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current"));
   ({ waiting: viewWaiting, members: viewMembers, questions: viewQuestions, live: viewLive, plan: viewPlan, incidents: viewIncidents,
-     reports: viewReports, billing: viewBilling }[view] || viewWaiting)();
+     reports: viewReports, billing: viewBilling, study: viewStudy }[view] || viewWaiting)();
 }
 
 function docsList(d) {
@@ -459,6 +460,42 @@ async function viewBilling(month) {
   $("main").onclick = async ev => { const b = ev.target.closest("button[data-paid]"); if (!b) return;
     try { await call("POST", `/v1/admin/invoices/${b.dataset.paid}/paid`, { reason: document.querySelector(`input[data-ref="${CSS.escape(b.dataset.paid)}"]`).value }); viewBilling(); }
     catch (e) { $("bOut").innerHTML = msg(e.message, "err"); } };
+}
+
+const RESULTS = ["unaided", "helped", "failed", "not_tried"];
+async function viewStudy() {
+  page("Week 3 study");
+  const d = await call("GET", "/v1/admin/study"), s = d.summary;
+  const taskRows = role => d.tasks[role].map(t => `<div class="field"><label>${esc(t.replaceAll("_", " "))}</label><select data-task="${t}">${RESULTS.map(r => `<option>${r}</option>`).join("")}</select></div>`).join("");
+  $("main").innerHTML = `<h1>Week 3 study</h1><p class="lead">Each session with an applicant or a loan officer, recorded by a participant code, never a name. ${esc(s.pass_marks)}</p>
+    <div class="kpis"><div class="kpi"><span>Applicants</span><b>${s.applicants}</b><small>${s.basic_phone_share == null ? "–" : Math.round(100 * s.basic_phone_share) + "% on basic phones"}</small></div>
+      <div class="kpi"><span>Consent unaided and explained</span><b>${pct(s.consent_unaided_and_explained)}</b><small>${s.applicant_pass == null ? "No sessions yet" : s.applicant_pass ? "Pass mark met" : "Below the 80% pass mark"}</small></div>
+      <div class="kpi"><span>Officers unaided</span><b>${s.officers === 0 ? "–" : s.officers_unaided ? "All" : "Not all"}</b><small>${s.officers} officers</small></div>
+      <div class="kpi"><span>Median time</span><b>${s.median_seconds == null ? "–" : Math.round(s.median_seconds / 60 * 10) / 10 + " min"}</b><small>Applicants, whole session</small></div></div>
+    <div class="two-c" style="margin-top:20px"><section class="card"><h2 style="margin-bottom:12px">Sessions</h2>${d.sessions.length ? `<div class="scroll"><table><tr><th>Code</th><th>Role</th><th>Channel</th><th>Language</th><th>Tasks</th><th>Explained</th></tr>${d.sessions.map(x =>
+      `<tr><td class="mono">${esc(x.participant)}</td><td>${esc(x.role)}</td><td>${esc(x.channel)}</td><td>${esc(x.language)}</td><td style="font-size:.8rem">${Object.entries(x.tasks).map(([t, r]) => esc(t.replaceAll("_", " ") + ": " + r)).join("<br>")}</td><td>${x.can_explain == null ? "–" : x.can_explain ? badge("yes", "good") : badge("no", "bad")}</td></tr>`).join("")}</table></div>` : '<p class="empty-c">No sessions yet.</p>'}</section>
+    <section class="card"><h2 style="margin-bottom:12px">Record a session</h2>
+      <div class="grid2c"><div><label for="sp1">Participant code</label><input id="sp1" placeholder="P07"></div>
+        <div><label for="sr">Role</label><select id="sr"><option value="applicant">Applicant</option><option value="officer">Loan officer</option></select></div>
+        <div><label for="sc">Channel</label><select id="sc"><option value="menu">Basic phone menu</option><option value="app">App</option><option value="console">Console</option><option value="own_system">Lender's own system</option></select></div>
+        <div><label for="sl">Language</label><select id="sl"><option value="am">Amharic</option><option value="om">Afaan Oromoo</option><option value="ti">Tigrinya</option><option value="so">Somali</option><option value="en">English</option></select></div></div>
+      <div id="tasksBox" class="grid2c" style="margin-top:10px"></div>
+      <div class="grid2c" style="margin-top:10px"><div><label for="ss">Minutes</label><input id="ss" inputmode="decimal"></div>
+        <div><label class="chip" style="margin-top:24px"><input type="checkbox" id="se"><span>Could explain what they agreed to</span></label></div></div>
+      ${s.questions.map((q, i) => `<div class="field"><label for="q${i}">${esc(q)}</label><input id="q${i}"></div>`).join("")}
+      <div class="field"><label for="sn">Notes (where they stopped)</label><textarea id="sn" rows="2"></textarea></div>
+      <button id="ssave" class="block" style="margin-top:12px">Save the session</button><div id="sOut"></div></section></div>`;
+  const tasks = () => { $("tasksBox").innerHTML = taskRows($("sr").value); };
+  $("sr").onchange = tasks; tasks();
+  $("ssave").onclick = async () => {
+    const t = {}; document.querySelectorAll("[data-task]").forEach(x => { t[x.dataset.task] = x.value; });
+    try {
+      await call("POST", "/v1/admin/study", { participant: $("sp1").value.trim(), role: $("sr").value, channel: $("sc").value, language: $("sl").value, tasks: t,
+        seconds: $("ss").value ? Math.round(Number($("ss").value) * 60) : null, can_explain: $("se").checked,
+        answers: s.questions.map((_, i) => $("q" + i).value), notes: $("sn").value });
+      viewStudy();
+    } catch (e) { $("sOut").innerHTML = msg(e.message, "err"); }
+  };
 }
 
 async function viewReports() {

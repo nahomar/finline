@@ -4054,3 +4054,22 @@ def test_the_fayda_connection_check_times_each_step_and_hides_the_number():
     assert report["ok"] is False and report["errors"] == ["not_configured"]                 # eSignet not set here
     bad = fayda_check.run(FIN, fayda=fayda, code="000000")
     assert next(s for s in bad["steps"] if s["step"] == "otp_verify#1")["accepted"] is False
+
+
+def test_week_three_sessions_are_recorded_by_code_and_checked_against_the_pass_marks(client):
+    for i in range(10):
+        ok = i < 8
+        r = client.post("/v1/admin/study", headers=OPS, json={
+            "participant": f"P{i:02d}", "role": "applicant", "channel": "menu" if i % 2 else "app", "language": "am",
+            "tasks": {"approve_request": "unaided" if ok else "helped", "lock_record": "unaided"}, "seconds": 120 + i,
+            "answers": ["Bank B", "36 months"], "can_explain": ok})
+        assert r.status_code == 200
+    client.post("/v1/admin/study", headers=OPS, json={"participant": "O1", "role": "officer", "channel": "console",
+                                                      "tasks": {"run_check": "unaided", "decide": "unaided"}})
+    assert client.post("/v1/admin/study", headers=OPS, json={"participant": "Abebe Kebede", "role": "applicant", "channel": "app"}).status_code == 400
+    assert client.post("/v1/admin/study", headers=OPS, json={"participant": "P99", "role": "applicant", "channel": "app",
+                                                             "tasks": {"run_check": "unaided"}}).status_code == 400
+    s = client.get("/v1/admin/study", headers=OPS).json()["summary"]
+    assert s["applicants"] == 10 and s["consent_unaided_and_explained"] == 0.8 and s["applicant_pass"] is True
+    assert s["officers_unaided"] is True and s["basic_phone_share"] == 0.5 and s["tasks"]["approve_request"] == {"unaided": 8, "helped": 2}
+    assert client.get("/v1/admin/study", headers=B).status_code == 403

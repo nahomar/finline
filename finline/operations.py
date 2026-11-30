@@ -412,3 +412,88 @@ class PilotSettings:
                         "updated_by = excluded.updated_by",
                         (sprint, max_people_per_lender, max_checks_30_days, int(repeat_on), int(alerts_on), _now().isoformat(), by))
         return self.get()
+
+
+# ---- Week 3: testing with people ----------------------------------------------------------------------------
+STUDY_SCHEMA = """
+CREATE TABLE IF NOT EXISTS study_sessions (
+    id TEXT PRIMARY KEY,
+    participant TEXT NOT NULL,
+    role TEXT NOT NULL,
+    channel TEXT NOT NULL,
+    language TEXT NOT NULL,
+    tasks TEXT NOT NULL,
+    seconds INTEGER,
+    answers TEXT NOT NULL,
+    can_explain INTEGER,
+    notes TEXT,
+    at TEXT NOT NULL
+);
+"""
+STUDY_TASKS = {"applicant": ("approve_request", "read_record", "dispute_entry", "lock_record"),
+               "officer": ("run_check", "read_reasons", "decide")}
+TASK_RESULTS = ("unaided", "helped", "failed", "not_tried")
+STUDY_CHANNELS = ("menu", "app", "console", "own_system")
+QUESTIONS = ("Which lender asked to see your record?", "What will it see, and for how long?",
+             "How do you say no, or stop it later?", "Was anything hard or confusing?", "Would you use it again? Why?")
+PASS_SHARE = 0.8   # at least 8 in 10 applicants finish consent unaided and can explain what they agreed to
+
+
+class Study:
+    """Week 3's sessions, as submitted (P2.3). Participants are codes, never names."""
+
+    def __init__(self, db) -> None:
+        self.db = db
+        self.db.executescript(STUDY_SCHEMA)
+
+    def add(self, *, participant: str, role: str, channel: str, language: str, tasks: dict, seconds: int | None,
+            answers: list[str], can_explain: bool | None, notes: str = "") -> dict:
+        if role not in STUDY_TASKS:
+            raise ValueError("The role is applicant or officer.")
+        if channel not in STUDY_CHANNELS:
+            raise ValueError(f"The channel is one of: {', '.join(STUDY_CHANNELS)}.")
+        if not participant.strip() or len(participant) > 20 or " " in participant.strip():
+            raise ValueError("Use a short participant code such as P07, never a name.")
+        bad = [t for t, r in tasks.items() if t not in STUDY_TASKS[role] or r not in TASK_RESULTS]
+        if bad:
+            raise ValueError(f"Unknown task or result: {', '.join(bad)}.")
+        sid = secrets.token_hex(4)
+        self.db.execute("INSERT INTO study_sessions VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                        (sid, participant.strip(), role, channel, language[:5], json.dumps(tasks), seconds,
+                         json.dumps([a[:500] for a in answers[:len(QUESTIONS)]]), None if can_explain is None else int(can_explain),
+                         notes[:1000], _now().isoformat()))
+        return self.get(sid)
+
+    def get(self, sid: str) -> dict:
+        r = self.db.execute("SELECT * FROM study_sessions WHERE id = ?", (sid,)).fetchone()
+        if r is None:
+            raise KeyError(sid)
+        d = dict(r)
+        d["tasks"], d["answers"] = json.loads(d["tasks"]), json.loads(d["answers"])
+        d["can_explain"] = None if d["can_explain"] is None else bool(d["can_explain"])
+        return d
+
+    def all(self) -> list[dict]:
+        return [self.get(r["id"]) for r in self.db.execute("SELECT id FROM study_sessions ORDER BY at")]
+
+    def summary(self) -> dict:
+        rows = self.all()
+        apps = [r for r in rows if r["role"] == "applicant"]
+        offs = [r for r in rows if r["role"] == "officer"]
+        consent_ok = [r for r in apps if r["tasks"].get("approve_request") == "unaided" and r["can_explain"]]
+        share = round(len(consent_ok) / len(apps), 4) if apps else None
+        officers_ok = all(r["tasks"].get("run_check") == "unaided" for r in offs) if offs else None
+        per_task = {}
+        for role, tasks in STUDY_TASKS.items():
+            for t in tasks:
+                done = [r["tasks"][t] for r in rows if r["role"] == role and t in r["tasks"]]
+                per_task[t] = {res: done.count(res) for res in TASK_RESULTS if done.count(res)}
+        times = sorted(r["seconds"] for r in apps if r["seconds"])
+        return {"applicants": len(apps), "officers": len(offs),
+                "basic_phone_share": round(sum(1 for r in apps if r["channel"] == "menu") / len(apps), 4) if apps else None,
+                "consent_unaided_and_explained": share, "applicant_pass": None if share is None else share >= PASS_SHARE,
+                "officers_unaided": officers_ok, "tasks": per_task,
+                "median_seconds": times[len(times) // 2] if times else None,
+                "languages": sorted({r["language"] for r in rows}), "questions": list(QUESTIONS),
+                "pass_marks": f"At least {PASS_SHARE:.0%} of applicants finish consent unaided and can explain what they agreed to; "
+                              "every loan officer completes a check without help."}

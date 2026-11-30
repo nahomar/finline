@@ -344,6 +344,18 @@ class PastLoans(BaseModel):
     calibrate: bool = False      # also set this lender's default rates from the result
 
 
+class StudySession(BaseModel):
+    participant: str = Field(min_length=1, max_length=20)
+    role: str = Field(max_length=10)
+    channel: str = Field(max_length=12)
+    language: str = Field(default="am", max_length=5)
+    tasks: dict[str, str] = Field(default_factory=dict)
+    seconds: int | None = Field(default=None, ge=0, le=36000)
+    answers: list[str] = Field(default_factory=list, max_length=5)
+    can_explain: bool | None = None
+    notes: str = Field(default="", max_length=1000)
+
+
 class SwitchOn(BaseModel):
     licence_checked: bool        # a person at FINline checked the licence or registration with its issuer
     note: str = Field(default="", max_length=300)
@@ -501,6 +513,7 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
     audit_keep_days_setting = audit_keep_days   # the timer job's FINLINE_AUDIT_KEEP_DAYS, told to people
     workspace, incidents = operations.PilotWorkspace(store.db), operations.Incidents(store.db)
     pilot_settings = operations.PilotSettings(store.db)
+    study = operations.Study(store.db)
     from .invoices import Invoices
     invoices = Invoices(store.db)
     from .notify import Notifier, RecordingGateway
@@ -1952,6 +1965,14 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
     @app.get("/v1/admin/pilot/final")
     def pilot_final(margin: float = 0.05, staff_id: str = Depends(operator)) -> dict:
         return operations.final_report(pilot, margin=margin)
+
+    @app.get("/v1/admin/study")
+    def study_list(staff_id: str = Depends(operator)) -> dict:
+        return {"sessions": study.all(), "summary": study.summary(), "tasks": operations.STUDY_TASKS}
+
+    @app.post("/v1/admin/study")
+    def study_add(body: StudySession, staff_id: str = Depends(operator)) -> dict:
+        return _ops(study.add, **body.model_dump())
 
     @app.get("/metrics")
     def metrics(x_metrics_key: str = Header(default="")):
