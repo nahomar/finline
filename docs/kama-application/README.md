@@ -1,6 +1,6 @@
 # KAMA application: FINline
 
-Draft of 28 November 2026. Nothing has been submitted. Applications close **7 January 2027**.
+Draft of 28 November 2026. **Submitted by the owner before 30 November 2026.** A submitted application cannot be edited or withdrawn (re-read on apply.kama.et, 30 Nov 2026). Applications close **7 January 2027**. Contact: info@kama.et, +251 (0)111 70 45 70.
 
 Route: **Track 1A**, FaydaVerse Digital Solutions Enterprise, **Challenge 03: "A verified ID becomes a
 credit record"**.

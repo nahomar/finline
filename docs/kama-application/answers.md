@@ -1,7 +1,7 @@
 # FINline: draft answers for the KAMA application
 
 Track 1A, FaydaVerse Digital Solutions Enterprise, Challenge 03: "A verified ID becomes a credit record".
-Applications close 7 January 2027. Draft of 28 November 2026. Nothing has been submitted.
+Applications close 7 January 2027. SUBMITTED by the owner before 30 November 2026 (owner, 30 Nov 2026). KAMA: "Once the application is submitted, an application cannot be edited or withdrawn" (apply.kama.et, re-read 30 Nov 2026). This file is the record of the answers; check notes added later are marked with their date.
 
 Read `README.md` in this folder first. In short:
 
@@ -471,7 +471,7 @@ Form P2.1 checks: 24-hour incident report, Directive FS/01/2026 Art. 18 (read in
 "What core features, improvements or integrations will you develop first, and what will you intentionally leave out?"
 150 to 300 words.
 
-Words: 292. Version 6 (30 Nov 2026): items 4 and 8 say what is now built (prices and the 80% rule in the code; a developer guide and a test area). Version 5 (owner, 29 Nov 2026): the score is fitted and checked on held-back loans in Week 2 (item 9). Week 3 keeps the fairness check, lenders' cut-offs and tests with real applicants, which need Week 2's real Fayda and phone menu first. Only lending, money, collections and marketing left out, with the reason: neutrality (the riskiest assumption, form S6), a National Bank licence for lending, and FCP/01/2020 Art. 5.3.8 (read in full on 28 Nov 2026).
+Words: 290. As submitted (version 5). A version 6 of items 4 and 8 was drafted on 30 Nov 2026, after the application had been submitted, and was not sent: both items were built that day (prices and the 80% rule in the code; docs/API.md and the test area). Version 5 (owner, 29 Nov 2026): the score is fitted and checked on held-back loans in Week 2 (item 9). Week 3 keeps the fairness check, lenders' cut-offs and tests with real applicants, which need Week 2's real Fayda and phone menu first. Only lending, money, collections and marketing left out, with the reason: neutrality (the riskiest assumption, form S6), a National Bank licence for lending, and FCP/01/2020 Art. 5.3.8 (read in full on 28 Nov 2026).
 
 <!-- answer formP22 -->
 The product is built and Week 1 settles the legal questions, so Week 2 turns the MVP into the pilot system:
@@ -479,11 +479,11 @@ The product is built and Week 1 settles the legal questions, so Week 2 turns the
 1. Real Fayda in the test area: the one-time code that approves a consent, Fayda sign-in, and the record copy in the Fayda wallet, replacing today's stand-ins.
 2. Partner lenders live, and every further lender FaydaVerse introduces: each lender's own link, or a connector on its premises reading its own loan file. Real files go through the file check until they pass.
 3. Features cleared in Week 1, switched on: six-month repeat-borrowing consents for frequent borrowers, and alerts when a customer falls behind elsewhere.
-4. Money flows: prices, monthly statements and India's 80% rule are already in the code; we agree them with partner lenders and set up how they pay.
+4. Money flows: our proposed pricing in the code (0.5% of the loan, 10 to 1,000 birr), monthly statements, and India's rule: answering lenders are paid only if 80% of answers succeed.
 5. Wider data: one payment source introduced by FaydaVerse, so people with no loans can start a record from regular payments.
 6. A pilot environment hosted in Ethiopia: two sites, the secret key in a vault, backups, incident alerts for the National Bank's 24-hour rule, and an independent security test.
 7. The phone menu and text messages through a telecom operator, in Amharic, Afaan Oromoo, Tigrinya and Somali, approved by native speakers.
-8. Lenders' and vendors' developers build against our test area with the guide already written; we fix what they find.
+8. A written guide for lenders' own loan systems to call FINline directly.
 9. The score fitted to Ethiopian loans, from partner lenders' past loans with names removed, with regular payments tested inside it, then checked on held-back loans it has not seen.
 
 Left out on purpose: lending, holding money, collections and marketing. FINline must stay neutral: lenders will not share records with a competitor. Lending also needs a National Bank licence, and unsolicited credit offers are forbidden (FCP/01/2020, Art. 5.3.8).
