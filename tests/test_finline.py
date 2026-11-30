@@ -3337,7 +3337,7 @@ def test_a_microfinance_sheet_with_amharic_headers_and_ethiopian_dates_runs_in_t
 
 def test_a_sacco_connects_with_its_cooperative_registration_and_its_own_sheet(client):
     kinds = {k["kind"]: k for k in client.get("/v1/onboarding/kinds").json()}
-    assert set(kinds) == {"bank", "microfinance", "sacco", "digital_lender", "leasing", "other"}
+    assert set(kinds) == {"bank", "microfinance", "sacco", "digital_lender", "leasing", "other", "payment_provider"}
     assert kinds["sacco"]["document"] == "registration" and "cooperative authority" in kinds["sacco"]["what"]
     assert all("National Bank of Ethiopia" in kinds[k]["what"] for k in ("bank", "microfinance", "leasing"))
     assert "National Bank" not in kinds["sacco"]["what"]
