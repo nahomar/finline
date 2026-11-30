@@ -527,7 +527,17 @@ async function viewRequests() {
 async function viewDisputes() {
   page("Disputes");
   $("main").innerHTML = `<h1>Disputes</h1><p class="lead">A person says an entry you hold about them is wrong. Answer within 5 working days (National Bank rule CRB/02/2019 Art. 9.2); the loan is left out of every score until you do.</p>
-    <section class="card"><div class="scroll"><table id="ds"></table></div><div id="dsOut"></div></section>`;
+    <section class="card"><div class="scroll"><table id="ds"></table></div><div id="dsOut"></div></section>
+    <section class="card" style="margin-top:20px"><h2>Corrected after you checked</h2><p class="sub" style="margin:4px 0 14px">Another lender corrected a record that was part of one of your checks in the year before. Correct any copy you keep and look again at a decision that rested on it (Data Protection Proclamation 1321/2024 Art. 27).</p>
+      <div class="scroll"><table id="cn"></table></div></section>`;
+  call("GET", "/v1/lender/corrections").then(cn => {
+    $("cn").innerHTML = cn.length ? `<tr><th>Told</th><th>Corrected by</th><th>Loan</th><th>Your consents</th><th></th></tr>` + cn.map(x =>
+      `<tr><td>${when(x.created_at)}</td><td>${esc(x.corrected_by_name)}</td><td>${esc(x.loan_id)}</td><td class="mono" style="font-size:.8rem">${x.consent_ids.map(esc).join("<br>")}</td>
+       <td class="n">${x.seen_at ? badge("seen", "good") : `<button class="sm plain" data-seen="${esc(x.id)}">Mark as seen</button>`}</td></tr>`).join("")
+      : `<tr><td class="muted">None.</td></tr>`;
+    $("cn").onclick = async ev => { const b = ev.target.closest("button[data-seen]"); if (!b) return;
+      await call("POST", `/v1/lender/corrections/${encodeURIComponent(b.dataset.seen)}/seen`).catch(() => {}); viewDisputes(); };
+  }).catch(() => {});
   try {
     const ds = await call("GET", "/v1/lender/disputes");
     $("ds").innerHTML = ds.length ? `<tr><th>Loan</th><th>What the person says</th><th>Answer due</th><th>Status</th><th>Your answer</th></tr>` + ds.map(x =>

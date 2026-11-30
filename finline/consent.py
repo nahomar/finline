@@ -67,6 +67,16 @@ CREATE TABLE IF NOT EXISTS disputes (
     answer TEXT,
     answered_at TEXT
 );
+CREATE TABLE IF NOT EXISTS correction_notices (
+    id TEXT PRIMARY KEY,
+    lender_id TEXT NOT NULL,
+    dispute_id TEXT NOT NULL,
+    corrected_by TEXT NOT NULL,
+    loan_id TEXT NOT NULL,
+    consent_ids TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    seen_at TEXT
+);
 CREATE TABLE IF NOT EXISTS freezes (
     fin_key TEXT PRIMARY KEY,
     since TEXT NOT NULL,
@@ -247,8 +257,14 @@ class ConsentStore:
             raise ValueError(f"Keep at least {MIN_AUDIT_KEEP_DAYS} days of audit trail.")
         cut = (now() - timedelta(days=older_than_days)).isoformat()
         with self.db.transaction():
-            last = self.db.execute("SELECT seq, hash FROM audit WHERE ts < ? ORDER BY seq DESC LIMIT 1",
-                                   (cut,)).fetchone()
+            # Never into the entries of a consent still in force, or of a dispute still open: they prove the consent
+            # was given, count its checks, and back the dispute (Data Protection Proclamation 1321/2024, Art. 8).
+            guard = self.db.execute(
+                "SELECT MIN(a.seq) AS s FROM audit a WHERE a.consent_id IN (SELECT id FROM consents WHERE status IN "
+                "('pending', 'active') AND expires_at > ?) OR (a.event = 'dispute_opened' AND a.fin_key IN "
+                "(SELECT fin_key FROM disputes WHERE status = 'open'))", (now().isoformat(),)).fetchone()["s"]
+            last = self.db.execute("SELECT seq, hash FROM audit WHERE ts < ?" + (" AND seq < ?" if guard else "")
+                                   + " ORDER BY seq DESC LIMIT 1", (cut, guard) if guard else (cut,)).fetchone()
             if last is None:
                 return 0
             removed = self.db.execute("DELETE FROM audit WHERE seq <= ?", (last["seq"],)).rowcount
@@ -376,6 +392,8 @@ class ConsentStore:
             d = dict(r)
             d["answer_due"] = deadlines.answer_by(r["ts"], "record_dispute").isoformat()
             d["overdue"] = r["status"] == "open" and now().date().isoformat() > d["answer_due"]
+            d["lenders_told"] = self.db.execute("SELECT COUNT(*) AS n FROM correction_notices WHERE dispute_id = ?",
+                                                (r["id"],)).fetchone()["n"]
             out.append(d)
         return out
 
@@ -394,14 +412,47 @@ class ConsentStore:
     def answer_dispute(self, dispute_id: str, lender_id: str, outcome: str, answer: str) -> None:
         if outcome not in ("corrected", "upheld"):
             raise ValueError("Outcome is 'corrected' (the record was wrong and is fixed) or 'upheld' (the record stands).")
-        r = self.db.execute("SELECT fin_key, status FROM disputes WHERE id = ? AND lender_id = ?",
+        r = self.db.execute("SELECT fin_key, status, ts, loan_id FROM disputes WHERE id = ? AND lender_id = ?",
                             (dispute_id, lender_id)).fetchone()
         if r is None:
             raise KeyError(dispute_id)
         self.db.execute("UPDATE disputes SET status = ?, answer = ?, answered_at = ? WHERE id = ?",
                         (outcome, answer.strip(), now().isoformat(), dispute_id))
         self.db.commit()
-        self.log("dispute_answered", fin_key=r["fin_key"], lender_id=lender_id, detail={"outcome": outcome})
+        told = self._tell_of_correction(dispute_id, r, lender_id) if outcome == "corrected" else []
+        self.log("dispute_answered", fin_key=r["fin_key"], lender_id=lender_id,
+                 detail={"outcome": outcome, "lenders_told": told})
+
+    def _tell_of_correction(self, dispute_id: str, dispute, corrected_by: str) -> list[str]:
+        """Every other lender that checked this person in the year before the dispute was opened is told the
+        record was corrected, so it can correct its own copy (Personal Data Protection Proclamation 1321/2024,
+        Art. 27(2) and (3)). The notice names the lender's own consents, never the Fayda number."""
+        opened = datetime.fromisoformat(dispute["ts"])
+        rows = self.db.execute("SELECT lender_id, consent_id FROM audit WHERE fin_key = ? AND event = 'check' AND ts >= ? AND ts <= ?",
+                               (dispute["fin_key"], (opened - timedelta(days=365)).isoformat(), dispute["ts"])).fetchall()
+        by_lender: dict[str, set[str]] = {}
+        for x in rows:
+            if x["lender_id"] != corrected_by:
+                by_lender.setdefault(x["lender_id"], set()).add(x["consent_id"])
+        for lender, consents in by_lender.items():
+            self.db.execute("INSERT INTO correction_notices VALUES (?,?,?,?,?,?,?,?)",
+                            (secrets.token_hex(6), lender, dispute_id, corrected_by, dispute["loan_id"],
+                             json.dumps(sorted(consents)), now().isoformat(), None))
+        return sorted(by_lender)
+
+    def corrections_for_lender(self, lender_id: str) -> list[dict]:
+        out = []
+        for r in self.db.execute("SELECT * FROM correction_notices WHERE lender_id = ? ORDER BY created_at DESC", (lender_id,)):
+            d = dict(r)
+            d["consent_ids"] = json.loads(d["consent_ids"])
+            out.append(d)
+        return out
+
+    def correction_seen(self, notice_id: str, lender_id: str) -> None:
+        cur = self.db.execute("UPDATE correction_notices SET seen_at = ? WHERE id = ? AND lender_id = ? AND seen_at IS NULL",
+                              (now().isoformat(), notice_id, lender_id))
+        if cur.rowcount == 0:
+            raise KeyError(notice_id)
 
     # ---- the person's language, chosen once (as telebirr asks on first use) ---------------
     def set_language(self, fin_key: str, lang: str) -> None:

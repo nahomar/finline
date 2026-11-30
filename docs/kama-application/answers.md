@@ -108,7 +108,7 @@ What gets:
 
 S2 checks (29 November 2026):
 - Records stay with lenders, no copy kept: README rule "Loan details are fetched, scored and discarded"; test_no_loan_details_are_stored.
-- Hosted in Ethiopia: a design aim; hosting is not set up yet (docs/ETHIOPIA.md).
+- Hosted in Ethiopia: the Personal Data Protection Proclamation requires it (No. 1321/2024, Art. 22(1), read in the official gazette on 30 Nov 2026); hosting is not set up yet (docs/ETHIOPIA.md).
 - Console new check with Fayda number and purpose: web/console.html (0.19).
 - Message names lender and purpose: i18n key message.consent.
 - Only the person approves; a lender's system cannot send the code: README rule; test_a_lenders_system_cannot_send_the_persons_code_in_real_use.

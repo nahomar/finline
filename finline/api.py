@@ -811,6 +811,24 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
             raise HTTPException(400, {"code": "bad_outcome", "message": str(exc)})
         return {"dispute_id": dispute_id, "status": body.outcome}
 
+    @app.get("/v1/lender/corrections")
+    def lender_corrections(lender_id: str = Depends(lender)) -> list[dict]:
+        """Records this lender used in a check that another lender has since corrected after a dispute
+        (Personal Data Protection Proclamation 1321/2024, Art. 27(2)): correct your own copy, and look again
+        at any decision that rested on it."""
+        out = store.corrections_for_lender(lender_id)
+        for x in out:
+            x["corrected_by_name"] = getattr(service.lenders.get(x["corrected_by"]), "name", x["corrected_by"])
+        return out
+
+    @app.post("/v1/lender/corrections/{notice_id}/seen")
+    def lender_correction_seen(notice_id: str, lender_id: str = Depends(lender)) -> dict:
+        try:
+            store.correction_seen(notice_id, lender_id)
+        except KeyError:
+            raise HTTPException(404, {"code": "no_notice", "message": "No such notice for this lender, or already marked."})
+        return {"notice_id": notice_id, "seen": True}
+
     _stats_cache: dict = {}
 
     def cached(name: str, compute):
@@ -1499,6 +1517,9 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
     def admin_switch_off(member_id: str, body: Reason, staff_id: str = Depends(operator),
                          x_staff_id: str = Header(default="")) -> dict:
         out = _partner_call(onboarding.switch_off, member_id, body.reason)
+        with store.db.transaction():   # its console accounts stop too, and their sessions end at once
+            store.db.execute("UPDATE staff SET active = 0 WHERE lender_id = ?", (member_id,))
+            store.db.execute("DELETE FROM staff_sessions WHERE staff_id IN (SELECT id FROM staff WHERE lender_id = ?)", (member_id,))
         sync_members()
         store.log("member_switched_off", lender_id=member_id,
                   detail={"by": x_staff_id.strip()[:60] or staff_id, "reason": body.reason})

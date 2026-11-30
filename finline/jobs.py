@@ -6,7 +6,8 @@ It uses the same settings as the service (see `finline/config.py`) and does thes
 
   1. asks again the lenders that were down during a check (`retry_missed`)
   2. forgets phone and device links not seen for a year
-  3. removes sign-in sessions that have ended
+  3. removes sign-in sessions that have ended, and every other expired one-use item (console sessions, Fayda
+     sign-in state, wallet nonces, offers and tokens, phone-menu sessions older than an hour)
   4. removes audit entries older than FINLINE_AUDIT_KEEP_DAYS, if that is set
   5. checks the whole audit chain
   6. reports how many rows still use an older key version (remove an old version only at 0)
@@ -28,6 +29,19 @@ from .service import FinlineService
 from .sessions import Sessions
 
 LINK_KEEP_DAYS = 365
+# One-use and short-lived items, each with its own end time: console sessions, Fayda sign-in state, wallet nonces,
+# the hop back from Fayda's page, wallet offers and access tokens. Phone-menu sessions are kept an hour.
+EXPIRING = ("staff_sessions", "fayda_sign_ins", "credential_nonces", "login_tickets", "credential_offers", "credential_tokens")
+
+
+def purge_expired(db) -> dict:
+    from datetime import datetime, timedelta, timezone
+    now = datetime.now(timezone.utc)
+    have = db.tables()
+    out = {t: db.execute(f"DELETE FROM {t} WHERE expires_at <= ?", (now.isoformat(),)).rowcount for t in EXPIRING if t in have}
+    if "menu_sessions" in have:
+        out["menu_sessions"] = db.execute("DELETE FROM menu_sessions WHERE at < ?", ((now - timedelta(hours=1)).isoformat(),)).rowcount
+    return out
 
 
 def run(service: FinlineService, sessions: Sessions, *, audit_keep_days: int | None = None) -> dict:
@@ -35,6 +49,7 @@ def run(service: FinlineService, sessions: Sessions, *, audit_keep_days: int | N
            "links_forgotten": service.network.purge(LINK_KEEP_DAYS),
            "sessions_removed": sessions.purge(),
            "fayda_details_deleted": service.shares.purge_expired(),   # details no lender collected within a day
+           "expired_items_removed": purge_expired(service.store.db),
            "audit_entries_removed": service.store.purge(audit_keep_days) if audit_keep_days else 0}
     out["audit_intact"] = service.store.verify_audit_chain()
     out["rows_on_old_keys"] = service.rows_on_old_keys()

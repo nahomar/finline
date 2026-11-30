@@ -153,10 +153,16 @@ ANSWERS = {
              "The National Bank has said it will oversee SACCOs too; no final rule has been issued yet. An Excel sheet "
              "saved as CSV works, with Amharic headers and Ethiopian dates.",
     "test": "Your test key works only in the test area and only with the made-up Fayda numbers 100000000001 to 100000000005.",
-    "consent": "No record is requested without the person's approval through a Fayda check. A consent names you, the purpose and an end date of at most 30 days.",
-    "fee": "The asking lender pays per check. Part of each fee goes to the lender that answers.",
-    "live": "You go live as soon as the conformance checks pass. No meeting is needed.",
-    "data": "Records stay in your systems. The service keeps no copy of loan details, and everything is hosted in Ethiopia.",
+    "consent": "No record is requested without the person's approval through a Fayda check. A consent names you, the purpose and an end date: "
+               "at most 30 days for one application, or up to 6 months for a repeat-borrowing consent, which only a lender the person "
+               "already borrows from may ask for.",
+    "fee": "The asking lender pays per check: 0.5% of the loan being considered, at least 10 and at most 1,000 birr. 40% of each "
+           "fee goes to the lenders whose records answered, if at least 80% of the questions sent to them that month were answered "
+           "in time. These are proposed prices, not yet agreed with lenders.",
+    "live": "When your checks pass, a person at FINline checks your licence or registration with its issuer and switches you on. "
+            "You then collect your own key once from this page. No meeting is needed.",
+    "data": "Records stay in your systems. The service keeps no copy of loan details. For real use it will be hosted in Ethiopia, "
+            "as the Personal Data Protection Proclamation requires (No. 1321/2024, Art. 22).",
     "bureau": "Answer only from your own loan records. Never pass on data you obtained from the National Bank's Credit "
               "Reference System: the directive forbids it (CRB/02/2019 Art. 7.12). You must still check that system "
               "before every loan (Art. 8.1); FINline adds to it, it does not replace it.",

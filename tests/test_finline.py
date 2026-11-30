@@ -3597,3 +3597,61 @@ def test_a_decision_records_only_whether_the_applicant_has_a_bureau_record(clien
     assert n == {"days": 90, "decisions": 3, "bureau_checked": 2, "no_bureau_record": 1, "approved_with_no_bureau_record": 1, "not_checked": 1}
     me = _me(client, "100000000001")
     assert "bureau" not in str(client.get("/v1/me/record", headers=me).json()["decisions"])   # kept for the pilot measure only
+
+
+def test_a_corrected_record_is_passed_on_to_every_lender_that_used_it_in_the_year_before(client):
+    fin = "100000000003"
+    r = client.post("/v1/consents", headers=B, json={"fin": fin, "purpose": "Loan application"}).json()
+    client.post(f"/v1/consents/{r['consent_id']}/confirm", json={"fin": fin, "code": r["demo_code"]})
+    client.post("/v1/checks", headers=B, json={"fin": fin, "consent_id": r["consent_id"], "amount_requested": 3000})
+    me = _me(client, fin)
+    loan = next(l for l in client.get("/v1/me/record", headers=me).json()["loans"] if l["lender_id"] == "lender-a")
+    client.post("/v1/me/disputes", headers=me, json={"lender_id": "lender-a", "loan_id": loan["loan_id"], "message": "Paid on time.", "reason": "paid_on_time"})
+    A = {"X-Lender-Key": "demo-key-a"}
+    d = next(x for x in client.get("/v1/lender/disputes", headers=A).json() if x["loan_id"] == loan["loan_id"])
+    assert client.get("/v1/lender/corrections", headers=B).json() == []
+    client.post(f"/v1/lender/disputes/{d['id']}/answer", headers=A, json={"outcome": "corrected", "answer": "Our mistake, fixed."})
+    told = client.get("/v1/lender/corrections", headers=B).json()
+    assert len(told) == 1 and told[0]["corrected_by_name"] == "Digital Lender A" and told[0]["consent_ids"] == [r["consent_id"]]
+    assert told[0]["loan_id"] == loan["loan_id"] and fin not in str(told)
+    assert client.get("/v1/lender/corrections", headers=A).json() == []                    # the lender that corrected is not told
+    assert client.post(f"/v1/lender/corrections/{told[0]['id']}/seen", headers=A).status_code == 404
+    assert client.post(f"/v1/lender/corrections/{told[0]['id']}/seen", headers=B).json()["seen"]
+    assert client.get("/v1/me/report", headers=me).json()["disputes"][0]["lenders_told"] == 1
+
+
+def test_audit_trimming_never_cuts_into_a_consent_still_in_force(monkeypatch, svc):
+    import finline.consent as consent_module
+    s, identity = svc
+    long_ago = datetime.now(timezone.utc) - timedelta(days=400)
+    monkeypatch.setattr(consent_module, "now", lambda: long_ago)
+    s.store.log("old", fin_key="k")
+    c = give_consent(s, identity)                  # asked and agreed long ago...
+    monkeypatch.undo()
+    s.store.db.execute("UPDATE consents SET expires_at = ? WHERE id = ?",   # ...and still in force (a long consent)
+                       ((datetime.now(timezone.utc) + timedelta(days=30)).isoformat(), c.id))
+    s.store.purge(365)
+    assert s.store.db.execute("SELECT COUNT(*) AS n FROM audit WHERE consent_id = ?", (c.id,)).fetchone()["n"] >= 2
+    assert s.store.db.execute("SELECT COUNT(*) AS n FROM audit WHERE event = 'old'").fetchone()["n"] == 0
+    assert s.store.verify_audit_chain()
+
+
+def test_switching_a_member_off_also_stops_its_console_accounts(client, monkeypatch):
+    pid = _passed_partner(client, monkeypatch, name="Bank Q", kind="bank")
+    client.post(f"/v1/admin/partners/{pid}/switch-on", headers=OPS, json={"licence_checked": True})
+    key = {"X-Lender-Key": client.post(f"/v1/partners/{pid}/key").json()["api_key"]}
+    client.post("/v1/console/team", headers=key, json={"username": "boss@q", "name": "Boss", "role": "manager", "password": "a-long-made-up-pass"})
+    token = client.post("/v1/console/login", json={"username": "boss@q", "password": "a-long-made-up-pass"}).json()["token"]
+    assert client.get("/v1/console/me", headers={"Authorization": f"Bearer {token}"}).status_code == 200
+    client.post("/v1/admin/members/bank-q/off", headers=OPS, json={"reason": "Licence withdrawn"})
+    assert client.get("/v1/console/me", headers={"Authorization": f"Bearer {token}"}).status_code == 401
+    assert client.post("/v1/console/login", json={"username": "boss@q", "password": "a-long-made-up-pass"}).status_code in (401, 403)
+
+
+def test_the_timer_removes_expired_one_use_items(tmp_path):
+    from finline import jobs
+    app = create_app(demo=True, secret="s", db_path=str(tmp_path / "f.db"))
+    db = app.state.service.store.db
+    db.execute("INSERT INTO menu_sessions (session_id, skip, at) VALUES ('old', 1, '2000-01-01T00:00:00+00:00')")
+    out = jobs.purge_expired(db)
+    assert out["menu_sessions"] == 1 and "staff_sessions" in out and "login_tickets" in out
