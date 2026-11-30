@@ -3886,3 +3886,124 @@ def test_a_payment_provider_connects_itself_answers_and_never_asks(client, monke
     out = client.post("/v1/checks", headers=B, json={"fin": FIN, "consent_id": r["consent_id"], "amount_requested": 3000}).json()
     providers = {p for k in out["regular_payments"]["kinds"] for p in k["providers"]}
     assert "Abay Power (made up)" in providers
+
+
+# ---------------------------------------------------------------- two-step sign-in and password resets for console staff
+def test_two_step_sign_in_password_reset_and_managers_must_turn_it_on():
+    import time as _time
+    from finline.staff import totp, totp_ok
+    assert totp("GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ", 59) == "287082"            # RFC 6238 test vector (SHA-1, T=59)
+    assert totp_ok("GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ", "287082", 59) and not totp_ok("GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ", "12345a", 59)
+    c = TestClient(create_app(demo=True, secret="s", require_two_step=True))
+    login = lambda u, p, code=None: c.post("/v1/console/login", json={"username": u, "password": p, "code": code})
+    boss = {"Authorization": "Bearer " + login("manager@bankb", "demo-manager-pass").json()["token"]}
+    assert c.get("/v1/console/team", headers=boss).json()["detail"]["code"] == "need_two_step"
+    started = c.post("/v1/console/two-step/start", headers=boss).json()
+    assert started["uri"].startswith("otpauth://totp/FINline:manager%40bankb?secret=")
+    assert c.post("/v1/console/two-step/confirm", headers=boss, json={"code": "000000"}).status_code == 401
+    assert c.post("/v1/console/two-step/confirm", headers=boss, json={"code": totp(started["secret"])}).json()["two_step"]
+    assert c.get("/v1/console/team", headers=boss).status_code == 200
+    assert login("manager@bankb", "demo-manager-pass").json()["detail"]["code"] == "need_code"
+    assert login("manager@bankb", "demo-manager-pass", "000000").status_code == 401
+    boss = {"Authorization": "Bearer " + login("manager@bankb", "demo-manager-pass", totp(started["secret"])).json()["token"]}
+    officer = next(m for m in c.get("/v1/console/team", headers=boss).json() if m["role"] == "officer")
+    temp = c.post(f"/v1/console/team/{officer['staff_id']}/reset", headers=boss).json()["one_time_password"]
+    assert login("officer@bankb", "demo-officer-pass").status_code == 401                 # the old password stopped
+    first = login("officer@bankb", temp).json()
+    assert first["must_change"]
+    o = {"Authorization": "Bearer " + first["token"]}
+    assert c.get("/v1/lender/requests", headers=o).json()["detail"]["code"] == "change_password"
+    assert c.post("/v1/console/password", headers=o, json={"old": temp, "new": "short"}).status_code == 400
+    assert c.post("/v1/console/password", headers=o, json={"old": temp, "new": "a-new-long-made-up-pass"}).json()["changed"]
+    assert c.get("/v1/lender/requests", headers=o).status_code == 200
+    row = c.app.state.staff.db.execute("SELECT totp_secret FROM staff WHERE username = 'manager@bankb'").fetchone()
+    assert started["secret"] not in row["totp_secret"]                                    # kept sealed
+
+
+# ---------------------------------------------------------------- people's rights and safety (0.23)
+def test_a_person_can_erase_what_finline_holds_and_is_told_what_stays(client):
+    fin = "100000000003"
+    me = _me(client, fin)
+    client.post("/v1/me/language", headers=me, json={"language": "en"})
+    r = client.post("/v1/consents", headers=B, json={"fin": fin, "purpose": "Loan"}).json()
+    client.post(f"/v1/me/consents/{r['consent_id']}/withdraw", headers=me)                   # an ended consent
+    loans = client.get("/v1/me/record", headers=me).json()["loans"]
+    a_loans = [l for l in loans if l["lender_id"] == "lender-a"]
+    client.post("/v1/me/disputes", headers=me, json={"lender_id": "lender-a", "loan_id": a_loans[0]["loan_id"], "message": "Not mine.", "reason": "other"})
+    out = client.post("/v1/me/erase", headers=me).json()
+    assert out["deleted"].get("ended_consents") == 1 and out["deleted"].get("language") == 1
+    kept = " ".join(out["kept"])
+    assert "Open disputes" in kept and "proof of your consents" in kept
+    assert client.app.state.service.store.verify_audit_chain()
+    assert client.post("/v1/me/erase").status_code == 401
+
+
+def test_people_are_told_how_long_things_are_kept_and_ended_items_are_deleted_by_age():
+    from finline import retention
+    c = TestClient(create_app(demo=True, secret="s"))
+    kept = c.get("/v1/me/report", headers=_me(c)).json()["kept"]
+    assert len(kept) == 6 and "planned: 730 days" in " ".join(kept)
+    c2 = TestClient(create_app(demo=True, secret="s", keep_closed_days=730))
+    assert "deleted 730 days later" in " ".join(c2.get("/v1/me/report", headers=_me(c2)).json()["kept"])
+    store = c.app.state.service.store
+    old = (datetime.now(timezone.utc) - timedelta(days=60)).isoformat()
+    for status in ("corrected", "open"):
+        store.db.execute("INSERT INTO disputes (id, ts, fin_key, lender_id, loan_id, message, status, answered_at) VALUES (?,?,?,?,?,?,?,?)",
+                         (f"d-{status}", old, "k", "lender-a", "L1", "m", status, old if status != "open" else None))
+    out = retention.purge_closed(store.db, 30)
+    assert out["disputes"] == 1
+    assert [r["id"] for r in store.db.execute("SELECT id FROM disputes WHERE id LIKE 'd-%'")] == ["d-open"]
+
+
+def test_no_record_is_looked_at_for_anyone_under_sixteen():
+    young = (date.today() - timedelta(days=365 * 10)).isoformat()
+    c = TestClient(create_app(demo=True, secret="s", identity=MockFayda(details_by_fin={
+        FIN: {"birthdate": young}, "100000000002": {"birthdate": "1987-09-02"}})))
+    r = c.post("/v1/consents", headers=B, json={"fin": FIN, "purpose": "Loan"})
+    assert r.status_code == 403 and r.json()["detail"]["code"] == "minor"
+    assert c.post("/v1/consents", headers=B, json={"fin": "100000000002", "purpose": "Loan"}).status_code == 200
+    assert c.post("/v1/consents", headers=B, json={"fin": "100000000004", "purpose": "Loan"}).status_code == 200   # unknown: allowed
+
+
+def test_an_overdue_dispute_escalates_once_and_the_person_is_told(tmp_path):
+    from finline import jobs
+    from finline.sessions import Sessions
+    c = TestClient(create_app(demo=True, secret="s"))
+    service = c.app.state.service
+    key = service._key(FIN)
+    old = (datetime.now(timezone.utc) - timedelta(days=30)).isoformat()
+    service.store.db.execute("INSERT INTO disputes (id, ts, fin_key, lender_id, loan_id, message) VALUES (?,?,?,?,?,?)",
+                             ("d1", old, key, "lender-a", "L1", "wrong"))
+    sessions = Sessions(service.store.db, "s")
+    assert jobs.run(service, sessions)["disputes_escalated"] == 1
+    assert jobs.run(service, sessions)["disputes_escalated"] == 0
+    box = c.get("/v1/me/inbox", headers=_me(c)).json()
+    assert box[0]["kind"] == "dispute_overdue" and "Digital Lender A" in box[0]["text"]
+
+
+def test_a_fraud_report_lapses_after_two_years():
+    store = ConsentStore()
+    from finline.network import Network
+    n = Network(store.db, "s")
+    n.report_fraud("k", "lender-a", "fake ID")
+    assert n.is_reported("k")
+    store.db.execute("UPDATE fraud_reports SET ts = ?", ((datetime.now(timezone.utc) - timedelta(days=800)).isoformat(),))
+    assert not n.is_reported("k") and n.purge_reports() == 1
+
+
+def test_the_audit_and_sealing_keys_can_be_kept_apart_from_the_secret(monkeypatch):
+    c = TestClient(create_app(demo=True, secret="s", audit_key="a" * 32, seal_key="b" * 32))
+    pid = _passed_partner(c, monkeypatch, name="Key Bank", kind="bank")
+    c.post(f"/v1/admin/partners/{pid}/switch-on", headers=OPS, json={"licence_checked": True})
+    assert c.post(f"/v1/partners/{pid}/key").json()["api_key"].startswith("fl-live-")
+    assert c.app.state.service.store.verify_audit_chain()
+
+
+def test_a_person_in_the_pilot_is_told_so_on_the_request(client):
+    fin = next(f for f in ("100000000001", "100000000002", "100000000003", "100000000004")
+               if client.post("/v1/pilot/applications", headers=B, json={"fin": f, "has_bureau_record": False}).json()["arm"] == "finline")
+    client.post("/v1/consents", headers=B, json={"fin": fin, "purpose": "Loan"})
+    me = _me(client, fin)
+    assert client.get("/v1/me/consents", headers=me).json()[0]["pilot"] is False          # the pilot has not started
+    client.put("/v1/admin/pilot/settings", headers=OPS, json={"sprint": 1})
+    assert client.get("/v1/me/consents", headers=me).json()[0]["pilot"] is True

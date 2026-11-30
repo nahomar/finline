@@ -108,6 +108,16 @@ class DecisionRequest(BaseModel):
 class StaffLogin(BaseModel):
     username: str = Field(min_length=1, max_length=80)
     password: str = Field(min_length=1, max_length=200)
+    code: str | None = Field(default=None, max_length=8)   # two-step sign-in, when it is on
+
+
+class PasswordChange(BaseModel):
+    old: str = Field(min_length=1, max_length=200)
+    new: str = Field(min_length=1, max_length=200)
+
+
+class TwoStepCode(BaseModel):
+    code: str = Field(min_length=6, max_length=8)
 
 
 class StaffAdd(BaseModel):
@@ -427,7 +437,9 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
                max_checks_30_days: int | None = None, max_people_per_lender: int | None = None,
                thin_file: bool = True, alert_consents: bool | None = None,
                cashflow_model: dict | None = None, ring_model: dict | None = None,
-               test_area: bool = True, key_lookup=None, fayda_fee: float | None = None, sms_gateway=None) -> FastAPI:
+               test_area: bool = True, key_lookup=None, fayda_fee: float | None = None, sms_gateway=None,
+               require_two_step: bool | None = None, keep_closed_days: int | None = None, min_age: int = 16,
+               audit_key: str | None = None, seal_key: str | None = None, audit_keep_days: int | None = None) -> FastAPI:
     """lender_keys maps each caller's secret key to "lender-id" or "lender-id:role". Keys are held
     only as hashes. lenders are the connectors that answer requests (see config.load_lenders).
     ussd_key is the key the telecom operator's menu gateway must send."""
@@ -438,13 +450,18 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
     if not demo and any(isinstance(c, CsvLender) for c in lenders or []):
         raise RuntimeError(FILE_STAYS_WITH_LENDER)
     keyring = KeyRing(secret)
-    store = ConsentStore(db_path, chain_key=keyring.audit_key())
+    # The audit chain's key and the sealing key can each come from their own place (a vault), apart from the secret.
+    store = ConsentStore(db_path, chain_key=audit_key.encode() if audit_key else keyring.audit_key())
+    seal_secret = seal_key or keyring.secret
     # FaydaPlatform once FaydaVerse issues partner credentials. In the demo the stand-in also holds made-up
     # details for the five made-up people, to fill a lender's form (identity_share.py).
     identity = identity or MockFayda(details_by_fin=DEMO_DETAILS if demo else None)
     peek = getattr(identity, "peek_code", None)   # only the stand-in can show a code on screen
     service = FinlineService(store, identity, keyring, model=load_model(model),
                               challenger=load_model(challenger) if challenger else None, challenger2=challenger2)
+    if seal_key:
+        from .identity_share import IdentityShares
+        service.shares = IdentityShares(store.db, seal_key)
     if not thin_file:
         service.thin_file_model = None
     service.MAX_CHECKS_PER_LENDER_30_DAYS, service.MAX_PEOPLE_PER_LENDER = max_checks_30_days, max_people_per_lender
@@ -461,7 +478,9 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
     deadlines.configure(holidays or "")
     pilot = PilotLog(store.db, salt=keyring.secret, explore_share=explore_share, explore_lenders=explore_lenders)
     sessions = Sessions(store.db, keyring, SESSION_MINUTES)
-    staff = Staff(store.db)   # lender console accounts (staff.py)
+    staff = Staff(store.db, seal_secret)   # lender console accounts (staff.py)
+    # Outside the demo, a manager signed in to the console must turn on two-step sign-in before using manager pages.
+    two_step_for_managers = (not demo) if require_two_step is None else require_two_step
     tickets = Sessions(store.db, keyring, 2, table="login_tickets")           # the hop back from Fayda's sign-in page
     offers = Sessions(store.db, keyring, 10, table="credential_offers")       # a wallet's one-use code
     vc_tokens = Sessions(store.db, keyring, 5, table="credential_tokens")     # a wallet's short access token
@@ -475,9 +494,10 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
         raise ValueError(f"Unknown role in lender keys: {sorted(bad_roles)}. Use one of: {', '.join(ROLES)}.")
     gateway = _hash_key(ussd_key) if ussd_key else None
     cases = CaseTracker(store.db)
-    onboarding = Onboarding(store.db, secret=keyring.secret)
+    onboarding = Onboarding(store.db, secret=seal_secret)
     lender_limits = limits.LenderLimits(store.db)     # each lender's own starter amount and step-ups
-    from . import operations
+    from . import operations, retention
+    audit_keep_days_setting = audit_keep_days   # the timer job's FINLINE_AUDIT_KEEP_DAYS, told to people
     workspace, incidents = operations.PilotWorkspace(store.db), operations.Incidents(store.db)
     pilot_settings = operations.PilotSettings(store.db)
     from .invoices import Invoices
@@ -619,6 +639,8 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
         member = console_staff(authorization)
         if member is None:
             raise HTTPException(401, {"code": "bad_key", "message": "Sign in to the console, or send a lender key."})
+        if member["must_change"]:
+            raise HTTPException(403, {"code": "change_password", "message": "Choose your own password first."})
         return member["lender_id"], member["role"]
 
     def caller(x_lender_key: str = Header(default=""), authorization: str = Header(default="")) -> tuple[str, str]:
@@ -632,6 +654,8 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
         lender_id, role = _who_any(x_lender_key, authorization)
         if role != "manager":
             raise HTTPException(403, {"code": "role", "message": "This needs a manager's key."})
+        if not x_lender_key and two_step_for_managers and not (console_staff(authorization) or {}).get("two_step"):
+            raise HTTPException(403, {"code": "need_two_step", "message": "Turn on two-step sign-in first (Account > Security)."})
         return lender_id
 
     def operator(x_lender_key: str = Header(default="")) -> str:
@@ -734,8 +758,25 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
         return [{"fin": fin, "label": p["label"]} for fin, p in demo_people(date.today()).items()]
 
     # ---- lender actions ------------------------------------------------------------
+    def age_of(fin: str) -> int | None:
+        """The person's age from Fayda's date of birth, where the identity check can give it (the stand-in can; the
+        real Fayda gives it only through its own sign-in page). None when not known."""
+        get = getattr(identity, "details", None)
+        if get is None or not valid_fin(fin):
+            return None
+        try:
+            born = date.fromisoformat(str(get(fin, ("birthdate",)).get("birthdate", ""))[:10])
+        except (ValueError, TypeError, AttributeError):
+            return None
+        today = date.today()
+        return today.year - born.year - ((today.month, today.day) < (born.month, born.day))
+
     @app.post("/v1/consents")
     def request_consent(body: ConsentRequest, lender_id: str = Depends(lender)) -> dict:
+        age = age_of(body.fin)
+        if age is not None and age < min_age:   # Proclamation 1321/2024 Art. 11(3)-(4): no profiling of a minor
+            store.log("consent_refused_minor", lender_id=lender_id)
+            raise HTTPException(403, {"code": "minor", "message": f"FINline does not look at the record of anyone under {min_age}."})
         try:
             c = service.request_consent(body.fin, lender_id, body.purpose, body.days,
                                         device_id=body.device_id, phone=body.phone, kind=body.kind,
@@ -1150,6 +1191,7 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
             "protections": {k: record[k] for k in ("locked", "unlocks_at", "unlocks_at_shown", "fraud_alert_until",
                                                    "fraud_alert_until_shown")},
             "rights": [t(f"app.right_{k}", language) for k in ("see", "dispute", "withdraw", "lock", "review", "complain")],
+            "kept": [t(x["key"], language, days=x.get("days")) for x in retention.periods(keep_closed_days, audit_keep_days_setting)],
             "lender_names": names,
         }
         for c in out["consents"]:
@@ -1157,6 +1199,15 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
         out["digest"] = hashlib.sha256(json.dumps(out, sort_keys=True, default=str).encode()).hexdigest()
         store.log("report_viewed", fin_key=service._key(fin))
         return out
+
+    @app.post("/v1/me/erase")
+    def me_erase(fin: str = Depends(person), language: str = "en") -> dict:
+        """Delete what FINline can delete about the person at once; say what stays and why (Proclamation Art. 28)."""
+        from .i18n import t
+        out = retention.erase(store.db, service._keys(fin))
+        service.network.invalidate()
+        store.log("erasure_requested", detail={"deleted": out["deleted"], "kept": out["kept"]})
+        return {"deleted": out["deleted"], "kept": [t(k, language) for k in out["kept"]]}
 
     @app.get("/v1/me/inbox")
     def me_inbox(fin: str = Depends(person), language: str = "en") -> list[dict]:
@@ -1236,6 +1287,10 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
             row = {**c, "until_shown": show_when(c["expires_at"], language), "scope_shown": scope_text(consent, language, "me")}
             if c["status"] == "pending":
                 shown(consent.id, consent.fin_key, consent.lender_id, "app")
+            # The pilot notice: a person asked during the pilot, in the FINline group, is told so.
+            row["pilot"] = bool(pilot_settings.get()["sprint"]) and pilot.db.execute(
+                "SELECT 1 FROM applications WHERE fin_key = ? AND lender_id = ? AND arm = 'finline' LIMIT 1",
+                (consent.fin_key, consent.lender_id)).fetchone() is not None
             if demo and peek and c["status"] == "pending":   # demo only: in real use the code arrives by text message
                 row["demo_code"] = peek(consent.txn_id)
             out.append(row)
@@ -1252,17 +1307,62 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
 
     # ---- the lender console: staff accounts (staff.py) -----------------------------------------------
     def staff_fail(exc: StaffError) -> HTTPException:
-        status = {"bad_login": 401, "locked": 429, "taken": 409, "no_staff": 404, "last_manager": 409}.get(exc.code, 400)
+        status = {"bad_login": 401, "locked": 429, "taken": 409, "no_staff": 404, "last_manager": 409, "need_code": 401,
+                  "bad_code": 401}.get(exc.code, 400)
         return HTTPException(status, {"code": exc.code, "message": exc.message})
 
     @app.post("/v1/console/login")
     def console_login(body: StaffLogin) -> dict:
         try:
-            got = staff.login(body.username, body.password)
+            got = staff.login(body.username, body.password, body.code)
         except StaffError as exc:
             raise staff_fail(exc)
         store.log("staff_signed_in", lender_id=got["lender_id"], detail={"staff": got["staff_id"]})
         return {**got, "lender": getattr(service.lenders.get(got["lender_id"]), "name", got["lender_id"])}
+
+    def signed_in(authorization: str) -> dict:
+        member = console_staff(authorization)
+        if member is None:
+            raise HTTPException(401, {"code": "no_session", "message": "Sign in to the console."})
+        return member
+
+    @app.post("/v1/console/password")
+    def console_password(body: PasswordChange, authorization: str = Header(default="")) -> dict:
+        member = signed_in(authorization)
+        try:
+            staff.change_password(member["staff_id"], body.old, body.new)
+        except StaffError as exc:
+            raise staff_fail(exc)
+        store.log("staff_password_changed", lender_id=member["lender_id"], detail={"staff": member["staff_id"]})
+        return {"changed": True}
+
+    @app.post("/v1/console/two-step/start")
+    def two_step_start(authorization: str = Header(default="")) -> dict:
+        member = signed_in(authorization)
+        try:
+            return staff.start_two_step(member["staff_id"])
+        except StaffError as exc:
+            raise staff_fail(exc)
+
+    @app.post("/v1/console/two-step/confirm")
+    def two_step_confirm(body: TwoStepCode, authorization: str = Header(default="")) -> dict:
+        member = signed_in(authorization)
+        try:
+            staff.confirm_two_step(member["staff_id"], body.code)
+        except StaffError as exc:
+            raise staff_fail(exc)
+        store.log("staff_two_step_on", lender_id=member["lender_id"], detail={"staff": member["staff_id"]})
+        return {"two_step": True}
+
+    @app.post("/v1/console/team/{staff_id}/reset")
+    def console_reset(staff_id: str, lender_id: str = Depends(manager), member: dict | None = Depends(console_staff)) -> dict:
+        try:
+            temporary = staff.reset_password(lender_id, staff_id)
+        except StaffError as exc:
+            raise staff_fail(exc)
+        store.log("staff_password_reset", lender_id=lender_id, detail={"staff": staff_id, "by": (member or {}).get("staff_id")})
+        return {"staff_id": staff_id, "one_time_password": temporary,
+                "note": "Give it to them in person. They choose their own password when they next sign in."}
 
     @app.post("/v1/console/logout")
     def console_logout(authorization: str = Header(default="")) -> dict:
@@ -2313,7 +2413,8 @@ def app_from_env() -> FastAPI:
                       holidays=s.holidays, max_checks_30_days=s.max_checks_30_days,
                       max_people_per_lender=s.max_people_per_lender, thin_file=s.thin_file,
                       alert_consents=s.alert_consents, cashflow_model=s.cashflow_model, ring_model=s.ring_model,
-                      fayda_fee=s.fayda_fee, sms_gateway=s.sms_gateway)
+                      fayda_fee=s.fayda_fee, sms_gateway=s.sms_gateway, keep_closed_days=s.keep_closed_days,
+                      min_age=s.min_age, audit_key=s.audit_key, seal_key=s.seal_key, audit_keep_days=s.audit_keep_days)
 
 
 app = app_from_env()

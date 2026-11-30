@@ -33,6 +33,12 @@
     FINLINE_SMS_URL, FINLINE_SMS_KEY
                            The telecom operator's message gateway (HTTPS), addressed by Fayda number. A text message
                            goes out when a lender asks. Not set = no text messages (the app and menu still show requests).
+    FINLINE_KEEP_CLOSED_DAYS  Delete consents, disputes, complaints and messages this many days after they end
+                           (`python -m finline.jobs`). Set with a lawyer; the licence pack proposes 730. Not set = kept.
+    FINLINE_MIN_AGE       No record is looked at for anyone younger (default 16, the Proclamation's age for a minor).
+    FINLINE_AUDIT_KEY, FINLINE_SEAL_KEY
+                           The audit chain's key and the sealing key, each from its own place (a vault), apart from
+                           FINLINE_SECRET. Set them before real data: changing either later breaks what it already made.
     FINLINE_AUDIT_KEEP_DAYS  Used by `python -m finline.jobs` only: remove audit entries older than this
                            many days. Not set = keep everything. Agree the period with a lawyer first.
 """
@@ -134,6 +140,10 @@ class Settings:
     ring_model: dict | None = None       # FINLINE_RING_MODEL: a ring model fitted on lenders' fraud reports
     fayda_fee: float | None = None       # FINLINE_FAYDA_FEE: FaydaVerse's price per check in birr, passed through at cost
     sms_gateway: object | None = None    # FINLINE_SMS_URL and FINLINE_SMS_KEY: the telecom operator's message gateway
+    keep_closed_days: int | None = None  # FINLINE_KEEP_CLOSED_DAYS: delete ended consents, disputes, cases this long after
+    min_age: int = 16                    # FINLINE_MIN_AGE: no record is looked at below this age (Proclamation Art. 2(15), 11)
+    audit_key: str | None = None         # FINLINE_AUDIT_KEY: the audit chain's own key (else made from FINLINE_SECRET)
+    seal_key: str | None = None          # FINLINE_SEAL_KEY: the sealing key's own secret (else FINLINE_SECRET)
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] = os.environ) -> "Settings":
@@ -200,6 +210,10 @@ class Settings:
             ring_model=_model(env.get("FINLINE_RING_MODEL")),
             fayda_fee=float(env["FINLINE_FAYDA_FEE"]) if env.get("FINLINE_FAYDA_FEE") else None,
             sms_gateway=_sms_from_env(env),
+            keep_closed_days=_whole(env, "FINLINE_KEEP_CLOSED_DAYS"),
+            min_age=_whole(env, "FINLINE_MIN_AGE") or 16,
+            audit_key=env.get("FINLINE_AUDIT_KEY") or None,
+            seal_key=env.get("FINLINE_SEAL_KEY") or None,
         )
 
 

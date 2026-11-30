@@ -41,7 +41,7 @@ CREATE TABLE IF NOT EXISTS inbox (
 );
 CREATE INDEX IF NOT EXISTS inbox_by_person ON inbox (fin_key);
 """
-KINDS = ("dispute_corrected", "dispute_upheld", "case_answered", "refused", "correction_told")
+KINDS = ("dispute_corrected", "dispute_upheld", "dispute_overdue", "case_answered", "refused", "correction_told")
 
 
 def _now() -> str:

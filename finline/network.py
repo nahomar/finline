@@ -194,8 +194,19 @@ class Network:
         self.db.commit()
         self._index_up_to_date()
 
+    REPORT_LAPSE_DAYS = 730   # a lender's fraud report counts for 2 years, then lapses (proposal; docs/licence)
+
     def is_reported(self, fin_key: str) -> bool:
-        return self.db.execute("SELECT 1 FROM fraud_reports WHERE fin_key = ?", (fin_key,)).fetchone() is not None
+        since = (_now() - timedelta(days=self.REPORT_LAPSE_DAYS)).isoformat()
+        return self.db.execute("SELECT 1 FROM fraud_reports WHERE fin_key = ? AND ts >= ?", (fin_key, since)).fetchone() is not None
+
+    def purge_reports(self) -> int:
+        """Remove fraud reports that have lapsed. Run from the jobs timer."""
+        since = (_now() - timedelta(days=self.REPORT_LAPSE_DAYS)).isoformat()
+        n = self.db.execute("DELETE FROM fraud_reports WHERE ts < ?", (since,)).rowcount
+        if n:
+            self.invalidate()
+        return n
 
     # ---- the graph -------------------------------------------------------------------
     def invalidate(self) -> None:

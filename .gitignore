@@ -11,3 +11,4 @@ __pycache__/
 # research datasets must never be committed (CLAUDE.md): only fitted weights live in finline/model_files/
 *.parquet
 data/
+.claude/

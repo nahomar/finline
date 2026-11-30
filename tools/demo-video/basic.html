@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="am"><head><meta charset="utf-8"><meta name="viewport" content="width=440">
+<title>Basic phone</title>
+<style>
+  :root { --font: "Helvetica Neue", Helvetica, "Noto Sans Ethiopic", Kefa, sans-serif; }
+  html, body { margin: 0; height: 100%; background: #00ff00; }
+  body { display: grid; place-items: center; font-family: var(--font); }
+  .fp { width: 392px; height: 856px; border-radius: 78px 78px 100px 100px; padding: 0 26px; box-sizing: border-box;
+    background: linear-gradient(160deg, #4a5058 0%, #2a2f36 34%, #1b1f25 70%, #2a2f36 100%);
+    box-shadow: inset 0 2px 0 rgba(255,255,255,.18), inset 0 -3px 0 rgba(0,0,0,.4), 0 0 0 2px #15181d; }
+  .ear { width: 74px; height: 8px; border-radius: 8px; background: #0b0d11; margin: 26px auto 16px; box-shadow: 0 1px 0 rgba(255,255,255,.08); }
+  .bezel { background: #07090c; border-radius: 16px; padding: 8px; box-shadow: inset 0 0 0 2px #1f242c; }
+  .lcd { background: #fff; border-radius: 8px; overflow: hidden; display: flex; flex-direction: column; height: 372px; }
+  .st { display: flex; align-items: center; justify-content: space-between; height: 30px; padding: 0 12px; background: #0b2545; color: #fff; font: 700 15px/30px var(--font); }
+  .sig { display: flex; align-items: flex-end; gap: 3px; height: 14px; } .sig i { width: 4px; background: #fff; border-radius: 1px; }
+  .sig i:nth-child(1) { height: 5px; } .sig i:nth-child(2) { height: 8px; } .sig i:nth-child(3) { height: 11px; } .sig i:nth-child(4) { height: 14px; }
+  .bat { width: 26px; height: 12px; border: 2px solid #fff; border-radius: 3px; position: relative; padding: 1.5px; box-sizing: border-box; }
+  .bat::after { content: ""; position: absolute; right: -6px; top: 2px; width: 3px; height: 5px; background: #fff; border-radius: 1px; }
+  .bat i { display: block; width: 80%; height: 100%; background: #6fe0a8; }
+  .tt { height: 34px; padding: 0 12px; background: #e6edf6; color: #0b2545; font: 750 17px/34px var(--font); border-bottom: 2px solid #cfd9e6; display: flex; justify-content: space-between; }
+  .tt small { font-weight: 600; color: #5e6e82; font-size: 14px; }
+  .scr { flex: 1; padding: 10px 13px; font-size: 19px; line-height: 1.42; color: #0e1a2b; white-space: pre-line; position: relative; overflow: hidden; }
+  .scr.sms { font-size: 15.5px; line-height: 1.45; overflow-y: auto; scrollbar-width: none; } .scr.sms::-webkit-scrollbar { display: none; }
+  .scr .from { display: block; font: 700 14px var(--font); color: #5e6e82; margin-bottom: 4px; }
+  .rp { position: absolute; left: 13px; right: 13px; bottom: 10px; height: 34px; border: 2px solid #7d8fa6; border-radius: 5px; background: #fff;
+    font: 700 19px/30px var(--font); padding: 0 8px; color: #0b2545; letter-spacing: .06em; }
+  .rp::after { content: ""; display: inline-block; width: 2px; height: 20px; background: #0b2545; margin-left: 3px; vertical-align: -3px; animation: blink 1s steps(1) infinite; }
+  @keyframes blink { 50% { opacity: 0; } }
+  .soft { display: flex; justify-content: space-between; height: 32px; padding: 0 13px; background: #e6edf6; border-top: 2px solid #cfd9e6; color: #0b2545; font: 700 16px/30px var(--font); }
+  .nav { display: grid; grid-template-columns: 1fr 104px 1fr; grid-template-rows: 30px 30px; gap: 8px 16px; margin: 20px 6px 16px; align-items: center; }
+  .sk { height: 20px; border-radius: 10px; background: #4a515c; box-shadow: inset 0 2px 0 rgba(255,255,255,.12); }
+  .dpad { grid-row: 1 / span 2; grid-column: 2; width: 104px; height: 70px; border-radius: 50%; background: #2f343c; display: grid; place-items: center;
+    box-shadow: inset 0 2px 0 rgba(255,255,255,.1), 0 2px 0 #0c0e12; }
+  .dpad b { width: 42px; height: 28px; border-radius: 10px; background: #555c67; color: #e6ecf3; font: 700 13px/28px var(--font); text-align: center; }
+  .call { grid-column: 1; grid-row: 2; height: 22px; border-radius: 11px; background: #1f9d5c; } .end { grid-column: 3; grid-row: 2; height: 22px; border-radius: 11px; background: #d23b3b; }
+  .keys { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px 14px; padding: 0 6px; }
+  .keys span { height: 46px; border-radius: 16px; background: linear-gradient(#3a4049, #2b3038); box-shadow: inset 0 2px 0 rgba(255,255,255,.12), 0 2px 0 #0c0e12;
+    display: flex; align-items: center; justify-content: center; gap: 7px; transition: background .08s, transform .08s; }
+  .keys span.on, .dpad.on b, .call.on { background: #7fa6d6 !important; transform: translateY(2px); }
+  .keys b { color: #f1f4f8; font: 700 21px var(--font); } .keys i { color: #9aa6b6; font: 600 11px var(--font); font-style: normal; letter-spacing: .03em; }
+</style></head>
+<body>
+<div class="fp"><div class="ear"></div>
+  <div class="bezel"><div class="lcd">
+    <div class="st"><span class="sig"><i></i><i></i><i></i><i></i></span><span>9:41</span><span class="bat"><i></i></span></div>
+    <div class="tt" id="tt"><span id="title">FINline</span><small id="tsub"></small></div>
+    <div class="scr" id="scr"></div>
+    <div class="soft"><span id="sl">መልስ</span><span id="sr">ውጣ</span></div>
+  </div></div>
+  <div class="nav"><span class="sk"></span><span class="dpad" id="ok"><b>OK</b></span><span class="sk"></span><span class="call" id="call"></span><span class="end"></span></div>
+  <div class="keys" id="keys"></div>
+</div>
+<script>
+const K = [["1", "∞"], ["2", "ABC"], ["3", "DEF"], ["4", "GHI"], ["5", "JKL"], ["6", "MNO"], ["7", "PQRS"], ["8", "TUV"], ["9", "WXYZ"], ["*", "+"], ["0", "␣"], ["#", "⇧"]];
+document.getElementById("keys").innerHTML = K.map(([d, l]) => `<span data-k="${d}"><b>${d}</b><i>${l}</i></span>`).join("");
+const $ = id => document.getElementById(id), sleep = ms => new Promise(r => setTimeout(r, ms));
+const esc = s => String(s).replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
+let input = "", text = "", session = "", fin = "", phone = "";
+function paint() { $("scr").className = "scr"; $("scr").innerHTML = esc(text) + `<div class="rp">${esc(input)}</div>`; }
+window.bp = {
+  idle() { $("title").textContent = "FINline"; $("tsub").textContent = ""; text = ""; input = ""; $("scr").className = "scr"; $("scr").innerHTML = ""; $("sl").textContent = "ምናሌ"; $("sr").textContent = "ስሞች"; },
+  sms(body) { $("title").textContent = "መልዕክት"; $("tsub").textContent = "FINline"; $("scr").className = "scr sms";
+    $("scr").innerHTML = `<span class="from">FINline · አሁን</span>${esc(body)}`; $("sl").textContent = "መልስ"; $("sr").textContent = "ተመለስ";
+    const el = $("scr"); el.scrollTop = 0; setTimeout(() => el.scrollTo({ top: el.scrollHeight, behavior: "smooth" }), 2200); },
+  start(f, p, s) { fin = f; phone = p; session = s; input = ""; },
+  async press(k) { const el = k === "call" ? $("call") : k === "ok" ? $("ok") : document.querySelector(`[data-k="${k}"]`); el.classList.add("on"); await sleep(170); el.classList.remove("on");
+    if (/^[0-9*#]$/.test(k)) { input += k; paint(); } },
+  async ussd(path) {
+    $("title").textContent = "FINline"; $("tsub").textContent = ""; $("sl").textContent = "መልስ"; $("sr").textContent = "ውጣ";
+    text = "…"; input = ""; paint(); await sleep(500);
+    const r = await fetch("/ussd", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ sessionId: session, phoneNumber: phone, text: path, fin }) });
+    const reply = (await r.json()).reply || ""; text = reply.replace(/^(CON|END) /, ""); input = ""; paint();
+    if (reply.startsWith("END")) { $("sl").textContent = "እሺ"; $("sr").textContent = ""; $("scr").querySelector(".rp").remove(); }
+    return reply;
+  },
+};
+bp.idle();
+</script>
+</body></html>

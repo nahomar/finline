@@ -258,6 +258,7 @@ body.signed-out .toast { bottom: 24px; }
 .rep-score { font-size: 22px; font-weight: 800; white-space: nowrap; } .rep-score small { font-size: 14px; color: var(--ink-2); font-weight: 600; }
 .rep-score .band { font-size: 15px; margin-left: 6px; }
 .print-only { display: none; }
+.danger-btn { color: var(--bad) !important; border-color: #f2c7c3 !important; }
 .count-inline { min-width: 22px; height: 22px; padding: 0 7px; border-radius: 11px; background: var(--bad); color: #fff; font-size: 12px; font-weight: 800;
   display: inline-grid; place-items: center; margin-right: 6px; }
 @media print {
@@ -758,6 +759,7 @@ function requestCard(c) {
     <div class="req-head"><span class="av" aria-hidden="true">${esc(initials(c.lender))}</span>
       <div><h3>${esc(c.lender)}</h3><p>${esc(c.kind === "alerts" ? W.wants_alerts : c.kind === "repeat" ? W.wants_repeat : W.wants)}</p></div></div>
     <dl class="kv">${requestRows(c).map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join("")}</dl>
+    ${c.pilot ? note("info", W.pilot_note) : ""}
     ${viaFayda ? "" : `<label class="lbl" for="code-${id}">${esc(W.enter_code)}</label>
       ${c.demo_code ? `<button type="button" class="demo-code" data-fill="${id}" data-code="${esc(c.demo_code)}">${fmt(esc(W.demo_code), { code: `<b>${esc(c.demo_code)}</b>` })}</button>` : ""}
       <div class="otp" data-otp><input id="code-${id}" class="digits" inputmode="numeric" autocomplete="one-time-code" maxlength="6"></div>`}
@@ -977,7 +979,16 @@ async function showReport() {
       <span class="when">${esc(W["case_" + c.status] || c.status)}${c.answer_by ? " · " + esc(fmt(W.report_case_due, { when: c.answer_by })) : ""}</span></div></li>`);
   $("reportBox").innerHTML = score + sec(W.report_loans, loans, "cash") + sec(W.looked, looked, "eye") + sec(W.report_consents, consents, "shield") +
     sec(W.report_disputes, disputes, "flag") + sec(W.report_complaints, cases, "chat") +
-    `<div class="block"><div class="sh"><h2>${esc(W.report_rights)}</h2></div><ol class="tips">${r.rights.map(x => `<li>${esc(x)}</li>`).join("")}</ol></div>`;
+    `<div class="block"><div class="sh"><h2>${esc(W.report_rights)}</h2></div><ol class="tips">${r.rights.map(x => `<li>${esc(x)}</li>`).join("")}</ol></div>` +
+    `<div class="block"><div class="sh"><h2>${esc(W.keep_title)}</h2></div><ul class="list flat">${r.kept.map(x => `<li class="row"><span class="sub" style="color:var(--ink)">${esc(x)}</span></li>`).join("")}</ul>
+      <div class="pad no-print"><button type="button" id="erase" class="btn ghost danger-btn">${esc(W.erase)}</button><div id="eraseOut"></div></div></div>`;
+  let armed = false;
+  $("erase").onclick = async () => {
+    if (!armed) { armed = true; $("erase").textContent = W.erase_confirm; return; }
+    const d = await call("POST", "/v1/me/erase?language=" + LANG, null, { Authorization: "Bearer " + token });
+    $("erase").remove();
+    $("eraseOut").innerHTML = note("ok", W.erased) + `<ul class="list flat">${d.kept.map(x => `<li class="row"><span class="sub">${esc(x)}</span></li>`).join("")}</ul>`;
+  };
 }
 $("repPrint").onclick = () => window.print();
 $("repDownload").onclick = () => {

@@ -1,0 +1,22 @@
+{
+ "finline_profile": 1,
+ "delimiter": ";",
+ "header_line": 1,
+ "columns": {
+  "fin": "የፋይዳ ቁጥር",
+  "loan_id": "የብድር ቁጥር",
+  "principal": "የብድር መጠን",
+  "opened": "የተሰጠበት ቀን (ዓ.ም)",
+  "due": "የሚከፈልበት ቀን (ዓ.ም)",
+  "amount": "የክፍያ መጠን",
+  "paid": "የተከፈለበት ቀን (ዓ.ም)",
+  "status": "ሁኔታ"
+ },
+ "calendar": "ethiopian",
+ "date_order": "dmy",
+ "decimal": ".",
+ "statuses": {
+  "ንቁ": "normal"
+ },
+ "roles": {}
+}

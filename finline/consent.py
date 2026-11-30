@@ -380,6 +380,19 @@ class ConsentStore:
         r = self.db.execute("SELECT until FROM fraud_alerts WHERE fin_key = ?", (fin_key,)).fetchone()
         return r["until"] if r and r["until"] > now().isoformat() else None
 
+    def escalate_overdue(self) -> list[dict]:
+        """Open disputes past their answer-by date that FINline staff have not yet been told of. Marks them escalated
+        and returns them (fin_key, lender, loan) so the person can be told FINline is following it up."""
+        self.db.add_column("disputes", "escalated_at", "TEXT")
+        today = now().date().isoformat()
+        out = []
+        for r in self.db.execute("SELECT id, ts, fin_key, lender_id, loan_id FROM disputes WHERE status = 'open' AND escalated_at IS NULL").fetchall():
+            if deadlines.answer_by(r["ts"], "record_dispute").isoformat() < today:
+                self.db.execute("UPDATE disputes SET escalated_at = ? WHERE id = ?", (now().isoformat(), r["id"]))
+                self.log("dispute_escalated", fin_key=r["fin_key"], lender_id=r["lender_id"], detail={"dispute": r["id"]})
+                out.append(dict(r))
+        return out
+
     def disputes_for_person(self, fin_keys: list[str]) -> list[dict]:
         """The person's own disputes, newest first, with the lender's answer and the answer-by date."""
         if not fin_keys:

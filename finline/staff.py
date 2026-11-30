@@ -9,13 +9,20 @@ the team and sees the reports. Every check a staff member runs records who ran i
   sessions    a random token, stored only as its SHA-256; 8 hours; signing out ends it at once
   team        only a manager adds or switches off staff, and only at their own lender; a lender keeps at least
               one active manager
+  two-step    (0.23) a 6-digit code from an authenticator app (TOTP, RFC 6238) after the password; the shared secret
+              is kept sealed. Outside the demo a manager must turn it on before using manager pages.
+  reset       (0.23) a manager gives a staff member a one-time password; they must choose their own at next sign-in
 """
 from __future__ import annotations
 
 import hashlib
 import hmac
+import os
 import secrets
-from base64 import b64decode, b64encode
+import struct
+import time
+from base64 import b32decode, b32encode, b64decode, b64encode
+from urllib.parse import quote
 from datetime import datetime, timedelta, timezone
 
 from .db import connect
@@ -35,7 +42,11 @@ CREATE TABLE IF NOT EXISTS staff (
     created_at TEXT NOT NULL,
     active INTEGER NOT NULL DEFAULT 1,
     failed INTEGER NOT NULL DEFAULT 0,
-    locked_until TEXT
+    locked_until TEXT,
+    totp_secret TEXT,
+    totp_pending TEXT,
+    totp_on INTEGER NOT NULL DEFAULT 0,
+    must_change INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS staff_sessions (
     token_hash TEXT PRIMARY KEY,
@@ -77,10 +88,84 @@ def check_password(password: str, stored: str) -> bool:
 _DUMMY = hash_password("not a real password")   # so an unknown name costs the same time as a wrong password
 
 
+def totp(secret_b32: str, at: float | None = None, step: int = 30, digits: int = 6) -> str:
+    """The code an authenticator app shows now (RFC 6238, SHA-1, 30 seconds, 6 digits)."""
+    key = b32decode(secret_b32 + "=" * (-len(secret_b32) % 8), casefold=True)
+    counter = int((time.time() if at is None else at) // step)
+    mac = hmac.new(key, struct.pack(">Q", counter), hashlib.sha1).digest()
+    o = mac[-1] & 0x0F
+    return str((struct.unpack(">I", mac[o:o + 4])[0] & 0x7FFFFFFF) % 10 ** digits).zfill(digits)
+
+
+def totp_ok(secret_b32: str, code: str, at: float | None = None) -> bool:
+    """The code now, or one step either side (a phone's clock may be a little off)."""
+    now = time.time() if at is None else at
+    code = (code or "").strip()
+    return code.isascii() and code.isdigit() and any(hmac.compare_digest(totp(secret_b32, now + d * 30), code) for d in (-1, 0, 1))
+
+
 class Staff:
-    def __init__(self, db) -> None:
+    def __init__(self, db, secret: str | None = None) -> None:
         self.db = connect(db)
+        for column, decl in (("totp_secret", "TEXT"), ("totp_pending", "TEXT"), ("totp_on", "INTEGER NOT NULL DEFAULT 0"),
+                             ("must_change", "INTEGER NOT NULL DEFAULT 0")):   # tables made before 0.23
+            self.db.add_column("staff", column, decl)
         self.db.executescript(SCHEMA)
+        self._aead = None
+        if secret:   # two-step secrets are kept sealed with a key made from the service's secret
+            from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+            self._aead = AESGCM(hmac.new(secret.encode(), b"finline staff totp v1", hashlib.sha256).digest())
+
+    def _seal(self, staff_id: str, text: str) -> str:
+        if self._aead is None:
+            raise StaffError("no_secret", "Two-step sign-in needs the service's secret.")
+        nonce = os.urandom(12)
+        return b64encode(nonce + self._aead.encrypt(nonce, text.encode(), staff_id.encode())).decode()
+
+    def _unseal(self, staff_id: str, sealed: str) -> str:
+        raw = b64decode(sealed)
+        return self._aead.decrypt(raw[:12], raw[12:], staff_id.encode()).decode()
+
+    # ---- two-step sign-in and passwords ----------------------------------------------------------
+    def start_two_step(self, staff_id: str, issuer: str = "FINline") -> dict:
+        r = self.db.execute("SELECT username FROM staff WHERE id = ?", (staff_id,)).fetchone()
+        if r is None:
+            raise StaffError("no_staff", "No such staff member.")
+        secret = b32encode(secrets.token_bytes(20)).decode().rstrip("=")
+        self.db.execute("UPDATE staff SET totp_pending = ? WHERE id = ?", (self._seal(staff_id, secret), staff_id))
+        uri = f"otpauth://totp/{quote(issuer)}:{quote(r['username'])}?secret={secret}&issuer={quote(issuer)}&digits=6&period=30"
+        return {"secret": secret, "uri": uri, "note": "Add it to an authenticator app, then enter the code it shows."}
+
+    def confirm_two_step(self, staff_id: str, code: str) -> None:
+        r = self.db.execute("SELECT totp_pending FROM staff WHERE id = ?", (staff_id,)).fetchone()
+        if r is None or not r["totp_pending"]:
+            raise StaffError("no_pending", "Start setting up two-step sign-in first.")
+        secret = self._unseal(staff_id, r["totp_pending"])
+        if not totp_ok(secret, code):
+            raise StaffError("bad_code", "That code does not match. Check the phone's time and try the newest code.")
+        self.db.execute("UPDATE staff SET totp_secret = ?, totp_pending = NULL, totp_on = 1 WHERE id = ?",
+                        (self._seal(staff_id, secret), staff_id))
+
+    def reset_password(self, lender_id: str, staff_id: str) -> str:
+        """A one-time password for a staff member at this lender. They choose their own at next sign-in; every
+        session they had ends now."""
+        r = self.db.execute("SELECT 1 FROM staff WHERE id = ? AND lender_id = ?", (staff_id, lender_id)).fetchone()
+        if r is None:
+            raise StaffError("no_staff", "No such staff member at this lender.")
+        temporary = "-".join(secrets.token_hex(3) for _ in range(3))
+        with self.db.transaction():
+            self.db.execute("UPDATE staff SET pw_hash = ?, must_change = 1, failed = 0, locked_until = NULL WHERE id = ?",
+                            (hash_password(temporary), staff_id))
+            self.db.execute("DELETE FROM staff_sessions WHERE staff_id = ?", (staff_id,))
+        return temporary
+
+    def change_password(self, staff_id: str, old: str, new: str) -> None:
+        r = self.db.execute("SELECT pw_hash FROM staff WHERE id = ?", (staff_id,)).fetchone()
+        if r is None or not check_password(old, r["pw_hash"]):
+            raise StaffError("bad_login", "The current password is wrong.")
+        if len(new) < MIN_PASSWORD or new == old:
+            raise StaffError("weak_password", f"Choose a new password of at least {MIN_PASSWORD} characters.")
+        self.db.execute("UPDATE staff SET pw_hash = ?, must_change = 0 WHERE id = ?", (hash_password(new), staff_id))
 
     # ---- accounts ------------------------------------------------------------------------------
     def add(self, lender_id: str, username: str, name: str, role: str, password: str, *, pw_hash: str | None = None) -> str:
@@ -103,7 +188,7 @@ class Staff:
 
     def team(self, lender_id: str) -> list[dict]:
         return [{"staff_id": r["id"], "username": r["username"], "name": r["name"], "role": r["role"],
-                 "active": bool(r["active"]), "created_at": r["created_at"]}
+                 "active": bool(r["active"]), "created_at": r["created_at"], "two_step": bool(r["totp_on"])}
                 for r in self.db.execute("SELECT * FROM staff WHERE lender_id = ? ORDER BY created_at", (lender_id,))]
 
     def set_active(self, lender_id: str, staff_id: str, active: bool) -> None:
@@ -121,7 +206,7 @@ class Staff:
                 self.db.execute("DELETE FROM staff_sessions WHERE staff_id = ?", (staff_id,))
 
     # ---- sign-in ------------------------------------------------------------------------------
-    def login(self, username: str, password: str) -> dict:
+    def login(self, username: str, password: str, code: str | None = None) -> dict:
         r = self.db.execute("SELECT * FROM staff WHERE username = ?", (username.strip().lower(),)).fetchone()
         bad = StaffError("bad_login", "The user name or password is wrong.")
         if r is None:
@@ -138,6 +223,14 @@ class Staff:
             raise bad
         if not r["active"]:
             raise bad
+        if r["totp_on"]:
+            if not code:
+                raise StaffError("need_code", "Enter the 6-digit code from your authenticator app.")
+            if not totp_ok(self._unseal(r["id"], r["totp_secret"]), code):
+                fails = r["failed"] + 1
+                until = (_now() + timedelta(minutes=LOCK_MINUTES)).isoformat() if fails >= MAX_FAILS else None
+                self.db.execute("UPDATE staff SET failed = ?, locked_until = ? WHERE id = ?", (0 if until else fails, until, r["id"]))
+                raise StaffError("bad_code", "That code does not match.")
         token = secrets.token_urlsafe(32)
         with self.db.transaction():
             self.db.execute("UPDATE staff SET failed = 0, locked_until = NULL WHERE id = ?", (r["id"],))
@@ -145,17 +238,19 @@ class Staff:
                             (hashlib.sha256(token.encode()).hexdigest(), r["id"], _now().isoformat(),
                              (_now() + timedelta(hours=SESSION_HOURS)).isoformat()))
         return {"token": token, "staff_id": r["id"], "name": r["name"], "role": r["role"], "lender_id": r["lender_id"],
-                "hours": SESSION_HOURS}
+                "hours": SESSION_HOURS, "must_change": bool(r["must_change"]), "two_step": bool(r["totp_on"])}
 
     def who(self, token: str) -> dict | None:
         if not token:
             return None
-        r = self.db.execute("SELECT s.id, s.lender_id, s.name, s.username, s.role, s.active, x.expires_at FROM staff_sessions x "
+        r = self.db.execute("SELECT s.id, s.lender_id, s.name, s.username, s.role, s.active, s.totp_on, s.must_change, x.expires_at "
+                            "FROM staff_sessions x "
                             "JOIN staff s ON s.id = x.staff_id WHERE x.token_hash = ?",
                             (hashlib.sha256(token.encode()).hexdigest(),)).fetchone()
         if r is None or not r["active"] or datetime.fromisoformat(r["expires_at"]) <= _now():
             return None
-        return {"staff_id": r["id"], "lender_id": r["lender_id"], "name": r["name"], "username": r["username"], "role": r["role"]}
+        return {"staff_id": r["id"], "lender_id": r["lender_id"], "name": r["name"], "username": r["username"], "role": r["role"],
+                "two_step": bool(r["totp_on"]), "must_change": bool(r["must_change"])}
 
     def logout(self, token: str) -> None:
         self.db.execute("DELETE FROM staff_sessions WHERE token_hash = ?", (hashlib.sha256(token.encode()).hexdigest(),))

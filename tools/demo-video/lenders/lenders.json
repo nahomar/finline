@@ -1,0 +1,2 @@
+[{"id": "mfi-c", "name": "Microfinance C", "kind": "file", "path": "tools/demo-video/lenders/mfi-c.csv", "profile": "tools/demo-video/lenders/mfi-c-profile.json"},
+ {"id": "sacco-d", "name": "SACCO D", "kind": "file", "path": "tools/demo-video/lenders/sacco-d.csv"}]
