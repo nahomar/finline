@@ -36,7 +36,8 @@
         <div class="field"><label for="kind">Kind of institution</label><select id="kind">
           <option value="bank">Bank</option><option value="microfinance" selected>Microfinance institution</option>
           <option value="sacco">Savings and credit cooperative (SACCO)</option><option value="digital_lender">Digital lender</option>
-          <option value="leasing">Capital goods finance (leasing) company</option><option value="other">Other lender</option></select></div>
+          <option value="leasing">Capital goods finance (leasing) company</option><option value="payment_provider">Payment provider: utility, Equb platform, school, landlord</option>
+          <option value="other">Other lender</option></select></div>
         <button id="start">Start</button><div id="m1"></div></div>
       <div class="step off" id="s2"><h3><span class="num">2</span>Documents</h3>
         <div class="field"><label for="lic" id="licLabel">Licence number</label><input id="lic" value="NBE-000 (made up)"></div>
@@ -90,6 +91,12 @@ let doc = "licence";   // the paper this kind of institution is asked for: a lic
 $("start").onclick = async () => { const r = await post("/v1/partners", { name: $("name").value, kind: $("kind").value });
   if (!r.partner_id) return say("m1", esc(r.detail?.message || "Something went wrong."), false);
   pid = r.partner_id; doc = r.documents_needed[0].document; $("licLabel").textContent = r.documents_needed[0].what;
+  if (r.kind === "payment_provider") {   // a provider answers only, through its own live link
+    $("s3").querySelectorAll("#file, #check, label[for=file], .or, #m3").forEach(el => el.hidden = true);
+    $("s3").querySelector(".sub").hidden = true; $("s3").querySelector("h3").lastChild.textContent = "Check your live link";
+    $("liveLead").textContent = "A payment provider connects by its live link: FINline asks it about the five test people and checks every answer. It answers only when a person's consent includes regular payments, and never asks.";
+    $("liveurl").value = location.origin + "/demo/provider-api"; $("livekey").value = "demo-provider-key";
+  }
   $("lic").value = doc === "registration" ? "REG-000 (made up)" : "NBE-000 (made up)";
   say("m1", "Started. " + esc(r.next_step), true); $("s2").classList.remove("off"); stage(1); };
 $("docs").onclick = async () => { const r = await post(`/v1/partners/${pid}/documents`, { documents: { [doc]: $("lic").value, data_protection_contact: $("dpo").value, technical_contact: $("tech").value } });

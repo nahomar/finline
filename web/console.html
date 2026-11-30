@@ -621,6 +621,11 @@ async function viewBilling(month) {
         <div class="kpi"><span>You earned</span><b>${birr(b.earned)}</b><small>${b.checks_answered} checks used your records${b.withheld ? `. ${birr(b.withheld)} birr not earned` : ""}</small></div>
         <div class="kpi"><span>${b.net_to_pay >= 0 ? "You pay" : "You are paid"}</span><b>${birr(Math.abs(b.net_to_pay))}</b><small>birr, for ${esc(m)}</small></div>
       </div>
+      <section class="card" style="margin-top:20px"><h2 style="margin-bottom:12px">This month's bill</h2><dl class="kv2">
+        <div><dt>Checks</dt><dd>${b.checks_made} checks: ${birr(b.fees_owed)} birr</dd></div>
+        <div><dt>Fayda checks, passed through at cost</dt><dd>${b.fayda_checks} consents approved with Fayda${b.fayda_fees != null ? `: ${birr(b.fayda_fees)} birr` : `. ${esc(b.fayda_fee_note || "")}`}</dd></div>
+        <div><dt>Earned by answering</dt><dd>${birr(b.earned)} birr</dd></div>
+        <div><dt>Invoice</dt><dd>${b.invoice ? `${esc(b.invoice.number)} (${esc(b.invoice.kind)}): ${birr(b.invoice.amount)} birr, ${b.invoice.paid_at ? "paid " + when(b.invoice.paid_at) : "not paid yet"}. ${esc(b.invoice.note)}` : "Issued after the month ends."}</dd></div></dl></section>
       <section class="card" style="margin-top:20px"><h2 style="margin-bottom:12px">How prices work</h2><ul class="bill-terms">${b.terms.text.map(t => `<li>${esc(t)}</li>`).join("")}</ul></section>`;
   } catch (e) { $("bill").innerHTML = msg(e.message, "err"); }
 }

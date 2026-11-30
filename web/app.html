@@ -258,6 +258,8 @@ body.signed-out .toast { bottom: 24px; }
 .rep-score { font-size: 22px; font-weight: 800; white-space: nowrap; } .rep-score small { font-size: 14px; color: var(--ink-2); font-weight: 600; }
 .rep-score .band { font-size: 15px; margin-left: 6px; }
 .print-only { display: none; }
+.count-inline { min-width: 22px; height: 22px; padding: 0 7px; border-radius: 11px; background: var(--bad); color: #fff; font-size: 12px; font-weight: 800;
+  display: inline-grid; place-items: center; margin-right: 6px; }
 @media print {
   body, html { background: #fff !important; }
   .app { box-shadow: none !important; max-width: none !important; }
@@ -389,6 +391,7 @@ body.signed-out .toast { bottom: 24px; }
       <ul class="list block">
         <li><a class="row" href="#language"><span class="mi"><span data-icon="globe"></span></span><span class="grow t" data-label="lang">Language</span><span id="langNow" class="val"></span><span data-icon="chev"></span></a></li>
         <li><a class="row" href="#improve"><span class="mi"><span data-icon="trend"></span></span><span class="grow t" data-label="tips">How to improve</span><span data-icon="chev"></span></a></li>
+        <li><a class="row" href="#messages"><span class="mi"><span data-icon="chat"></span></span><span class="grow t" data-label="messages">Messages</span><b id="msgCount" class="count-inline" hidden></b><span data-icon="chev"></span></a></li>
         <li><a class="row" href="#report"><span class="mi"><span data-icon="doc"></span></span><span class="grow t" data-label="report_title">My credit report</span><span data-icon="chev"></span></a></li>
         <li><a class="row" href="#copy"><span class="mi"><span data-icon="seal"></span></span><span class="grow t" data-label="wallet_title">A signed copy of my record</span><span data-icon="chev"></span></a></li>
         <li><a class="row" href="#complaint"><span class="mi"><span data-icon="chat"></span></span><span class="grow t" data-label="complain_title">Make a complaint</span><span data-icon="chev"></span></a></li>
@@ -409,6 +412,10 @@ body.signed-out .toast { bottom: 24px; }
         <div class="sh"><h2 data-label="top_reasons">What shapes your score</h2></div>
         <ul id="allReasons" class="list flat"></ul>
       </div>
+    </section>
+
+    <section id="v-messages" class="view" hidden>
+      <div class="block"><ul id="msgList" class="list"></ul></div>
     </section>
 
     <section id="v-report" class="view" hidden>
@@ -469,7 +476,7 @@ const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "
 const fmt = (s, v) => String(s ?? "").replace(/\{(\w+)\}/g, (_, k) => v[k] ?? "");
 const J = { "Content-Type": "application/json" };
 const TABS = ["home", "requests", "activity", "loans", "more"];
-const SUBS = { improve: "tips", copy: "wallet_title", complaint: "complain_title", language: "lang", report: "report_title" };   // pages with a back arrow
+const SUBS = { improve: "tips", copy: "wallet_title", complaint: "complain_title", language: "lang", report: "report_title", messages: "messages" };   // pages with a back arrow
 const STATUS = { normal: "good", settled: "", restructured: "fair", in_collection: "bad", written_off: "bad" };
 const APP_LANGS = ["am", "en"];   // Afaan Oromoo, Tigrinya and Somali wait for a native speaker's approval
 let W = {}, LANG = (navigator.language || "").toLowerCase().startsWith("am") ? "am" : "en", LANGS = {}, picked = false;
@@ -575,6 +582,7 @@ function route() {
   window.scrollTo(0, 0);
   if (token && Date.now() - loadedAt > 4000) load().catch(failed);
   if (token && v === "report") showReport().catch(failed);
+  if (token && v === "messages") showMessages().catch(failed);
 }
 window.addEventListener("hashchange", route);
 $("back").onclick = () => { location.hash = "#" + lastTab; };
@@ -825,6 +833,7 @@ function renderMore() {
     [...about.entries()].map(([id, n]) => `<option value="${esc(id)}">${esc(n)}</option>`).join("");
   $("complainAbout").value = about.has(was) ? was : "";
   showRecords().catch(() => {});
+  countMessages().catch(() => {});
 }
 
 // ---- actions --------------------------------------------------------------------------------------------
@@ -921,6 +930,21 @@ $("alertBtn").onclick = () => act($("alertBtn"), async () => {
 const FACTS = ["score", "band", "reasons", "loans_repaid", "on_time_percent", "loans_open_now"];
 const factName = d => { try { return JSON.parse(atob(d.replace(/-/g, "+").replace(/_/g, "/")))[1]; } catch { return ""; } };
 let record = null;
+// ---- messages: disputes and cases answered, refusals; worded in the person's language ----------------------
+async function countMessages() {
+  const box = await call("GET", "/v1/me/inbox?language=" + LANG, null, { Authorization: "Bearer " + token });
+  const unread = box.filter(m => !m.read).length;
+  $("msgCount").hidden = !unread; $("msgCount").textContent = unread;
+  return box;
+}
+async function showMessages() {
+  const box = await countMessages();
+  $("msgList").innerHTML = box.length ? box.map(m => `<li class="row top"><span class="av ${m.kind === "refused" ? "bad" : m.kind === "dispute_corrected" ? "good" : ""}">${svg(m.kind === "refused" ? "x" : m.kind.startsWith("dispute") ? "flag" : "chat")}</span>
+    <div class="grow"><span class="sub" style="color:var(--ink)">${esc(m.text)}</span><span class="when">${esc(eth(m.shown))}</span></div></li>`).join("")
+    : emptyRow("chat", W.no_messages);
+  if (box.some(m => !m.read)) { await call("POST", "/v1/me/inbox/read", null, { Authorization: "Bearer " + token }); $("msgCount").hidden = true; }
+}
+
 // ---- the person's own credit report: everything a lender could see, every consent, dispute and complaint ----
 let REP = null;
 async function showReport() {

@@ -236,6 +236,7 @@
     <a class="nav-i" href="#live" data-view="live"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg><span>Live</span></a>
     <a class="nav-i" href="#plan" data-view="plan"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3 8-8"/><path d="M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h9"/></svg><span>Plan and go/no-go</span></a>
     <a class="nav-i" href="#incidents" data-view="incidents"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg><span>Incidents</span><b class="nav-count" id="incCount" hidden></b></a>
+    <a class="nav-i" href="#billing" data-view="billing"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18M7 15h4"/></svg><span>Billing</span></a>
     <a class="nav-i" href="#reports" data-view="reports"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg><span>Reports</span></a>
     <div class="foot-i"><div class="avatar" id="avatar">OP</div><div class="who-is" id="whoIs"></div>
       <button id="signOut" title="Sign out" aria-label="Sign out"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg></button></div>
@@ -286,10 +287,10 @@ window.onhashchange = () => route();
 function page(crumb) { $("crumb").innerHTML = `FINline operations <span style="margin:0 6px;opacity:.5">/</span> <b>${esc(crumb)}</b>`; }
 function route() {
   if (!key || !data) return;
-  const view = location.hash.slice(1) || "waiting";
+  const view = (location.hash.slice(1) || "waiting").split("/")[0];
   document.querySelectorAll(".side a.nav-i").forEach(a => a.dataset.view === view ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current"));
   ({ waiting: viewWaiting, members: viewMembers, questions: viewQuestions, live: viewLive, plan: viewPlan, incidents: viewIncidents,
-     reports: viewReports }[view] || viewWaiting)();
+     reports: viewReports, billing: viewBilling }[view] || viewWaiting)();
 }
 
 function docsList(d) {
@@ -434,6 +435,30 @@ async function viewIncidents() {
       viewIncidents();
     } catch (e) { $("incOut").innerHTML = msg(e.message, "err"); }
   };
+}
+
+async function viewBilling(month) {
+  page("Billing");
+  const now = new Date(), m = location.hash.split("/")[1] || `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, "0")}`;
+  const d = await call("GET", `/v1/admin/invoices?month=${m}`), st = d.statement;
+  const birr = n => n == null ? "–" : Number(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  $("main").innerHTML = `<div class="head-c"><div><h1>Billing</h1><p class="lead" style="margin:0">Each lender's statement for the month, then its invoice or payout. Prices are the ones proposed for the pilot. FINline never holds anyone's money for them.</p></div>
+    <div><label for="bm">Month</label><input id="bm" type="month" value="${esc(m)}" style="width:auto"></div></div>
+    <div class="kpis k3"><div class="kpi"><span>Fees</span><b>${birr(st.total_fees)}</b><small>birr, all checks</small></div>
+      <div class="kpi"><span>To answering lenders</span><b>${birr(st.paid_to_answering_lenders)}</b><small>${birr(st.withheld_below_answer_bar)} not earned (below 80%)</small></div>
+      <div class="kpi"><span>Kept by FINline</span><b>${birr(st.kept_by_the_service)}</b><small>${st.fayda_fee_note ? esc(st.fayda_fee_note) : "Fayda's fee passed through at " + birr(st.fayda_fee_per_check) + " a check"}</small></div></div>
+    <section class="card"><div class="scroll"><table><tr><th>Lender</th><th>Checks</th><th>Fees</th><th>Answered in time</th><th>Earned</th><th>Net</th></tr>${Object.values(st.lenders).map(v =>
+      `<tr><td>${esc(v.name)}</td><td>${v.checks_made}</td><td>${birr(v.fees_owed)}</td><td>${v.answer_rate == null ? "–" : Math.round(100 * v.answer_rate) + "%"} ${v.earns_share ? "" : badge("below 80%", "bad")}</td><td>${birr(v.earned)}</td><td>${birr(v.net_to_pay)}</td></tr>`).join("") || '<tr><td class="muted">No checks this month.</td></tr>'}</table></div></section>
+    <section class="card" style="margin-top:20px"><div class="head-c" style="margin-bottom:12px"><h2 style="margin:0">Invoices and payouts</h2>${d.invoices.length ? "" : '<button id="issue">Issue them</button>'}</div>
+      ${d.invoices.length ? `<div class="scroll"><table><tr><th>Number</th><th>Lender</th><th>Kind</th><th>Amount</th><th>Paid</th><th></th></tr>${d.invoices.map(i =>
+        `<tr><td class="mono">${esc(i.number)}</td><td>${esc((st.lenders[i.lender_id] || {}).name || i.lender_id)}</td><td>${esc(i.kind)}</td><td>${birr(i.amount)} birr</td><td>${i.paid_at ? when(i.paid_at) + " · " + esc(i.payment_ref) : "–"}</td>
+         <td class="n">${i.paid_at ? "" : `<div class="row" style="justify-content:flex-end"><input data-ref="${esc(i.number)}" placeholder="Payment reference" style="width:170px"><button class="sm plain" data-paid="${esc(i.number)}">Mark paid</button></div>`}</td></tr>`).join("")}</table></div>
+        <p class="fine" style="margin-top:10px">${esc(d.invoices[0].note)}</p>` : '<p class="empty-c">Not issued yet. A month is invoiced once it has ended.</p>'}<div id="bOut"></div></section>`;
+  $("bm").onchange = () => { location.hash = "billing/" + $("bm").value; };
+  if ($("issue")) $("issue").onclick = async () => { try { await call("POST", `/v1/admin/invoices/${m}/issue`); viewBilling(); } catch (e) { $("bOut").innerHTML = msg(e.message, "err"); } };
+  $("main").onclick = async ev => { const b = ev.target.closest("button[data-paid]"); if (!b) return;
+    try { await call("POST", `/v1/admin/invoices/${b.dataset.paid}/paid`, { reason: document.querySelector(`input[data-ref="${CSS.escape(b.dataset.paid)}"]`).value }); viewBilling(); }
+    catch (e) { $("bOut").innerHTML = msg(e.message, "err"); } };
 }
 
 async function viewReports() {
