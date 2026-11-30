@@ -4021,3 +4021,22 @@ def test_metrics_for_monitoring_need_a_key_and_hold_no_personal_data(client):
     assert keyed.get("/metrics").status_code == 401 and keyed.get("/metrics", headers={"X-Metrics-Key": "m-key"}).status_code == 200
     real = TestClient(create_app(demo=False, secret="s" * 20, db_path=":memory:"))
     assert real.get("/metrics").status_code == 404                                        # off until a key is set
+
+
+def test_the_score_is_fitted_on_lenders_past_loans_and_tested_on_later_ones(tmp_path):
+    pytest.importorskip("sklearn")
+    from finline import fit_lenders
+    from finline.score import load_model
+    path = tmp_path / "mfi-made-up.csv"
+    path.write_text(_made_up_file(800))
+    cutoff = date.today() - timedelta(days=200)
+    spec = fit_lenders.run([str(path)], test_from=cutoff)
+    r = spec["report"]
+    assert r["people_scored"] > 100 and 0.5 < r["auc_held_out"] < 1
+    assert r["out_of_time"]["from"] == cutoff.isoformat() and r["out_of_time"]["scored"] > 0
+    out = tmp_path / "model.json"
+    assert fit_lenders.main([str(path), "--out", str(out)]) == 0
+    model = load_model(str(out))                                                         # FINLINE_MODEL=<file> reads it
+    assert model.name == "scorecard-lenders"
+    with pytest.raises(ValueError):
+        fit_lenders.run([str(path)], test_from=date(2000, 1, 1))                           # nothing before: too few to fit
