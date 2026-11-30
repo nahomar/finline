@@ -1,0 +1,7 @@
+frames/
+frames_b/
+*.mov
+*.mp4
+*.log
+marks.json
+totp.txt
