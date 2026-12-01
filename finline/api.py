@@ -618,6 +618,8 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
     apply_settings()
 
     app = FastAPI(title="FINline", version="0.23.0")
+    from fastapi.middleware.gzip import GZipMiddleware
+    app.add_middleware(GZipMiddleware, minimum_size=1000)   # pages shrink about four times: matters on slow phone data
     app.state.service, app.state.pilot, app.state.identity, app.state.demo = service, pilot, identity, demo
     app.state.cases, app.state.onboarding, app.state.sessions = cases, onboarding, sessions
     app.state.staff = staff

@@ -4217,3 +4217,9 @@ def test_the_lender_console_can_be_shown_in_amharic_from_the_translation_tables(
     html = Path("web/console.html").read_text()
     for phrase in ("Send the request", "Waiting for the applicant", "Decline and send the notice", "What shaped the score"):
         assert phrase in html and phrase in am                                              # every swapped phrase is really on the page
+
+
+def test_pages_are_sent_compressed_for_slow_phone_connections(client):
+    for path in ("/app", "/assets/finline.css", "/v1/labels?page=app&language=am"):
+        r = client.get(path, headers={"Accept-Encoding": "gzip"})
+        assert r.status_code == 200 and r.headers.get("content-encoding") == "gzip", path

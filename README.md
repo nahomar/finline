@@ -221,6 +221,7 @@ people who defaulted 2.9 times as often as average.
 - A person asked during the pilot, in the FINline group, is told so on the request, and can still refuse.
 - Week 3 study sessions are recorded by participant code, never by name.
 - /metrics holds counts only, never a person or a Fayda number, and needs its own key.
+- Pages and answers are sent compressed: the borrower app in Amharic is about 31 KB, under 2 seconds on slow 3G.
 - A webhook carries no Fayda number, name or loan history, is signed with the receiver's own secret, and goes only to
   the lender it concerns and to platforms that lender let in. Its address must be public HTTPS.
 - A platform acts for a lender only after that lender's manager lets it in, only as that lender, and every check it
