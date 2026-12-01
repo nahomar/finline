@@ -1,0 +1,23 @@
+{
+ "intro": "A good borrower at one lender starts from zero at the next. FINline fixes that. A person carries their own repayment record to any lender, with their consent, through Fayda. This is the whole twelve week pilot system, working: the lenders, the borrowers, and our own staff. Every person and lender you will see is made up, and Fayda is a stand-in.",
+ "1": "First, a microfinance institution joins by itself. It uploads its documents, runs a check on its own loan file, and gets its live link. Each step is checked at once, with no meetings.",
+ "2": "Then a person at FINline checks the lender's licence with its issuer, and only then switches it on. The lender collects its own key, once.",
+ "3": "Now Bank B's manager signs in, with a password and a code from an authenticator app. Dawit asks Bank B for five thousand birr, and the bank starts a check.",
+ "4": "On Dawit's iPhone, he sees who is asking, for what, how far back, and how many checks. He is also told this is a pilot. He agrees with the code Fayda sends him.",
+ "5": "Every lender that holds his loans answers. Bank B sees a score with reasons, the loans he has open elsewhere, and what its own policy suggests. The bank decides, and records its own National Bank bureau check beside ours.",
+ "6": "Meseret has only a basic phone. The request arrives as a text, in Amharic, and she agrees on the phone menu. No internet is needed.",
+ "7": "Here the check catches loan stacking: three new loans in ninety days, at lenders that could not see each other. Bank B declines, and the notice reaches her in Amharic.",
+ "8": "Dawit's own credit report is free, any time. It lists every loan as each lender reports it, who looked, every consent, his rights, how long FINline keeps things, and a button to delete.",
+ "9": "He finds a mistake: a payment at Microfinance C was on time. He reports it. The lender must answer within five working days, and until then that loan counts in no score.",
+ "10": "Microfinance C answers inside the National Bank's clock. Its officer finds the receipt and corrects the record. Every lender that checked Dawit in the past year is told.",
+ "11": "The answer reaches Dawit's messages. Disputes, complaints and refusals are answered in writing, in his own language.",
+ "12": "Bank B is told of the correction, so it can fix any copy it keeps, and look again at a decision that rested on it.",
+ "13": "Before the pilot, a lender can test the score on its own past loans. Each loan is scored as of the day it was opened, against what happened next. The lender chooses a cut-off. Nothing is kept.",
+ "14": "In the pilot, a random FINline group is compared with a control group. The split cannot be chosen. FINline records consent, check and decision by itself, and the bank adds first instalment results.",
+ "15": "FINline's staff watch the pilot live: answer rates for each lender, and where people stop before agreeing. No person is named.",
+ "16": "The plan is signed off item by item: week one's requirements and week four's go or no-go list, as submitted, each with an owner.",
+ "17": "An incident drill. FINline drafts the report for the National Bank's twenty-four hour clock. A person checks it and sends it.",
+ "18": "In week three, we test with real people, against the pass marks. Sessions are recorded by code, never by name.",
+ "19": "And the result: FINline against control. The weekly report, the core measure and its guardrail, and how many people the pilot needs.",
+ "end": "That is what is built today, and tested with two hundred and sixty two automated checks. We have also run the sign-in against Fayda's own test area, and reported what we found. What still needs Ethiopia is real Fayda access, partner lenders' loans, a telecom operator, and native speakers to review the translations. We are ready to start."
+}
