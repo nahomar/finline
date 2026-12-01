@@ -118,7 +118,7 @@ https://drive.google.com/file/d/14Tzt4j-4c1wZHKUzKtz2Wr5gvfOCBPWG/view?usp=shari
 
 Could we meet for 30 minutes in the coming weeks, in person in Addis Ababa or online?
 
-**A small courtesy: what we found in the test area.** While testing against esignet.ida.fayda.et with Test Client 1, we
+**A small courtesy: what we found in the test area.** While testing against esignet.ida.fayda.et with Test Clients 1 and 2, we
 found a few places where the test area differs from the published guide (VeriFayda 2.0 guide, version 23). We mention
 them in case they help other partners:
 - ID tokens are signed with PS256, while the guide and the discovery document say RS256.
