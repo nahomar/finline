@@ -15,6 +15,7 @@ import hashlib
 import hmac
 import json
 import logging
+import os
 import secrets
 from urllib.parse import parse_qs, urlencode
 from datetime import date, datetime, timedelta, timezone
@@ -465,7 +466,7 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
                test_area: bool = True, key_lookup=None, fayda_fee: float | None = None, sms_gateway=None,
                require_two_step: bool | None = None, keep_closed_days: int | None = None, min_age: int = 16,
                audit_key: str | None = None, seal_key: str | None = None, audit_keep_days: int | None = None,
-               metrics_key: str | None = None, webhook_transport=None, webhook_background: bool = True) -> FastAPI:
+               metrics_key: str | None = None, webhook_transport=None, webhook_background: bool = True, hosted_demo: bool | None = None) -> FastAPI:
     """lender_keys maps each caller's secret key to "lender-id" or "lender-id:role". Keys are held
     only as hashes. lenders are the connectors that answer requests (see config.load_lenders).
     ussd_key is the key the telecom operator's menu gateway must send."""
@@ -530,7 +531,10 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
     from .invoices import Invoices
     invoices = Invoices(store.db)
     from .integrations import EVENTS as WEBHOOK_EVENTS, Integrations
-    integrations = Integrations(store.db, seal_secret, allow_local=demo, transport=webhook_transport)
+    if hosted_demo is None:   # a demo on a public server: made-up data, but no calls to private addresses
+        hosted_demo = os.environ.get("FINLINE_HOSTED_DEMO") == "1"
+    local_ok = demo and not hosted_demo
+    integrations = Integrations(store.db, seal_secret, allow_local=local_ok, transport=webhook_transport)
     store.listeners.append(integrations.on_audit)
     from concurrent.futures import ThreadPoolExecutor
     webhook_sender = ThreadPoolExecutor(max_workers=1, thread_name_prefix="finline-webhooks")
@@ -1798,7 +1802,7 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
     @app.post("/v1/partners/{pid}/live-check")
     def partner_live_check(pid: str, body: PartnerLive) -> dict:
         """Call the lender's own HTTPS address for the five test people and check every answer."""
-        return _partner_call(lambda: onboarding.run_live_check(pid, body.url, body.api_key, allow_local=demo))
+        return _partner_call(lambda: onboarding.run_live_check(pid, body.url, body.api_key, allow_local=local_ok))
 
     @app.post("/v1/partners/{pid}/key")
     def partner_collect_key(pid: str) -> dict:

@@ -394,6 +394,7 @@ Every setting is listed in `finline/config.py`. The main ones:
 | `FINLINE_ISSUER_KEY` | An Ed25519 private key (PEM file) that signs records. Without it a key is derived from the secret |
 | `FINLINE_ESIGNET_URL`, `_CLIENT_ID`, `_PRIVATE_KEY`, `_REDIRECT_URI`, `_ID_CLAIM` | Sign in with Fayda. Details in `finline/esignet.py` |
 | `FINLINE_DEMO` | `0` for real use. If not set, demo mode is on only when there is no secret |
+| `FINLINE_HOSTED_DEMO` | `1` for a demo on a public server (`render.yaml`): made-up data, but webhooks and lender links to private addresses are refused, as in real use |
 | `FINLINE_LENDER_KEYS` | Who may call: `key1:lender-a,key2:lender-a:officer,key3:service:operator` |
 | `FINLINE_LENDERS` | A JSON file of the lenders that answer, live (`http`) or by daily file (`file`) |
 | `FINLINE_USSD_KEY` | The key the telecom operator's menu gateway sends. Without it the menu is off |

@@ -4223,3 +4223,11 @@ def test_pages_are_sent_compressed_for_slow_phone_connections(client):
     for path in ("/app", "/assets/finline.css", "/v1/labels?page=app&language=am"):
         r = client.get(path, headers={"Accept-Encoding": "gzip"})
         assert r.status_code == 200 and r.headers.get("content-encoding") == "gzip", path
+
+
+def test_a_demo_on_a_public_server_refuses_private_addresses():
+    c = TestClient(create_app(demo=True, secret="s", hosted_demo=True))
+    r = c.put("/v1/lender/webhooks", headers=B, json={"url": "http://127.0.0.1:9/hook"})
+    assert r.status_code == 400
+    assert c.put("/v1/lender/webhooks", headers=B, json={"url": "https://10.0.0.5/hook"}).status_code == 400
+    assert TestClient(create_app(demo=True, secret="s")).put("/v1/lender/webhooks", headers=B, json={"url": "http://127.0.0.1:9/hook"}).status_code == 200

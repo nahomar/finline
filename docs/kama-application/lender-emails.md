@@ -35,3 +35,12 @@ info@awachsacco.com, info@aemfi-ethiopia.org, ContactCenterSupport@bankofabyssin
 New full demo (0.23, 5 min): https://drive.google.com/file/d/14Tzt4j-4c1wZHKUzKtz2Wr5gvfOCBPWG/view?usp=sharing
 (the owner's ASU Drive; checked to open signed out). Use this one in every email from now on. The system overview's
 cover links to it. The KAMA application still links the older video (1CynlfXPyXAmuIm4TKN-cyW8_GPOZFPoU), unchanged.
+
+## Group email, 30 Nov 2026 23:29 UTC (sent with every address in To, not BCC)
+
+- Bank of Abyssinia: replied, will look into it.
+- AEMFI (info@aemfi-ethiopia.org): bounced, 550 "Mailbox is full" at its mail host (basic.technobros.net.au).
+  Its contact page also lists aemfiet@gmail.com and aemfiet2@gmail.com, and +251-11-5572190.
+- Dashen Bank (info@dashenbanksc.com): bounced. info@ forwards to a staff member's mailbox, which is full.
+  Retry in a few days, or WhatsApp +251 911575827 / short code 6333 (from Dashen's contact page).
+- The others: no bounce so far.

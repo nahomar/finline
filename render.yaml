@@ -1,0 +1,21 @@
+# Render blueprint: a public DEMO of FINline for lenders to try. Made-up people and lenders only.
+# FINLINE_HOSTED_DEMO=1 keeps demo data but refuses calls to private addresses, as in real use.
+# Never point this at real lenders or real Fayda: that needs a hosting partner in Ethiopia (see deploy/).
+services:
+  - type: web
+    name: finline-demo
+    runtime: docker
+    plan: free            # sleeps after 15 minutes without visits; the first visit then takes about a minute, and demo data starts fresh
+    healthCheckPath: /health
+    autoDeploy: false     # deploy by hand, after the tests pass
+    envVars:
+      - key: FINLINE_DEMO
+        value: "1"
+      - key: FINLINE_HOSTED_DEMO
+        value: "1"
+      - key: FINLINE_DB
+        value: /data/finline.db
+      - key: FINLINE_SECRET
+        generateValue: true
+      - key: PORT
+        value: "8000"
