@@ -1,0 +1,93 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>FINline pilot offer</title>
+<style>
+@page{size:A4;margin:16mm 16mm 14mm}
+body{font:9.9pt/1.4 -apple-system,"Segoe UI",Helvetica,Arial,sans-serif;color:#0f1b2d;margin:0}
+.top{display:flex;justify-content:space-between;align-items:flex-end;border-bottom:3px solid #0b2545;padding-bottom:8px;margin-bottom:12px}
+.brand{font-size:20pt;font-weight:800;color:#0b2545;letter-spacing:-.5px}.brand b{color:#1e5aa8}
+.top small{color:#5b6b80}
+h1{font-size:15pt;margin:4px 0 2px;color:#0b2545}h2{font-size:10.5pt;margin:11px 0 5px;color:#0b2545;text-transform:uppercase;letter-spacing:.04em}
+p{margin:4px 0}.lead{font-size:10.5pt;color:#24344d}
+.cols{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.box{border:1px solid #d9e1ec;border-radius:8px;padding:10px 12px;background:#fafbfd}
+ul{margin:4px 0 0;padding-left:16px}li{margin:2px 0}
+table{border-collapse:collapse;width:100%;font-size:9.6pt}td,th{border-bottom:1px solid #e3e8ef;padding:5px 6px;text-align:left;vertical-align:top}th{background:#f1f4f8}
+.k{font-size:17pt;font-weight:800;color:#0b2545;display:block;line-height:1.1}
+.kpis{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:8px 0}
+.kpis div{border:1px solid #d9e1ec;border-radius:8px;padding:8px 10px}
+.note{font-size:8.6pt;color:#5b6b80}.ph{background:#fff4d6;padding:0 3px;border-radius:3px}
+.page2{break-before:page}
+</style></head><body>
+<div class="top"><div class="brand">FIN<b>line</b></div><small>Pilot offer · <span class="ph">[date]</span> · for <span class="ph">[Bank name]</span></small></div>
+<h1>Lend to people with no bureau record, with their own repayment history as proof</h1>
+<p class="lead">FINline lets an applicant agree, on their own phone with Fayda, to show [Bank name] how they repaid loans at
+other lenders. [Bank name] sees a score with plain reasons and the loans open elsewhere, beside its own check at the
+National Bank's Credit Reference System, which it still runs on every loan. FINline adds to it and never replaces it.</p>
+
+<h2>The pilot in one line</h2>
+<p>Four weeks setting up together, then twelve weeks beside your normal lending, on a small group of your own applicants,
+measured against a group lent to the usual way.</p>
+
+<div class="cols">
+<div class="box"><h2 style="margin-top:0">What [Bank name] gives</h2><ul>
+<li>A project manager and a small team: a loan officer, someone from credit risk, one IT person.</li>
+<li>Read-only access to repayment records of applicants who agree, through a small FINline connector inside your building
+(or a daily file it reads there). Records stay with you.</li>
+<li>About three days of IT time to connect (see the IT page).</li>
+<li>Your decisions on pilot loans, and whether first instalments were paid, so the results can be measured.</li></ul></div>
+<div class="box"><h2 style="margin-top:0">What [Bank name] gets</h2><ul>
+<li>A check in minutes: the applicant agrees with a Fayda code, your officer sees a score with reasons, a suggested first
+limit, loans open elsewhere and warnings. Your staff decide.</li>
+<li>A lender console for your officers, in English and Amharic (Amharic awaiting native-speaker review).</li>
+<li>Signed notices straight into your loan system: consent given, check done, a dispute opened.</li>
+<li>A weekly report of the five pilot measures, and a final report with confidence intervals.</li>
+<li>Cost during the pilot: <b>nothing</b> <span class="note">(proposed)</span>.</li></ul></div>
+</div>
+
+<h2>What the pilot measures</h2>
+<table><tr><th>Measure (FaydaVerse's own five)</th><th>How</th></tr>
+<tr><td>Applicants with no record who get a usable score</td><td>Share of applicants with no bureau record who get a score</td></tr>
+<tr><td>Approval rate, against a control group</td><td>Applicants split at random: FINline group and usual-way group</td></tr>
+<tr><td>On-time repayment of first instalments</td><td>The guardrail: lending more must not mean worse repayment</td></tr>
+<tr><td>Time to a lending decision</td><td>From request to recorded decision, per officer</td></tr>
+<tr><td>Share of consents completed</td><td>Consents finished out of consents started, on phones and basic phones</td></tr></table>
+
+<h2>Why it can work: evidence on real repayment data</h2>
+<div class="kpis"><div><span class="k">0.736</span>AUC on 26,554 real card holders (Taiwan, 2005), score unchanged</div>
+<div><span class="k">3.8×</span>more defaults in the "weak" band than the "strong" one (43% vs 11%)</div>
+<div><span class="k">Equal</span>as accurate for women and men, and across ages; it never sees sex or age</div></div>
+<p class="note">Also 0.706 on a Nigerian digital lender's customers and 0.664 on 263,491 Home Credit applicants. None of this
+is Ethiopian lending: the pilot's first weeks test the score on [Bank name]'s own past loans before anyone relies on it.</p>
+
+<div class="page2"></div>
+<div class="top"><div class="brand">FIN<b>line</b></div><small>Pilot offer · page 2 · for <span class="ph">[Bank name]</span></small></div>
+
+<h2>Timeline</h2>
+<table><tr><th>When</th><th>What happens</th><th>Who</th></tr>
+<tr><td>Week 1</td><td>Agree what counts as "no record", the pilot size and the reporting; sit with loan officers through real applications</td><td>Both</td></tr>
+<tr><td>Week 2</td><td>Install the connector inside the bank; run one sample file through FINline's file check; test area for your IT team</td><td>Your IT, FINline</td></tr>
+<tr><td>Week 3</td><td>Test the score on your own past loans; your credit risk reviews the results; officers try the console</td><td>Credit risk, officers</td></tr>
+<tr><td>Week 4</td><td>Go/no-go list signed item by item; start date fixed</td><td>Both</td></tr>
+<tr><td>Weeks 5 to 16</td><td>Live: applicants agree on their phones; checks; your decisions; weekly report</td><td>Officers, FINline</td></tr>
+<tr><td>End</td><td>Final report; you decide whether to continue</td><td>[Bank name]</td></tr></table>
+
+<h2>Rules FINline keeps</h2>
+<ul><li>Nothing is seen without the applicant's agreement, given with a Fayda code; each agreement is signed and kept.</li>
+<li>Your records stay in your building. FINline asks for one person's records, under one consent, and keeps no loan database.</li>
+<li>FINline keeps no Fayda numbers. Data stays in Ethiopia (Proclamation 1321/2024).</li>
+<li>The score advises; your staff and rules decide. Every refused applicant gets a notice and can ask for a person to review.</li>
+<li>A person can see their own record, dispute an entry (answered within 5 working days) and lock it.</li></ul>
+
+<h2>Where FINline stands today (30 November 2026)</h2>
+<ul><li>Working software, 262 automated tests; every high and medium finding of an independent automated code review is fixed; a human security test is still to come.</li>
+<li>Fayda: sign-in built to FaydaVerse's published guide and run against Fayda's own test area: sign-in, token and ID
+checks pass; the last step (the person's details) is being finished. Real Fayda needs FaydaVerse's go-ahead.</li>
+<li>Applied to KAMA's FaydaVerse challenge 03 (decision after 7 January 2027). The National Bank's sandbox needs a licensed
+lender to lead the application: we would like [Bank name] to consider it.</li></ul>
+
+<h2>Next step</h2>
+<p>A 30-minute call with your digital lending or credit risk team, and a live demonstration. Five-minute video:
+https://drive.google.com/file/d/14Tzt4j-4c1wZHKUzKtz2Wr5gvfOCBPWG/view?usp=sharing</p>
+<p><span class="ph">[Your name]</span> · FINline · <span class="ph">[phone]</span> · <span class="ph">[email]</span></p>
+<p class="note">Prices after the pilot (proposed, not agreed): 0.5% of the loan per check, 10 to 1,000 birr; 40% of each fee
+goes to the lenders whose records answered, if they answer at least 80% of questions in time.</p>
+</body></html>
