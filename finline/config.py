@@ -178,6 +178,9 @@ class Settings:
         if not demo:
             if not secret:
                 raise RuntimeError("Set FINLINE_SECRET to a long private value before running outside demo mode.")
+            if env.get("FINLINE_SECRET") and len(env["FINLINE_SECRET"]) < 32:
+                raise RuntimeError("FINLINE_SECRET is too short. Use at least 32 random characters "
+                                   "(for example: python -c 'import secrets; print(secrets.token_urlsafe(32))').")
             if db_path == ":memory:":
                 raise RuntimeError("Set FINLINE_DB to a database file outside demo mode. "
                                    "The audit trail and consents must survive a restart.")

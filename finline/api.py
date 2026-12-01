@@ -630,6 +630,8 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
     app.state.staff = staff
     app.state.integrations = integrations
     app.state.records, app.state.calibrations, app.state.sign_ins = records, calibrations, sign_ins
+    if demo and hosted_demo:
+        app.add_middleware(HostedDemoGuard)
 
     @app.middleware("http")
     async def send_webhooks(request: Request, call_next):
@@ -2590,6 +2592,52 @@ def _fins_in(body: bytes) -> list[str]:
                 walk(v)
     walk(data)
     return found
+
+
+class HostedDemoGuard:
+    """A demo on a public server: only the five made-up people, the shared demo accounts and FINline staff
+    settings cannot be changed by one visitor for everyone, and no request body over 1 MB."""
+
+    FROZEN = ("/v1/admin/", "/v1/console/password", "/v1/console/two-step", "/v1/console/team")
+    MAX_BODY = 1_000_000
+
+    def __init__(self, app) -> None:
+        self.app = app
+
+    async def __call__(self, scope, receive, send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        path, method = scope["path"], scope["method"]
+        if method not in ("GET", "HEAD", "OPTIONS") and path.startswith(self.FROZEN):
+            await JSONResponse({"detail": {"code": "demo_frozen", "message":
+                                "In the public demo these settings are shared by every visitor, so they cannot be changed."}},
+                               status_code=403)(scope, receive, send)
+            return
+        body, more = b"", True
+        while more:
+            message = await receive()
+            body += message.get("body", b"")
+            more = message.get("more_body", False)
+            if len(body) > self.MAX_BODY:
+                await JSONResponse({"detail": {"code": "too_large", "message": "That request is too large."}},
+                                   status_code=413)(scope, receive, send)
+                return
+        query_fins = [v for k, vals in parse_qs(scope.get("query_string", b"").decode()).items() if k == "fin" for v in vals]
+        if any(f not in TEST_PEOPLE for f in _fins_in(body) + query_fins):
+            await JSONResponse({"detail": {"code": "test_people_only", "message":
+                                "The public demo knows only the made-up people 100000000001 to 100000000005."}},
+                               status_code=403)(scope, receive, send)
+            return
+        replayed = False
+
+        async def replay():
+            nonlocal replayed
+            if not replayed:
+                replayed = True
+                return {"type": "http.request", "body": body, "more_body": False}
+            return await receive()
+        await self.app(scope, replay, send)
 
 
 class TestArea:

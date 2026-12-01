@@ -1225,7 +1225,9 @@ def test_settings_choose_the_safe_mode():
     assert Settings.from_env({}).demo is True
     with pytest.raises(RuntimeError):
         Settings.from_env({"FINLINE_SECRET": "s"})                      # a secret means real use: needs a database file
-    assert Settings.from_env({"FINLINE_SECRET": "s", "FINLINE_DB": "p.db"}).demo is False
+    with pytest.raises(RuntimeError):
+        Settings.from_env({"FINLINE_SECRET": "s", "FINLINE_DB": "p.db"})               # too short for real use
+    assert Settings.from_env({"FINLINE_SECRET": "s" * 32, "FINLINE_DB": "p.db"}).demo is False
     assert Settings.from_env({"FINLINE_SECRET": "s", "FINLINE_DEMO": "1"}).demo is True
     with pytest.raises(RuntimeError):
         Settings.from_env({"FINLINE_DEMO": "0", "FINLINE_DB": "p.db"})  # real use needs a secret
@@ -1289,7 +1291,7 @@ def test_safety_headers(client):
 def test_jobs_timer_runs_the_upkeep(tmp_path, monkeypatch, capsys):
     from finline import jobs
     db = str(tmp_path / "p.db")
-    c = TestClient(create_app(demo=True, db_path=db, secret="s"))
+    c = TestClient(create_app(demo=True, db_path=db, secret="s" * 32))
     otp = c.post("/v1/me/otp", json={"fin": FIN}).json()
     c.post("/v1/me/session", json={"fin": FIN, "txn_id": otp["txn_id"], "code": otp["demo_code"]})
     for name in ("FINLINE_LENDERS", "FINLINE_AUDIT_KEEP_DAYS"):
@@ -1297,7 +1299,7 @@ def test_jobs_timer_runs_the_upkeep(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("FINLINE_DEMO", "1")
     assert jobs.main() == 2                                               # never against the demo
     monkeypatch.setenv("FINLINE_DEMO", "0")
-    monkeypatch.setenv("FINLINE_SECRET", "s")
+    monkeypatch.setenv("FINLINE_SECRET", "s" * 32)
     monkeypatch.setenv("FINLINE_DB", db)
     capsys.readouterr()
     assert jobs.main() == 0
@@ -1429,8 +1431,8 @@ def test_data_written_under_key_version_1_still_matches_after_version_2_is_added
 
 
 def test_new_key_versions_come_from_the_environment():
-    s = Settings.from_env({"FINLINE_SECRET": "a", "FINLINE_SECRET_V2": "b", "FINLINE_DB": "p.db"})
-    assert s.secret == {1: "a", 2: "b"} and s.demo is False
+    s = Settings.from_env({"FINLINE_SECRET": "a" * 32, "FINLINE_SECRET_V2": "b", "FINLINE_DB": "p.db"})
+    assert s.secret == {1: "a" * 32, 2: "b"} and s.demo is False
     assert Settings.from_env({"FINLINE_SECRET_V3": "c", "FINLINE_DB": "p.db"}).secret == {3: "c"}
     app = create_app(demo=True, secret={1: "a", 2: "b"})
     assert app.state.service.keyring.key(FIN).startswith("v2:")
@@ -1554,11 +1556,11 @@ def test_a_vault_held_key_takes_over_and_old_data_still_matches(tmp_path):
 
 def test_vault_settings_and_health(tmp_path):
     from finline.identity import VaultTransit
-    env = {"FINLINE_SECRET": "s", "FINLINE_DB": str(tmp_path / "p.db"), "FINLINE_VAULT_ADDR": "https://vault.example.et",
+    env = {"FINLINE_SECRET": "s" * 32, "FINLINE_DB": str(tmp_path / "p.db"), "FINLINE_VAULT_ADDR": "https://vault.example.et",
            "FINLINE_VAULT_TOKEN": "t", "FINLINE_VAULT_KEY": "fp", "FINLINE_VAULT_KEY_VERSION": "3",
            "FINLINE_VAULT_RING_VERSION": "2"}
     s = Settings.from_env(env)
-    assert s.secret[1] == "s" and isinstance(s.secret[2], VaultTransit) and s.secret[2].key_version == 3
+    assert s.secret[1] == "s" * 32 and isinstance(s.secret[2], VaultTransit) and s.secret[2].key_version == 3
     with pytest.raises(RuntimeError):
         Settings.from_env({k: v for k, v in env.items() if k != "FINLINE_SECRET"} | {"FINLINE_DEMO": "0"})
     with pytest.raises(RuntimeError):
@@ -4305,3 +4307,13 @@ def test_a_two_step_code_works_once_and_a_new_password_ends_other_sessions(clien
     assert client.post("/v1/console/password", headers=S, json={"old": "demo-manager-pass", "new": "a-new-long-password-1"}).status_code == 200
     assert client.get("/v1/console/me", headers=other).status_code == 401                # the other session ended
     assert client.get("/v1/console/me", headers=S).status_code == 200                    # the one that changed it stays
+
+
+def test_the_public_demo_accepts_only_made_up_people_and_keeps_shared_accounts_safe():
+    c = TestClient(create_app(demo=True, secret="s", hosted_demo=True))
+    assert c.post("/v1/consents", headers=B, json={"fin": "987654321098", "purpose": "Loan"}).json()["detail"]["code"] == "test_people_only"
+    assert c.post("/v1/consents", headers=B, json={"fin": FIN, "purpose": "Loan"}).status_code == 200
+    assert c.post("/v1/console/team/anyone/reset", headers=B).json()["detail"]["code"] == "demo_frozen"
+    assert c.put("/v1/admin/pilot/settings", headers=OPS, json={"sprint": 1, "max_people_per_lender": 1}).status_code == 403
+    assert c.get("/v1/admin/platforms", headers=OPS).status_code == 200                       # reading is fine
+    assert c.post("/v1/consents", headers=B, content=b"x" * 1_100_000).status_code == 413
