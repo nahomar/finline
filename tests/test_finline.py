@@ -4231,3 +4231,28 @@ def test_a_demo_on_a_public_server_refuses_private_addresses():
     assert r.status_code == 400
     assert c.put("/v1/lender/webhooks", headers=B, json={"url": "https://10.0.0.5/hook"}).status_code == 400
     assert TestClient(create_app(demo=True, secret="s")).put("/v1/lender/webhooks", headers=B, json={"url": "http://127.0.0.1:9/hook"}).status_code == 200
+
+
+# ---------------------------------------------------------------- security review, 30 November 2026: fixes stay fixed
+def test_a_platform_cannot_manage_console_accounts_even_as_manager(client):
+    plat = client.post("/v1/admin/platforms", headers=OPS, json={"name": "Core Vendor (made up)"}).json()
+    client.put(f"/v1/lender/platforms/{plat['platform_id']}", headers=B, json={"role": "manager"})
+    P = {"X-Lender-Key": plat["api_key"], "X-On-Behalf-Of": "lender-b"}
+    r = client.post("/v1/console/team", headers=P, json={"username": "ghost@b", "name": "Ghost", "role": "manager", "password": "ghost-password-1"})
+    assert r.status_code == 403 and r.json()["detail"]["code"] == "lender_only"
+    assert client.post("/v1/console/team/anyone/reset", headers=P).status_code == 403
+    assert client.post("/v1/console/team/anyone/active", headers=P, json={"active": False}).status_code == 403
+
+
+def test_switching_a_lender_off_also_stops_the_platforms_it_let_in(client, monkeypatch):
+    pid = _passed_partner(client, monkeypatch)
+    client.post(f"/v1/admin/partners/{pid}/switch-on", headers=OPS, json={"licence_checked": True})
+    key = client.post(f"/v1/partners/{pid}/key").json()
+    lid, M = key["lender_id"], {"X-Lender-Key": key["api_key"]}
+    plat = client.post("/v1/admin/platforms", headers=OPS, json={"name": "Core Vendor (made up)"}).json()
+    client.put(f"/v1/lender/platforms/{plat['platform_id']}", headers=M, json={"role": "officer"})
+    P = {"X-Lender-Key": plat["api_key"], "X-On-Behalf-Of": lid}
+    assert client.get("/v1/lender/requests", headers=P).status_code == 200
+    client.post(f"/v1/admin/members/{lid}/off", headers=OPS, json={"reason": "Licence withdrawn (made up)"})
+    assert client.get("/v1/lender/requests", headers=P).status_code == 403
+    assert client.get("/v1/platform/me", headers={"X-Lender-Key": plat["api_key"]}).json()["lenders"] == []

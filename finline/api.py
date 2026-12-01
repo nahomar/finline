@@ -688,6 +688,9 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
                 if not on_behalf:
                     raise HTTPException(400, {"code": "on_behalf", "message": "A platform names the lender it acts for: X-On-Behalf-Of."})
                 role = integrations.link_role(platform, on_behalf)
+                sync_members()
+                if on_behalf not in service.lenders and on_behalf not in service.providers:
+                    role = None   # a lender FINline switched off: no platform acts for it either
                 if role is None:
                     raise HTTPException(403, {"code": "not_granted", "message": "This lender has not let this platform act for it."})
                 if request is not None:
@@ -700,6 +703,10 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
         if member["must_change"]:
             raise HTTPException(403, {"code": "change_password", "message": "Choose your own password first."})
         return member["lender_id"], member["role"]
+
+    def not_by_platform(request: Request) -> None:
+        if getattr(request.state, "platform", None):
+            raise HTTPException(403, {"code": "lender_only", "message": "Only the lender itself can do this, not a platform acting for it."})
 
     def caller(request: Request, x_lender_key: str = Header(default=""), authorization: str = Header(default=""),
                x_on_behalf_of: str = Header(default="")) -> tuple[str, str]:
@@ -1421,7 +1428,8 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
         return {"two_step": True}
 
     @app.post("/v1/console/team/{staff_id}/reset")
-    def console_reset(staff_id: str, lender_id: str = Depends(manager), member: dict | None = Depends(console_staff)) -> dict:
+    def console_reset(staff_id: str, lender_id: str = Depends(manager), member: dict | None = Depends(console_staff),
+                      _: None = Depends(not_by_platform)) -> dict:
         try:
             temporary = staff.reset_password(lender_id, staff_id)
         except StaffError as exc:
@@ -1447,7 +1455,8 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
         return staff.team(lender_id)
 
     @app.post("/v1/console/team")
-    def console_add(body: StaffAdd, lender_id: str = Depends(manager), member: dict | None = Depends(console_staff)) -> dict:
+    def console_add(body: StaffAdd, lender_id: str = Depends(manager), member: dict | None = Depends(console_staff),
+                    _: None = Depends(not_by_platform)) -> dict:
         try:
             staff_id = staff.add(lender_id, body.username, body.name, body.role, body.password)
         except StaffError as exc:
@@ -1458,7 +1467,7 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
 
     @app.post("/v1/console/team/{staff_id}/active")
     def console_active(staff_id: str, body: StaffActive, lender_id: str = Depends(manager),
-                       member: dict | None = Depends(console_staff)) -> dict:
+                       member: dict | None = Depends(console_staff), _: None = Depends(not_by_platform)) -> dict:
         try:
             staff.set_active(lender_id, staff_id, body.active)
         except StaffError as exc:
@@ -1843,6 +1852,7 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
         with store.db.transaction():   # its console accounts stop too, and their sessions end at once
             store.db.execute("UPDATE staff SET active = 0 WHERE lender_id = ?", (member_id,))
             store.db.execute("DELETE FROM staff_sessions WHERE staff_id IN (SELECT id FROM staff WHERE lender_id = ?)", (member_id,))
+            integrations.revoke_all(member_id)   # and every platform it let in
         sync_members()
         store.log("member_switched_off", lender_id=member_id,
                   detail={"by": x_staff_id.strip()[:60] or staff_id, "reason": body.reason})
@@ -2034,10 +2044,6 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
             raise HTTPException(404, {"code": "not_found", "message": "No such platform."})
         except ValueError as exc:
             raise HTTPException(400, {"code": "bad_request", "message": str(exc)})
-
-    def not_by_platform(request: Request) -> None:
-        if getattr(request.state, "platform", None):
-            raise HTTPException(403, {"code": "lender_only", "message": "Only the lender itself can do this, not a platform acting for it."})
 
     @app.get("/v1/lender/webhooks")
     def lender_webhook(lender_id: str = Depends(manager)) -> dict:

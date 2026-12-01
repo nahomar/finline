@@ -318,6 +318,10 @@ class Integrations:
         return self.db.execute("UPDATE platform_links SET revoked_at = ? WHERE platform_id = ? AND lender_id = ? AND revoked_at IS NULL",
                                (_now().isoformat(), pid, lender_id)).rowcount > 0
 
+    def revoke_all(self, lender_id: str) -> int:
+        return self.db.execute("UPDATE platform_links SET revoked_at = ? WHERE lender_id = ? AND revoked_at IS NULL",
+                               (_now().isoformat(), lender_id)).rowcount
+
     def platforms(self) -> list[dict]:
         out = []
         for p in self.db.execute("SELECT * FROM platforms ORDER BY created_at"):
