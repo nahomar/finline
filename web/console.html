@@ -42,6 +42,11 @@
   .bureau-c b { display: block; font-size: .88rem; margin-bottom: 3px; } .bureau-c span { display: block; font-size: .8rem; color: var(--quiet); line-height: 1.45; }
   .bureau-c select { margin: 0; }
   @media (max-width: 860px) { .bureau-c { grid-template-columns: 1fr; } }
+  .lang-sw { display: inline-flex; border: 1px solid var(--card-line); border-radius: 8px; overflow: hidden; }
+  .lang-sw button { margin: 0; border: 0; border-radius: 0; background: #fff; color: var(--quiet); font-size: .8rem; font-weight: 600; padding: 5px 10px; }
+  .lang-sw button.on { background: var(--rail); color: #fff; }
+  .lang-c { margin-top: 18px; text-align: center; }
+  .draft-c { font-size: .74rem; color: #8a5a00; background: #fff7e6; border: 1px solid #f3dca8; padding: 4px 10px; border-radius: 99px; }
   .bill-terms { margin: 0; padding-left: 18px; font-size: .86rem; color: var(--ink-2); display: grid; gap: 6px; }
   @media (max-width: 1100px) { .case-c { grid-template-columns: 1fr; } }
   .side a.nav-i[aria-current="page"] { background: rgba(255,255,255,.11); color: #fff; }
@@ -217,6 +222,7 @@
       </form>
       <div id="loginMsg"></div>
       <div id="demoAccounts"></div>
+      <div class="lang-c" id="loginLang"></div>
     </section>
   </div>
 </div>
@@ -320,7 +326,8 @@ async function start() {
   $("loginView").hidden = true; $("appView").hidden = false;
   $("avatar").textContent = initials(me.name);
   $("whoIs").innerHTML = `<b>${esc(String(me.name).replace(/\s*\(.*?\)/, ""))}</b>${esc(me.lender)} · ${esc(me.role)}`;
-  $("topR").innerHTML = demo ? `<span class="pill-demo">Demo · every person and loan is made up</span>` : "";
+  $("topR").innerHTML = (CLANG !== "en" ? `<span class="draft-c">Amharic on this console is a draft awaiting a native speaker's review.</span>` : "") +
+    langSwitch() + (demo ? `<span class="pill-demo">Demo · every person and loan is made up</span>` : "");
   $("teamLink").hidden = $("billingLink").hidden = $("limitsLink").hidden = $("testLink").hidden = $("intLink").hidden = me.role !== "manager";
   countCases();
   route();
@@ -946,8 +953,36 @@ function showFileCheck(r) {
   $("fedit").onclick = () => { $("fprof").value = JSON.stringify(r.profile, null, 1); $("fprof").closest("details").open = true; $("fprof").focus(); };
 }
 
+// ---- language: English, or the Amharic drafts in finline/i18n.py (console.*). Exact phrases are swapped as screens draw.
+let CLANG = localStorage.getItem("finline.console.lang") || "en", PH = null;
+function langSwitch() {
+  return `<span class="lang-sw">${[["en", "English"], ["am", "አማርኛ"]].map(([k, v]) =>
+    `<button type="button" class="${k === CLANG ? "on" : ""}" onclick="setLang('${k}')">${v}</button>`).join("")}</span>`;
+}
+function setLang(k) { localStorage.setItem("finline.console.lang", k); location.reload(); }
+function trNode(n) {
+  if (n.nodeType === 3) { const k = n.nodeValue.trim(); if (k && PH[k]) n.nodeValue = n.nodeValue.replace(k, PH[k]); return; }
+  if (n.nodeType !== 1) return;
+  if (n.placeholder && PH[n.placeholder]) n.placeholder = PH[n.placeholder];
+  const w = document.createTreeWalker(n, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
+  for (let x = w.nextNode(); x; x = w.nextNode()) {
+    if (x.nodeType === 3) { const k = x.nodeValue.trim(); if (k && PH[k]) x.nodeValue = x.nodeValue.replace(k, PH[k]); }
+    else if (x.placeholder && PH[x.placeholder]) x.placeholder = PH[x.placeholder];
+  }
+}
+async function loadLang() {
+  $("loginLang").innerHTML = langSwitch();
+  if (CLANG === "en") return;
+  const r = await fetch("/v1/labels?page=console&language=" + CLANG).then(x => x.json()).catch(() => ({ phrases: {} }));
+  PH = r.phrases || {}; document.documentElement.lang = CLANG;
+  trNode(document.body);
+  new MutationObserver(ms => { for (const m of ms) m.addedNodes.forEach(trNode); }).observe(document.body, { childList: true, subtree: true });
+
+}
+
 // ---- start -----------------------------------------------------------------------------------
 (async () => {
+  await loadLang();
   const accounts = await fetch("/demo/console-accounts").then(r => r.ok ? r.json() : []).catch(() => []);
   demo = accounts.length > 0;
   if (demo) {

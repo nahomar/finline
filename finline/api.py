@@ -785,6 +785,9 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
     def page_labels(page: str = "me", language: str = "en") -> dict:
         """Every label a page shows, in one language. Lines not yet written fall back to English."""
         from .i18n import labels
+        if page == "console":   # the lender console swaps each exact English phrase for this language's
+            from .i18n import TEXT, t
+            return {"phrases": {TEXT[k]["en"]: t(k, language) for k in TEXT if k.startswith("console.")} if language != "en" else {}}
         if page not in ("me", "app"):
             raise HTTPException(404, {"code": "no_page", "message": "No labels for that page."})
         if page == "app":   # the borrower app (/app) uses the person's-page labels and its own

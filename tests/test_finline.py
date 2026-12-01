@@ -4206,3 +4206,14 @@ def test_a_corrected_record_and_a_new_dispute_reach_the_right_lenders_by_webhook
     c.app.state.integrations.deliver_due()
     to = lambda end: [json.loads(g["body"])["type"] for g in r.got if g["url"].endswith(end)]
     assert "dispute.opened" in to("/a") and "record.corrected" in to("/b") and "record.corrected" not in to("/a")
+
+
+def test_the_lender_console_can_be_shown_in_amharic_from_the_translation_tables(client):
+    from finline.i18n import TEXT
+    am = client.get("/v1/labels?page=console&language=am").json()["phrases"]
+    assert am["New check"] == "አዲስ ፍተሻ" and am["Approve"] == "አጽድቅ" and len(am) >= 130
+    assert client.get("/v1/labels?page=console&language=en").json()["phrases"] == {}
+    assert all(k.startswith("console.") and set(v) >= {"en", "am"} for k, v in TEXT.items() if k.startswith("console."))
+    html = Path("web/console.html").read_text()
+    for phrase in ("Send the request", "Waiting for the applicant", "Decline and send the notice", "What shaped the score"):
+        assert phrase in html and phrase in am                                              # every swapped phrase is really on the page
