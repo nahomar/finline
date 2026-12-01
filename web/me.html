@@ -264,7 +264,11 @@ call("GET", "/health").then(h => { $("fayda").hidden = !h.fayda_sign_in; faydaOn
 (async () => {
   const hash = new URLSearchParams(location.hash.slice(1));
   if (hash.has("ticket") || hash.has("fayda")) history.replaceState(null, "", location.pathname);
-  if (hash.get("fayda") === "failed") { await applyLabels(); $("msg").innerHTML = `<div class="msg err">${esc(W.fayda_failed)}</div>`; }
+  if (hash.get("fayda") === "failed") {
+    await applyLabels();
+    const why = hash.get("reason") ? (await fetch("/v1/me/fayda/reasons?language=" + (document.documentElement.lang || "en")).then(r => r.json()).catch(() => ({})))[hash.get("reason")] : "";
+    $("msg").innerHTML = `<div class="msg err">${esc(why || W.fayda_failed)}</div>`;
+  }
   if (hash.has("ticket")) {
     try {
       token = (await call("POST", "/v1/me/session/ticket", { ticket: hash.get("ticket") })).token;

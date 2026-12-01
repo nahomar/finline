@@ -17,7 +17,7 @@ import json
 import logging
 import os
 import secrets
-from urllib.parse import parse_qs, urlencode
+from urllib.parse import parse_qs, urlencode, urlparse
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
@@ -32,7 +32,7 @@ from .calibration import Calibrations
 from .cases import CaseTracker
 from .config import ROLES, Settings
 from .connectors import CsvLender, HttpLender, InMemoryLender, LenderConnector
-from .esignet import ESignet, ESignetError, SignIns
+from .esignet import CALLBACK_ERRORS, TOKEN_ERRORS, ESignet, ESignetError, SignIns
 from .consent import MIN_AUDIT_KEEP_DAYS, ConsentStore
 from .identity import IdentityProvider, KeyRing, MockFayda, valid_fin
 from .models import Loan
@@ -2487,14 +2487,17 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
             raise HTTPException(404, {"code": "fayda_sign_in_off", "message": "Sign in with Fayda is not connected yet."})
         found = sign_ins.take(state) if state else None
         if error or not code or found is None:
-            return RedirectResponse("/me#fayda=failed", status_code=302)
+            back = found[3] if found else "/me"
+            reason = error if error in CALLBACK_ERRORS else ("expired" if not found else "failed")
+            return RedirectResponse(f"{back}#fayda=failed" + (f"&reason={reason}" if error else ""), status_code=302)
         nonce, verifier, for_consent, back = found
         try:
             claims = esignet.exchange(code, verifier, nonce)
             fin = esignet.fin(claims)
         except ESignetError as exc:
-            log.warning("Sign in with Fayda failed: %s", exc)
-            return RedirectResponse(f"{back}#fayda=failed", status_code=302)
+            log.warning("Sign in with Fayda failed: %s (%s); claims received: %s", exc, exc.code, esignet.last_claim_names)
+            return RedirectResponse(f"{back}#fayda=failed" + (f"&reason={exc.code}" if exc.code in TOKEN_ERRORS or exc.code == "no_fin" else ""),
+                                    status_code=302)
         store.log("fayda_sign_in", fin_key=service._key(fin))
         agree = ""
         if for_consent:
@@ -2505,6 +2508,16 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
         # A short one-use ticket in the page address (after #, so it is never sent to a server);
         # the page swaps it at once for a session.
         return RedirectResponse(f"{back}#ticket={tickets.start(fin, method='fayda_sign_in')}{agree}", status_code=302)
+
+    if esignet is not None and urlparse(esignet.s.redirect_uri).path == "/callback":
+        # Fayda's published test clients return to http://localhost:3000/callback: the same handler answers there
+        app.add_api_route("/callback", fayda_callback, methods=["GET"], include_in_schema=False)
+
+    @app.get("/v1/me/fayda/reasons")
+    def fayda_reasons(language: str = "en") -> dict:
+        """Plain words for each reason a Fayda sign-in can fail, in the person's language, for the app to show."""
+        from .i18n import TEXT, t
+        return {k.split(".", 2)[2]: t(k, language) for k in TEXT if k.startswith("fayda.reason.")}
 
     @app.post("/v1/me/session/ticket")
     def me_session_ticket(body: TicketRequest) -> dict:

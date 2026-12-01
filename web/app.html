@@ -1068,7 +1068,10 @@ setInterval(async () => {
       $("demoPeople").hidden = !people.length;
     }).catch(() => {});
   }
-  if (hash.get("fayda") === "failed") $("signinMsg").innerHTML = note("err", W.fayda_failed);
+  if (hash.get("fayda") === "failed") {
+    const why = hash.get("reason") ? (await call("GET", "/v1/me/fayda/reasons?language=" + LANG).catch(() => ({})))[hash.get("reason")] : "";
+    $("signinMsg").innerHTML = note("err", why || W.fayda_failed);
+  }
   if (hash.has("ticket")) {
     try {
       const s = await call("POST", "/v1/me/session/ticket", { ticket: hash.get("ticket") });

@@ -103,8 +103,51 @@ def alg_for(key) -> str:
 
 
 def load_private_key(pem: bytes | str):
+    """A private key as PEM, as a JWK (JSON), or as a JWK encoded in base64 on one line: the form Fayda's
+    VeriFayda 2.0 guide gives partners and the test area publishes (section 2.3)."""
     data = pem.encode() if isinstance(pem, str) else pem
-    return serialization.load_pem_private_key(data, password=None)
+    text = data.strip()
+    if text.startswith(b"-----BEGIN"):
+        return serialization.load_pem_private_key(text, password=None)
+    if not text.startswith(b"{"):
+        import base64
+        try:
+            text = base64.b64decode(text + b"=" * (-len(text) % 4)).strip()
+        except ValueError as exc:
+            raise JoseError("The private key is neither PEM nor a base64 JWK.") from exc
+    try:
+        jwk = json.loads(text)
+        if jwk.get("kty") != "RSA":
+            raise JoseError("Only RSA private keys are read from a JWK.")
+        n, e, d, p, q, dp, dq, qi = (int.from_bytes(b64url_decode(jwk[k]), "big") for k in ("n", "e", "d", "p", "q", "dp", "dq", "qi"))
+    except (KeyError, ValueError, TypeError) as exc:
+        raise JoseError(f"Bad private JWK: {exc}") from exc
+    return rsa.RSAPrivateNumbers(p, q, d, dp, dq, qi, rsa.RSAPublicNumbers(e, n)).private_key()
+
+
+def jwe_decrypt(token: str, key) -> bytes:
+    """Open a compact JWE (five parts) with our RSA private key: RSA-OAEP or RSA-OAEP-256 for the content key, then
+    AES-GCM (A128GCM or A256GCM). VeriFayda 2 v1.8 encrypts user information this way for clients registered for it."""
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+    try:
+        h64, ek64, iv64, ct64, tag64 = token.strip().split(".")
+        header = json.loads(b64url_decode(h64))
+    except ValueError as exc:
+        raise JoseError("Not a compact JWE.") from exc
+    alg, enc = header.get("alg"), header.get("enc")
+    hashes_for = {"RSA-OAEP": hashes.SHA1, "RSA-OAEP-256": hashes.SHA256}
+    if alg not in hashes_for or enc not in ("A128GCM", "A256GCM"):
+        raise JoseError(f"Unsupported encryption {alg} / {enc}.")
+    h = hashes_for[alg]()
+    try:
+        cek = key.decrypt(b64url_decode(ek64), padding.OAEP(mgf=padding.MGF1(algorithm=h), algorithm=h, label=None))
+        if len(cek) != {"A128GCM": 16, "A256GCM": 32}[enc]:
+            raise JoseError("Wrong content key length.")
+        return AESGCM(cek).decrypt(b64url_decode(iv64), b64url_decode(ct64) + b64url_decode(tag64), h64.encode("ascii"))
+    except JoseError:
+        raise
+    except Exception as exc:   # wrong key, or the message was changed on the way
+        raise JoseError("The encrypted answer could not be opened.") from exc
 
 
 # ---- signing and checking ---------------------------------------------------------------

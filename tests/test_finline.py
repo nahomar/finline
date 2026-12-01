@@ -2441,6 +2441,19 @@ def test_three_wrong_wallet_pins_end_the_offer(client):
     assert client.post("/token", data={**grant, "tx_code": offer["pin"]}).status_code == 400
 
 
+def _jwe(plaintext: str, pub) -> str:
+    """Encrypt as eSignet v1.8 does for registered clients: RSA-OAEP-256 for the key, A128GCM for the content."""
+    import os as _os
+    from cryptography.hazmat.primitives import hashes as _h
+    from cryptography.hazmat.primitives.asymmetric import padding as _p
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+    header = jose.b64url(json.dumps({"alg": "RSA-OAEP-256", "enc": "A128GCM", "cty": "JWT"}).encode())
+    cek, iv = _os.urandom(16), _os.urandom(12)
+    ek = pub.encrypt(cek, _p.OAEP(mgf=_p.MGF1(algorithm=_h.SHA256()), algorithm=_h.SHA256(), label=None))
+    sealed = AESGCM(cek).encrypt(iv, plaintext.encode(), header.encode("ascii"))
+    return ".".join((header, jose.b64url(ek), jose.b64url(iv), jose.b64url(sealed[:-16]), jose.b64url(sealed[-16:])))
+
+
 class FakeESignet:
     """Fayda's eSignet, as far as this service sees it: discovery, keys, token and user-info."""
 
@@ -2491,10 +2504,13 @@ class FakeESignet:
                 return httpx.Response(401)
             if self.mode == "encrypted":
                 return httpx.Response(200, text="a.b.c.d.e", headers={"content-type": "application/jwt"})
-            claims = {"sub": "psut-123", "name": "Made Up Person", "birthdate": "1990-01-01"}
+            claims = {"sub": "psut-123", "name#en": "Made Up Person", "name#am": "ሙከራ ሰው", "birthdate": "1990-01-01"}
             if self.mode != "no_fin":
                 claims["individual_id"] = self.fin
-            return httpx.Response(200, text=jose.sign(claims, self.key, {"kid": "fayda-1"}), headers={"content-type": "application/jwt"})
+            signed = jose.sign(claims, self.key, {"kid": "fayda-1"})
+            if getattr(self, "enc_pub", None) is not None:   # v1.8: a JWE around the signed JWT
+                signed = _jwe(signed, self.enc_pub)
+            return httpx.Response(200, text=signed, headers={"content-type": "application/jwt"})
         return httpx.Response(404)
 
 
@@ -2530,7 +2546,7 @@ def test_sign_in_with_fayda_refuses_anything_it_cannot_check():
     for mode in ("forged", "wrong_nonce", "no_fin", "encrypted"):
         fake.mode = mode
         code, state = fake.authorize(c.get("/v1/me/fayda/start", follow_redirects=False).headers["location"])
-        assert c.get(f"/v1/me/fayda/callback?code={code}&state={state}", follow_redirects=False).headers["location"] == "/me#fayda=failed", mode
+        assert c.get(f"/v1/me/fayda/callback?code={code}&state={state}", follow_redirects=False).headers["location"].startswith("/me#fayda=failed"), mode
     assert TestClient(create_app(demo=True, secret="s")).get("/v1/me/fayda/start", follow_redirects=False).status_code == 404
     with pytest.raises(ValueError):
         ESignet(ESignetSettings("http://esignet.example", "c", fake.settings().private_key_pem, "x"))   # https only
@@ -4317,3 +4333,58 @@ def test_the_public_demo_accepts_only_made_up_people_and_keeps_shared_accounts_s
     assert c.put("/v1/admin/pilot/settings", headers=OPS, json={"sprint": 1, "max_people_per_lender": 1}).status_code == 403
     assert c.get("/v1/admin/platforms", headers=OPS).status_code == 200                       # reading is fine
     assert c.post("/v1/consents", headers=B, content=b"x" * 1_100_000).status_code == 413
+
+
+
+def _b64jwk(key) -> str:
+    import base64
+    n = key.private_numbers()
+    i = lambda x: jose.b64url(x.to_bytes((x.bit_length() + 7) // 8, "big"))
+    jwk = {"kty": "RSA", "n": i(n.public_numbers.n), "e": i(n.public_numbers.e), "d": i(n.d), "p": i(n.p), "q": i(n.q),
+           "dp": i(n.dmp1), "dq": i(n.dmq1), "qi": i(n.iqmp)}
+    return base64.b64encode(json.dumps(jwk).encode()).decode()
+
+
+def test_verifayda_v1_8_base64_jwk_keys_encrypted_details_and_the_test_area_people():
+    """As Fayda's test area works: the client key as a base64 JWK, user information encrypted (JWE), names per
+    language, the return to http://localhost:3000/callback, and a published test person shown as a made-up one."""
+    fake = FakeESignet(fin="3078213602903794")                      # a 16-digit test-area number, not a FIN
+    enc = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    fake.enc_pub = enc.public_key()
+    base = fake.settings()
+    settings = ESignetSettings(base.base_url, base.client_id, _b64jwk(fake.rp_key), "http://localhost:3000/callback",
+                               userinfo_key=_b64jwk(enc), ui_locales="en", test_people={"3078213602903794": FIN})
+    es = ESignet(settings, transport=httpx.MockTransport(fake.handler))
+    c = TestClient(create_app(demo=True, secret="s", esignet=es))
+    loc = c.get("/v1/me/fayda/start", follow_redirects=False).headers["location"]
+    q = parse_qs(urlparse(loc).query)
+    assert q["ui_locales"] == ["en"] and q["claims_locales"] == ["en am"] and q["redirect_uri"] == ["http://localhost:3000/callback"]
+    code, state = fake.authorize(loc)
+    back = c.get(f"/callback?code={code}&state={state}", follow_redirects=False).headers["location"]
+    assert back.startswith("/me#ticket="), back                    # opened the JWE, checked the JWS inside, mapped the person
+    assert "name" in es.last_claim_names and "individual_id" in es.last_claim_names
+    tok = c.post("/v1/me/session/ticket", json={"ticket": back.split("ticket=", 1)[1]}).json()["token"]
+    assert c.get("/v1/me/record", headers={"Authorization": f"Bearer {tok}"}).status_code == 200
+
+
+def test_every_published_sign_in_error_reaches_the_person_in_plain_words():
+    fake = FakeESignet()
+    c = TestClient(create_app(demo=True, secret="s", esignet=ESignet(fake.settings(), transport=httpx.MockTransport(fake.handler))))
+    reasons = c.get("/v1/me/fayda/reasons").json()
+    for err in ("consent_request_rejected", "consent_details_rejected", "transaction_timeout", "invalid_transaction",
+                "invalid_accepted_claim", "invalid_permitted_scope"):
+        state = parse_qs(urlparse(c.get("/v1/me/fayda/start", follow_redirects=False).headers["location"]).query)["state"][0]
+        back = c.get(f"/v1/me/fayda/callback?error={err}&state={state}", follow_redirects=False).headers["location"]
+        assert back == f"/me#fayda=failed&reason={err}" and reasons[err]
+    fake.mode = "forged"
+    code, state = fake.authorize(c.get("/v1/me/fayda/start", follow_redirects=False).headers["location"])
+    fake.codes[code] = ("x", "y")                                    # a wrong verifier: Fayda answers invalid_grant
+    back = c.get(f"/v1/me/fayda/callback?code={code}&state={state}", follow_redirects=False).headers["location"]
+    assert back == "/me#fayda=failed&reason=invalid_grant"
+
+
+def test_sign_in_failure_reasons_come_in_the_persons_language(client):
+    am = client.get("/v1/me/fayda/reasons?language=am").json()
+    en = client.get("/v1/me/fayda/reasons?language=en").json()
+    assert set(am) == set(en) >= {"consent_request_rejected", "invalid_grant", "no_fin", "expired"}
+    assert am["consent_request_rejected"] != en["consent_request_rejected"] and "ፋይዳ" in am["consent_request_rejected"]

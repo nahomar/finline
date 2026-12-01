@@ -14,9 +14,11 @@ The steps, all to the OpenID Connect standard as MOSIP documents them for eSigne
   4. The user-info answer, which eSignet returns as a signed token, is checked the same way.
   5. The Fayda number is read from the claim named in FINLINE_ESIGNET_ID_CLAIM.
 
-Not yet tried against Fayda's own service. To confirm in Fayda's test area: the claim that carries
-the Fayda number (eSignet's `sub` is a partner-specific token, not the number), the ACR values Fayda
-accepts, and whether Fayda encrypts the user-info answer (encrypted answers are not handled yet).
+Written to NIDP's "VeriFayda 2.0 (eSignet) Relying Party Integration Documentation" (Confluence 845905921,
+version 23, 23 October 2026), v1.8: a unique jti in every client assertion, the private key as a base64 RSA JWK,
+encrypted user information (JWE) for clients registered for it, claims_locales, and every published error
+code turned into a plain message. FaydaVerse's public test area (esignet.ida.fayda.et) publishes test clients,
+test people and a test code for exactly this (partner.fayda.et/docs, read 30 November 2026).
 """
 from __future__ import annotations
 
@@ -47,7 +49,29 @@ STATE_MINUTES = 10
 
 
 class ESignetError(Exception):
-    """Fayda's sign-in did not complete. The message is safe to show."""
+    """Fayda's sign-in did not complete. The message is safe to show; code is Fayda's error code, if any."""
+
+    def __init__(self, message: str, code: str = "") -> None:
+        super().__init__(message)
+        self.code = code
+
+
+# The VeriFayda 2.0 guide's error tables (sections 3.1 and 3.2), as plain messages for the person.
+CALLBACK_ERRORS = {
+    "consent_request_rejected": "You cancelled the Fayda sign-in. Nothing was shared.",
+    "consent_details_rejected": "You chose not to share the details the lender asked for. Nothing was shared.",
+    "transaction_timeout": "The Fayda sign-in took too long. Please start again.",
+    "invalid_transaction": "The Fayda sign-in expired. Please start again.",
+    "invalid_accepted_claim": "Fayda could not share a detail the lender needs. Please start again and accept it, or ask the lender.",
+    "invalid_permitted_scope": "This service asked Fayda for something it may not ask for. Please tell FINline.",
+}
+TOKEN_ERRORS = {
+    "invalid_grant": "The Fayda sign-in expired or was already used. Please start again.",
+    "invalid_transaction": "The Fayda sign-in expired or was already used. Please start again.",
+    "invalid_client": "FINline's connection to Fayda is not set up correctly. Please tell FINline.",
+    "invalid_assertion": "FINline's connection to Fayda is not set up correctly. Please tell FINline.",
+    "unknown_error": "Fayda is not answering right now. Please try again later.",
+}
 
 
 @dataclass(frozen=True)
@@ -64,6 +88,10 @@ class ESignetSettings:
     userinfo_url: str | None = None
     jwks_url: str | None = None
     issuer: str | None = None
+    userinfo_key: str | None = None      # base64 JWK of the key that opens encrypted user information (v1.8)
+    ui_locales: str | None = None        # Fayda's page language; the test area offers only "en" (discovery, 30 Nov 2026)
+    claims_locales: str = "en am"
+    test_people: dict | None = None      # demo only: a Fayda test person's number -> one of FINline's made-up people
 
     @staticmethod
     def from_env(env: dict | None = None) -> "ESignetSettings | None":
@@ -74,14 +102,22 @@ class ESignetSettings:
                    if not env.get(k)]
         if missing:
             raise RuntimeError(f"Sign in with Fayda needs {', '.join(missing)}.")
-        key_path = env["FINLINE_ESIGNET_PRIVATE_KEY"]
+        key_path = env["FINLINE_ESIGNET_PRIVATE_KEY"]    # a file: PEM, JWK, or a base64 JWK on one line
         with open(key_path, encoding="utf-8") as f:
             pem = f.read()
         opt = lambda name: env.get(f"FINLINE_ESIGNET_{name}") or None
+        enc = None
+        if opt("USERINFO_KEY"):
+            with open(env["FINLINE_ESIGNET_USERINFO_KEY"], encoding="utf-8") as f:
+                enc = f.read()
+        people = None
+        if opt("TEST_PEOPLE"):   # "3078213602903794:100000000002,6250724964867341:100000000003"
+            people = dict(pair.split(":", 1) for pair in env["FINLINE_ESIGNET_TEST_PEOPLE"].split(",") if ":" in pair)
         return ESignetSettings(env["FINLINE_ESIGNET_URL"].rstrip("/"), env["FINLINE_ESIGNET_CLIENT_ID"], pem,
                                env["FINLINE_ESIGNET_REDIRECT_URI"], opt("ID_CLAIM") or "individual_id",
                                opt("ACR") or ESignetSettings.acr_values, opt("SCOPE") or "openid profile",
-                               opt("AUTHORIZE_URL"), opt("TOKEN_URL"), opt("USERINFO_URL"), opt("JWKS_URL"), opt("ISSUER"))
+                               opt("AUTHORIZE_URL"), opt("TOKEN_URL"), opt("USERINFO_URL"), opt("JWKS_URL"), opt("ISSUER"),
+                               enc, opt("UI_LOCALES"), opt("CLAIMS_LOCALES") or "en am", people)
 
 
 class ESignet:
@@ -92,6 +128,8 @@ class ESignet:
         self._key = jose.load_private_key(settings.private_key_pem)
         if jose.alg_for(self._key) != "RS256":
             raise ValueError("eSignet expects an RSA key for the client assertion.")
+        self._enc_key = jose.load_private_key(settings.userinfo_key) if settings.userinfo_key else None
+        self.last_claim_names: list[str] = []   # for the connection check: which claims came back (never values)
         self._meta: dict | None = None
         self._jwks: dict | None = None
 
@@ -140,8 +178,8 @@ class ESignet:
         wanted = {self.s.id_claim: {"essential": True}, **{c: {"essential": False} for c in extra_claims}}
         query = {"response_type": "code", "client_id": self.s.client_id, "redirect_uri": self.s.redirect_uri,
                  "scope": self.s.scope, "state": state, "nonce": nonce, "code_challenge": challenge,
-                 "code_challenge_method": "S256", "acr_values": self.s.acr_values, "ui_locales": ui_locales,
-                 "claims": json.dumps({"userinfo": wanted, "id_token": {}})}
+                 "code_challenge_method": "S256", "acr_values": self.s.acr_values, "ui_locales": self.s.ui_locales or ui_locales,
+                 "claims_locales": self.s.claims_locales, "claims": json.dumps({"userinfo": wanted, "id_token": {}})}
         return f"{self.metadata()['authorization_endpoint']}?{urlencode(query)}"
 
     def _assertion(self, audience: str) -> str:
@@ -159,7 +197,8 @@ class ESignet:
         with self._client() as c:
             r = c.post(meta["token_endpoint"], data=form)
             if r.status_code != 200:
-                raise ESignetError("Fayda did not accept the sign-in. Please try again.")
+                code = (r.json() if r.headers.get("content-type", "").startswith("application/json") else {}).get("error", "")
+                raise ESignetError(TOKEN_ERRORS.get(code, "Fayda did not accept the sign-in. Please try again."), code)
             tokens = r.json()
             try:
                 idt = self._check(tokens["id_token"])
@@ -172,22 +211,35 @@ class ESignet:
                 raise ESignetError("Fayda's answer was not meant for this sign-in.")
             u = c.get(meta["userinfo_endpoint"], headers={"Authorization": f"Bearer {tokens.get('access_token', '')}"})
         if u.status_code != 200:
-            raise ESignetError("Fayda's details for this person could not be fetched.")
+            raise ESignetError("Fayda's details for this person could not be fetched.", u.headers.get("www-authenticate", ""))
         body = u.text.strip()
-        if body.count(".") == 4:
-            raise ESignetError("Fayda sent an encrypted answer, which this service cannot read yet.")
+        if body.count(".") == 4:   # encrypted (v1.8, clients registered for it): open it, then check the signed token inside
+            if self._enc_key is None:
+                raise ESignetError("Fayda sent an encrypted answer; set FINLINE_ESIGNET_USERINFO_KEY.")
+            try:
+                body = jose.jwe_decrypt(body, self._enc_key).decode().strip()
+            except jose.JoseError as exc:
+                raise ESignetError("Fayda's encrypted answer could not be opened.") from exc
         try:
             info = self._check(body) if body.count(".") == 2 else u.json()
         except (jose.JoseError, ValueError) as exc:
             raise ESignetError("Fayda's details could not be checked.") from exc
         if info.get("sub") != idt.get("sub"):
             raise ESignetError("Fayda's answers do not match each other.")
-        return {**idt, **info}
+        merged = {**idt, **info}
+        for k in list(merged):   # with two claims_locales, keys carry the language: "name#en", "name#am" (section 2.5)
+            base, _, lang = k.partition("#")
+            if lang and base not in merged and lang == "en":
+                merged[base] = merged[k]
+        self.last_claim_names = sorted(merged)
+        return merged
 
     def fin(self, claims: dict) -> str:
         value = str(claims.get(self.s.id_claim) or "").strip()
+        if self.s.test_people and value in self.s.test_people:
+            return self.s.test_people[value]   # demo: Fayda's test person shown as one of FINline's made-up people
         if not valid_fin(value):
-            raise ESignetError("Fayda did not send a Fayda number for this person.")
+            raise ESignetError("Fayda did not send a Fayda number for this person.", "no_fin")
         return value
 
 

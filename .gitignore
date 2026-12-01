@@ -12,3 +12,4 @@ __pycache__/
 *.parquet
 data/
 .claude/
+.fayda-test.env
