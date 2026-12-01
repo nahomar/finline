@@ -2497,7 +2497,8 @@ class FakeESignet:
             now = int(time.time())
             signer = rsa.generate_private_key(public_exponent=65537, key_size=2048) if self.mode == "forged" else self.key
             idt = jose.sign({"iss": b, "aud": "finline-client", "sub": "psut-123", "iat": now, "exp": now + 300,
-                             "nonce": "other" if self.mode == "wrong_nonce" else nonce}, signer, {"kid": "fayda-1"})
+                             "nonce": "other" if self.mode == "wrong_nonce" else nonce}, signer,
+                            {"kid": "fayda-1", **({"alg": "PS256"} if getattr(self, "pss", False) else {})})
             return httpx.Response(200, json={"id_token": idt, "access_token": "at-1", "token_type": "Bearer"})
         if url.endswith("/userinfo"):
             if request.headers.get("authorization") != "Bearer at-1":
@@ -4349,6 +4350,7 @@ def test_verifayda_v1_8_base64_jwk_keys_encrypted_details_and_the_test_area_peop
     """As Fayda's test area works: the client key as a base64 JWK, user information encrypted (JWE), names per
     language, the return to http://localhost:3000/callback, and a published test person shown as a made-up one."""
     fake = FakeESignet(fin="3078213602903794")                      # a 16-digit test-area number, not a FIN
+    fake.pss = True                                                   # the test area signs its ID tokens with PS256
     enc = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     fake.enc_pub = enc.public_key()
     base = fake.settings()

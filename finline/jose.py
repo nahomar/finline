@@ -165,6 +165,8 @@ def _raw_sign(key, alg: str, data: bytes) -> bytes:
         return _int_bytes(r, 32) + _int_bytes(s, 32)
     if alg == "RS256":
         return key.sign(data, padding.PKCS1v15(), hashes.SHA256())
+    if alg == "PS256":
+        return key.sign(data, padding.PSS(mgf=padding.MGF1(hashes.SHA256()), salt_length=32), hashes.SHA256())
     raise JoseError(f"Unsupported algorithm {alg}.")
 
 
@@ -179,6 +181,10 @@ def _raw_verify(pub, alg: str, sig: bytes, data: bytes) -> None:
                        data, ec.ECDSA(hashes.SHA256()))
         elif alg == "RS256" and isinstance(pub, rsa.RSAPublicKey):
             pub.verify(sig, data, padding.PKCS1v15(), hashes.SHA256())
+        elif alg == "PS256" and isinstance(pub, rsa.RSAPublicKey):
+            # RSA-PSS (RFC 7518 3.5): what FaydaVerse's test area signs its ID tokens with (seen 30 November 2026),
+            # although NIDP's guide says RS256. Salt length per the RFC: the hash length.
+            pub.verify(sig, data, padding.PSS(mgf=padding.MGF1(hashes.SHA256()), salt_length=32), hashes.SHA256())
         else:
             raise JoseError(f"The algorithm {alg!r} does not match the key.")
     except InvalidSignature as exc:
@@ -187,7 +193,7 @@ def _raw_verify(pub, alg: str, sig: bytes, data: bytes) -> None:
 
 def sign(payload: dict | bytes, key, header: dict | None = None) -> str:
     """A compact JWS. The algorithm follows from the key."""
-    head = {"alg": alg_for(key), **(header or {})}
+    head = {"alg": alg_for(key), **(header or {})}   # a header may ask for PS256 with an RSA key
     body = payload if isinstance(payload, bytes) else _json(payload)
     signing_input = f"{b64url(_json(head))}.{b64url(body)}".encode()
     return signing_input.decode() + "." + b64url(_raw_sign(key, head["alg"], signing_input))

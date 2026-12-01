@@ -2495,7 +2495,8 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
             claims = esignet.exchange(code, verifier, nonce)
             fin = esignet.fin(claims)
         except ESignetError as exc:
-            log.warning("Sign in with Fayda failed: %s (%s); claims received: %s", exc, exc.code, esignet.last_claim_names)
+            log.warning("Sign in with Fayda failed: %s (%s); claims received: %s; detail: %s", exc, exc.code,
+                        esignet.last_claim_names, esignet.last_failure)
             return RedirectResponse(f"{back}#fayda=failed" + (f"&reason={exc.code}" if exc.code in TOKEN_ERRORS or exc.code == "no_fin" else ""),
                                     status_code=302)
         store.log("fayda_sign_in", fin_key=service._key(fin))

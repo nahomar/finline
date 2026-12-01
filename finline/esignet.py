@@ -130,6 +130,7 @@ class ESignet:
             raise ValueError("eSignet expects an RSA key for the client assertion.")
         self._enc_key = jose.load_private_key(settings.userinfo_key) if settings.userinfo_key else None
         self.last_claim_names: list[str] = []   # for the connection check: which claims came back (never values)
+        self.last_failure: dict = {}             # for the connection check: which step failed and why (never values)
         self._meta: dict | None = None
         self._jwks: dict | None = None
 
@@ -168,7 +169,7 @@ class ESignet:
             key = jose.key_for_kid(self._keyset(), kid)
         except jose.JoseError:
             key = jose.key_for_kid(self._keyset(refresh=True), kid)    # Fayda may have rotated its key
-        return jose.verify(token, key, algs=("RS256", "ES256"))[1]
+        return jose.verify(token, key, algs=("RS256", "PS256", "ES256"))[1]   # the test area signs with PS256
 
     def authorize_url(self, state: str, nonce: str, verifier: str, ui_locales: str = "am en",
                       extra_claims: tuple[str, ...] = ()) -> str:
@@ -203,12 +204,29 @@ class ESignet:
             try:
                 idt = self._check(tokens["id_token"])
             except (KeyError, jose.JoseError) as exc:
-                raise ESignetError("Fayda's answer could not be checked.") from exc
+                # For the connection check: what failed, with the token's header only (algorithm, key id), never claims
+                try:
+                    head = {k: v for k, v in jose.parts(tokens.get("id_token", ""))[0].items() if k in ("alg", "kid", "typ")}
+                except Exception:
+                    head = {}
+                self.last_failure = {"step": "id_token", "error": f"{type(exc).__name__}: {exc}", "fields": sorted(tokens),
+                                     "header": head, "published_kids": [k.get("kid") for k in (self._jwks or {}).get("keys", [])]}
+                raise ESignetError("Fayda's answer could not be checked.", "id_token_check") from exc
             now = self._clock()
             aud = idt.get("aud")
-            if (idt.get("iss") != meta["issuer"] or not (aud == self.s.client_id or (isinstance(aud, list) and self.s.client_id in aud))
-                    or idt.get("exp", 0) <= now or idt.get("iat", now) > now + 60 or idt.get("nonce") != nonce):
-                raise ESignetError("Fayda's answer was not meant for this sign-in.")
+            problems = [name for name, bad in (
+                ("issuer", idt.get("iss") != meta["issuer"]),
+                ("audience", not (aud == self.s.client_id or (isinstance(aud, list) and self.s.client_id in aud))),
+                ("expired", idt.get("exp", 0) <= now), ("issued_in_future", idt.get("iat", now) > now + 60),
+                ("nonce", idt.get("nonce") != nonce)) if bad]
+            if problems:
+                # For the connection check: which claim failed, with the issuer/audience values (service names, not people)
+                self.last_failure = {"step": "id_token_claims", "problems": problems, "iss": idt.get("iss"),
+                                     "expected_iss": meta["issuer"], "aud_is_list": isinstance(aud, list),
+                                     "aud_matches": aud == self.s.client_id or (isinstance(aud, list) and self.s.client_id in aud),
+                                     "seconds_to_exp": round(idt.get("exp", 0) - now), "iat_minus_now": round(idt.get("iat", now) - now),
+                                     "nonce_present": "nonce" in idt}
+                raise ESignetError("Fayda's answer was not meant for this sign-in.", "id_token_claims")
             u = c.get(meta["userinfo_endpoint"], headers={"Authorization": f"Bearer {tokens.get('access_token', '')}"})
         if u.status_code != 200:
             raise ESignetError("Fayda's details for this person could not be fetched.", u.headers.get("www-authenticate", ""))
@@ -221,9 +239,16 @@ class ESignet:
             except jose.JoseError as exc:
                 raise ESignetError("Fayda's encrypted answer could not be opened.") from exc
         try:
-            info = self._check(body) if body.count(".") == 2 else u.json()
+            info = self._check(body) if body.count(".") == 2 and not body.startswith("{") else u.json()
         except (jose.JoseError, ValueError) as exc:
-            raise ESignetError("Fayda's details could not be checked.") from exc
+            try:
+                head = {k: v for k, v in jose.parts(body)[0].items() if k in ("alg", "kid", "typ", "x5t#S256")}
+            except Exception:
+                head = {}
+            self.last_failure = {"step": "userinfo", "error": f"{type(exc).__name__}: {exc}", "content_type": u.headers.get("content-type"),
+                                 "parts": body.count(".") + 1, "header": head,
+                                 "published_kids": [k.get("kid") for k in (self._jwks or {}).get("keys", [])]}
+            raise ESignetError("Fayda's details could not be checked.", "userinfo_check") from exc
         if info.get("sub") != idt.get("sub"):
             raise ESignetError("Fayda's answers do not match each other.")
         merged = {**idt, **info}
