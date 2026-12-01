@@ -4403,3 +4403,14 @@ def test_the_uci_evidence_script_reads_a_card_holders_six_months_as_one_loan():
     assert loan.instalments[2].days_late(uci.AS_OF) == 30                  # 1 month late
     assert loan.instalments[-1].paid is None                               # 3 months late in September: still unpaid
     assert uci.auc([0.9, 0.8], [0.1, 0.2]) == 1.0 and uci.auc([0.5], [0.5]) == 0.5
+
+
+def test_a_jwk_with_a_wrong_crt_shortcut_still_loads_because_the_shortcuts_are_worked_out_again():
+    import base64
+    k = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    good = json.loads(base64.b64decode(_b64jwk(k)))
+    bad = {**good, "qi": jose.b64url((12345).to_bytes(2, "big"))}           # as in the published test-area key
+    loaded = jose.load_private_key(base64.b64encode(json.dumps(bad).encode()).decode())
+    assert loaded.private_numbers().d == k.private_numbers().d
+    with pytest.raises(jose.JoseError):
+        jose.load_private_key(json.dumps({**good, "p": good["q"], "q": good["q"]}))   # p times q is not n

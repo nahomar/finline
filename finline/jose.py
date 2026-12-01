@@ -119,10 +119,16 @@ def load_private_key(pem: bytes | str):
         jwk = json.loads(text)
         if jwk.get("kty") != "RSA":
             raise JoseError("Only RSA private keys are read from a JWK.")
-        n, e, d, p, q, dp, dq, qi = (int.from_bytes(b64url_decode(jwk[k]), "big") for k in ("n", "e", "d", "p", "q", "dp", "dq", "qi"))
+        n, e, d, p, q = (int.from_bytes(b64url_decode(jwk[k]), "big") for k in ("n", "e", "d", "p", "q"))
     except (KeyError, ValueError, TypeError) as exc:
         raise JoseError(f"Bad private JWK: {exc}") from exc
-    return rsa.RSAPrivateNumbers(p, q, d, dp, dq, qi, rsa.RSAPublicNumbers(e, n)).private_key()
+    if p * q != n:
+        raise JoseError("Bad private JWK: p times q is not n.")
+    # dp, dq and qi are shortcuts worked out from p, q and d. Work them out again rather than trust the file: the key
+    # FaydaVerse's test area publishes (Test Client 1, read 30 November 2026) carries a qi that matches neither
+    # convention, and the crypto library refuses an inconsistent key. The key itself (n, e, d, p, q) is sound.
+    return rsa.RSAPrivateNumbers(p, q, d, rsa.rsa_crt_dmp1(d, p), rsa.rsa_crt_dmq1(d, q), rsa.rsa_crt_iqmp(p, q),
+                                 rsa.RSAPublicNumbers(e, n)).private_key()
 
 
 def jwe_decrypt(token: str, key) -> bytes:
