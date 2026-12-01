@@ -2,8 +2,9 @@
 
 Written 30 November 2026. The owner sends these from their own email. Fill in what is in [brackets].
 
-Order: send **1** (KAMA, a courtesy note) and **2** (the technical report) the same day; send **3** (the partnership note)
-after KAMA has had a day to object, or with KAMA in copy. The research found nothing in KAMA's terms forbidding a direct
+Order: send **1** (KAMA, a courtesy note) first. Send **3** (the main email to FaydaVerse) a day later, or the same day
+with KAMA in copy. **2** (the full technical report) is optional: send it when FaydaVerse's technical team asks for
+details, or to api_support@id.et if you want the findings logged with their support team too. The research found nothing in KAMA's terms forbidding a direct
 approach while the FV 03 application is under review, but telling KAMA first avoids any appearance of going around it.
 
 Contacts (from FaydaVerse's and NIDP's own pages, read 30 November 2026):
@@ -73,46 +74,65 @@ FINline · [phone] · [email]
 
 ---
 
-## 3. To FaydaVerse (partnership note)
+## 3. To FaydaVerse (the main email)
 
 **To:** FaydaVerse "Partner With Us" form, https://faydaverse.com/en#contact (or info@id.et)
-**Subject:** FINline: repayment records lenders can use with a person's Fayda consent (KAMA challenge 03)
+**Subject:** FINline is built: a request for a meeting, and help with registration (KAMA challenge 03)
 
 Dear FaydaVerse team,
 
-We built FINline for your KAMA challenge 03, "A verified ID becomes a credit record", and applied in Cohort 1. We want
-to show you where it stands and ask what would make it most useful to FaydaVerse.
+We built FINline for your KAMA challenge 03, "A verified ID becomes a credit record", and applied in Cohort 1.
+Development is now complete. What remains is testing with real Fayda and with partner lenders, and the registration
+and paperwork needed to get there. We would be grateful for your guidance on both, and we would like to meet.
 
-**What FINline does.** A person approves a check with Fayda, on their own phone or a basic phone. The lender sees their
-repayment record from other lenders, a score with plain reasons, and the loans open elsewhere. Records stay with the
-lenders, and FINline keeps no Fayda numbers.
+**What FINline does.** A person approves a check with Fayda, on their own phone or on a basic phone. The lender then sees
+their repayment record from other lenders, a score with plain reasons, and the loans they have open elsewhere. Records
+stay with the lenders, and FINline keeps no Fayda numbers.
 
-**What works today**
-- The whole flow, from a lender's request to the person's Fayda consent, the check and the decision. It includes a
-  lender console in English and Amharic (Amharic awaiting native-speaker review), a borrower app and a basic-phone menu.
-- Sign in with Fayda, built to VeriFayda 2.0 v1.8 and run against your test area. Sign-in, token exchange and ID-token
-  checks pass; we sent your API support a note on five differences we found.
-- Lenders connect themselves: a connector inside the lender's building, signed notices into its loan system, and one
+**What is complete**
+- The whole flow: a lender's request, the person's Fayda consent, the check and the lender's decision. This includes
+  a lender console (English and Amharic), a borrower app and a basic-phone menu.
+- Sign in with Fayda, built to VeriFayda 2.0 v1.8 and tested against your public test area.
+- Lender connections: a small connector inside each lender's building, signed notices into its loan system, and one
   integration for platforms that serve several lenders.
-- Evidence on real repayment data. The score, unchanged, ranks 30,000 real card holders with an AUC of 0.736, as well
-  for women as for men. It scores 0.706 on a Nigerian lender's customers. None of this is Ethiopian lending, which is
-  what a pilot would test.
-- Security: an independent automated code review, with every high and medium finding fixed. A load test showed about
-  100 full checks a second on one server.
-- Pilot tooling for the twelve weeks, measuring the five measures in your brief.
+- Evidence on real repayment data. The score, unchanged, ranks 30,000 real card holders with an AUC of 0.736, and works
+  as well for women as for men. None of this is Ethiopian lending; that is what a pilot would test.
+- Security and capacity: an independent automated code review with every serious finding fixed, and about 100 checks a
+  second on one server.
+- Tooling for the twelve-week pilot, measuring the five measures in your brief.
 
-**What we need to go further**
-1. A test client registered with our own key and redirect address, and confirmation of the user-information signing.
-2. Which claim carries the Fayda number for a relying party like FINline (FIN or FAN), and which details a credit-check
-   consent may ask for.
-3. The price per check, and whether a yes/no check exists.
+**What is left, and where we would value your help**
+1. Testing with real Fayda: a test client registered with our own key, and then the steps to production.
+2. Registration and paperwork: partner onboarding (the documents, the INSA clearance and the certificates), and what we
+   need as a company to apply.
+3. The price per check, and which details a credit-check consent may ask for.
 4. Introductions to the partner lenders your brief mentions. Bank of Abyssinia has already replied to us.
-5. Your view on consent: whether a Fayda-verified consent can serve as the written consent the National Bank's credit
-   reference directive asks for.
 
-We would value a 30-minute call. Five-minute demonstration:
+We can send you an updated overview of the system (PDF) and the five-minute demonstration:
 https://drive.google.com/file/d/14Tzt4j-4c1wZHKUzKtz2Wr5gvfOCBPWG/view?usp=sharing
+
+Could we meet for 30 minutes in the coming weeks, in person in Addis Ababa or online?
+
+**A small courtesy: what we found in the test area.** While testing against esignet.ida.fayda.et with Test Client 1, we
+found a few places where the test area differs from the published guide (VeriFayda 2.0 guide, version 23). We mention
+them in case they help other partners:
+- ID tokens are signed with PS256, while the guide and the discovery document say RS256.
+- The ID token's issuer is `https://esignet.ida.fayda.et/v1/esignet`, while the discovery document says
+  `https://esignet.ida.fayda.et`.
+- The published private key for Test Client 1 has an inconsistent CRT value (`qi`), which some libraries (Python's
+  `cryptography`) refuse.
+- The discovery document lists the user-information encryption algorithm as "RSAXXXXX", which looks like a placeholder.
+- The guide offers English and Amharic, while the test area lists only English.
+
+We are happy to share the details with your technical team.
 
 Kind regards,
 [Your name]
 FINline · [phone] · [email]
+
+---
+
+## Optional: the full technical report
+
+Email 2 above holds the same findings in full, for api_support@id.et. If you send email 3 only, keep email 2 for when
+their technical team asks for details.
