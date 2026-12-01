@@ -69,7 +69,7 @@ A working prototype, version 0.23 (30 November 2026).
 | People's rights: erasure on request (with what must be kept and why), retention periods told to people, age check | Working; a lawyer must confirm the exceptions |
 | Capacity | One server process carries about 100 full checks a second with no errors (`docs/LOAD_TEST.md`) |
 | Hosting | Containers with PostgreSQL, a second site, encrypted backups with a restore drill, monitoring (`deploy/`, `docs/RUNBOOK.md`). Needs a hosting partner in Ethiopia |
-| Security review | An independent code review was run on 30 November 2026 [attach its findings and the fixes before sending] |
+| Security review | An independent code review on 30 November 2026 found 3 high and 5 medium issues; all are fixed and tested. Smaller items still open are listed with their plan (`docs/security/REVIEW-2026-11-30.md`). A human penetration test is still to come |
 | Fayda check | Written to Fayda's published partner steps. **Tested only against a fake Fayda**, never the real service |
 | Lender data | **Made up** in the demo. No lender has connected |
 | Score evidence | Public data: a Nigerian digital lender (4,368 customers) and a public international dataset (263,491 applicants). **Not Ethiopian loans** |
