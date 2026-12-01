@@ -46,7 +46,8 @@ CREATE TABLE IF NOT EXISTS staff (
     totp_secret TEXT,
     totp_pending TEXT,
     totp_on INTEGER NOT NULL DEFAULT 0,
-    must_change INTEGER NOT NULL DEFAULT 0
+    must_change INTEGER NOT NULL DEFAULT 0,
+    totp_last INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS staff_sessions (
     token_hash TEXT PRIMARY KEY,
@@ -97,6 +98,18 @@ def totp(secret_b32: str, at: float | None = None, step: int = 30, digits: int =
     return str((struct.unpack(">I", mac[o:o + 4])[0] & 0x7FFFFFFF) % 10 ** digits).zfill(digits)
 
 
+def totp_step(secret_b32: str, code: str, at: float | None = None) -> int | None:
+    """The 30-second step the code belongs to (now, or one either side), or None."""
+    now = time.time() if at is None else at
+    code = (code or "").strip()
+    if not (code.isascii() and code.isdigit()):
+        return None
+    for d in (-1, 0, 1):
+        if hmac.compare_digest(totp(secret_b32, now + d * 30), code):
+            return int((now + d * 30) // 30)
+    return None
+
+
 def totp_ok(secret_b32: str, code: str, at: float | None = None) -> bool:
     """The code now, or one step either side (a phone's clock may be a little off)."""
     now = time.time() if at is None else at
@@ -108,7 +121,7 @@ class Staff:
     def __init__(self, db, secret: str | None = None) -> None:
         self.db = connect(db)
         for column, decl in (("totp_secret", "TEXT"), ("totp_pending", "TEXT"), ("totp_on", "INTEGER NOT NULL DEFAULT 0"),
-                             ("must_change", "INTEGER NOT NULL DEFAULT 0")):   # tables made before 0.23
+                             ("must_change", "INTEGER NOT NULL DEFAULT 0"), ("totp_last", "INTEGER NOT NULL DEFAULT 0")):   # tables made before 0.23
             self.db.add_column("staff", column, decl)
         self.db.executescript(SCHEMA)
         self._aead = None
@@ -159,13 +172,16 @@ class Staff:
             self.db.execute("DELETE FROM staff_sessions WHERE staff_id = ?", (staff_id,))
         return temporary
 
-    def change_password(self, staff_id: str, old: str, new: str) -> None:
+    def change_password(self, staff_id: str, old: str, new: str, keep_token: str = "") -> None:
         r = self.db.execute("SELECT pw_hash FROM staff WHERE id = ?", (staff_id,)).fetchone()
         if r is None or not check_password(old, r["pw_hash"]):
             raise StaffError("bad_login", "The current password is wrong.")
         if len(new) < MIN_PASSWORD or new == old:
             raise StaffError("weak_password", f"Choose a new password of at least {MIN_PASSWORD} characters.")
-        self.db.execute("UPDATE staff SET pw_hash = ?, must_change = 0 WHERE id = ?", (hash_password(new), staff_id))
+        with self.db.transaction():   # every other session ends: a stolen one stops working
+            self.db.execute("UPDATE staff SET pw_hash = ?, must_change = 0 WHERE id = ?", (hash_password(new), staff_id))
+            self.db.execute("DELETE FROM staff_sessions WHERE staff_id = ? AND token_hash != ?",
+                            (staff_id, hashlib.sha256(keep_token.encode()).hexdigest()))
 
     # ---- accounts ------------------------------------------------------------------------------
     def add(self, lender_id: str, username: str, name: str, role: str, password: str, *, pw_hash: str | None = None) -> str:
@@ -226,7 +242,10 @@ class Staff:
         if r["totp_on"]:
             if not code:
                 raise StaffError("need_code", "Enter the 6-digit code from your authenticator app.")
-            if not totp_ok(self._unseal(r["id"], r["totp_secret"]), code):
+            step = totp_step(self._unseal(r["id"], r["totp_secret"]), code)
+            if step is not None and step <= r["totp_last"]:   # a code already used, even if overheard
+                raise StaffError("bad_code", "That code was used already. Wait for the next one.")
+            if step is None:
                 fails = r["failed"] + 1
                 until = (_now() + timedelta(minutes=LOCK_MINUTES)).isoformat() if fails >= MAX_FAILS else None
                 self.db.execute("UPDATE staff SET failed = ?, locked_until = ? WHERE id = ?", (0 if until else fails, until, r["id"]))
@@ -234,6 +253,8 @@ class Staff:
         token = secrets.token_urlsafe(32)
         with self.db.transaction():
             self.db.execute("UPDATE staff SET failed = 0, locked_until = NULL WHERE id = ?", (r["id"],))
+            if r["totp_on"]:
+                self.db.execute("UPDATE staff SET totp_last = ? WHERE id = ?", (step, r["id"]))
             self.db.execute("INSERT INTO staff_sessions VALUES (?,?,?,?)",
                             (hashlib.sha256(token.encode()).hexdigest(), r["id"], _now().isoformat(),
                              (_now() + timedelta(hours=SESSION_HOURS)).isoformat()))

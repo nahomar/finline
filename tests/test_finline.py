@@ -4286,3 +4286,22 @@ def test_the_test_area_is_off_on_a_real_server_and_cannot_change_its_settings(tm
     assert r.status_code == 400                                                      # no private addresses from the test area
     from finline import deadlines
     assert i18n.SHOW_DRAFTS is False and date(2026, 12, 25) in deadlines._extra       # the real app's settings stand
+
+
+def test_a_two_step_code_works_once_and_a_new_password_ends_other_sessions(client):
+    from finline.staff import totp
+    import time as _t
+    login = lambda **k: client.post("/v1/console/login", json={"username": "manager@bankb", "password": "demo-manager-pass", **k})
+    tok = login().json()["token"]
+    S = {"Authorization": "Bearer " + tok}
+    st = client.post("/v1/console/two-step/start", headers=S).json()
+    client.post("/v1/console/two-step/confirm", headers=S, json={"code": totp(st["secret"], _t.time())})
+    code = totp(st["secret"], _t.time() + 30)                     # the next step's code: not yet used by the confirm
+    first = login(code=code)
+    assert first.status_code == 200
+    again = login(code=code)
+    assert again.status_code == 401 and again.json()["detail"]["code"] == "bad_code"     # an overheard code is spent
+    other = {"Authorization": "Bearer " + first.json()["token"]}
+    assert client.post("/v1/console/password", headers=S, json={"old": "demo-manager-pass", "new": "a-new-long-password-1"}).status_code == 200
+    assert client.get("/v1/console/me", headers=other).status_code == 401                # the other session ended
+    assert client.get("/v1/console/me", headers=S).status_code == 200                    # the one that changed it stays

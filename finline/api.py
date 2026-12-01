@@ -1404,7 +1404,7 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
     def console_password(body: PasswordChange, authorization: str = Header(default="")) -> dict:
         member = signed_in(authorization)
         try:
-            staff.change_password(member["staff_id"], body.old, body.new)
+            staff.change_password(member["staff_id"], body.old, body.new, keep_token=authorization[7:])
         except StaffError as exc:
             raise staff_fail(exc)
         store.log("staff_password_changed", lender_id=member["lender_id"], detail={"staff": member["staff_id"]})
