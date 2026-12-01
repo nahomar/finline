@@ -4388,3 +4388,18 @@ def test_sign_in_failure_reasons_come_in_the_persons_language(client):
     en = client.get("/v1/me/fayda/reasons?language=en").json()
     assert set(am) == set(en) >= {"consent_request_rejected", "invalid_grant", "no_fin", "expired"}
     assert am["consent_request_rejected"] != en["consent_request_rejected"] and "ፋይዳ" in am["consent_request_rejected"]
+
+
+def test_the_uci_evidence_script_reads_a_card_holders_six_months_as_one_loan():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("uci", "tools/evidence/uci_taiwan.py")
+    uci = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(uci)
+    row = {"ID": "1", "LIMIT_BAL": "50000", "BILL_AMT1": "1200", "PAY_6": "-2", "PAY_5": "-1", "PAY_4": "0", "PAY_3": "1",
+           "PAY_2": "2", "PAY_0": "3", **{f"PAY_AMT{i}": "100" for i in range(1, 7)}}
+    loan = uci.to_loan(row)
+    assert len(loan.instalments) == 5                                     # -2: no spending that month, left out
+    assert loan.instalments[0].paid == loan.instalments[0].due             # -1: paid on time
+    assert loan.instalments[2].days_late(uci.AS_OF) == 30                  # 1 month late
+    assert loan.instalments[-1].paid is None                               # 3 months late in September: still unpaid
+    assert uci.auc([0.9, 0.8], [0.1, 0.2]) == 1.0 and uci.auc([0.5], [0.5]) == 0.5

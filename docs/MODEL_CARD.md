@@ -105,6 +105,26 @@ that ended badly is forgotten after five years without activity, like a repaid o
 
 The dataset itself is not included in this project. Only the fitted weights are.
 
+## Real card holders in Taiwan: the score unchanged (30 November 2026)
+
+Data: UCI "Default of Credit Card Clients" (Yeh and Lien 2009, CC BY 4.0): 30,000 card holders, April to September
+2005, each month's repayment status, then whether they defaulted the next month (22.1% did). Each person's six months
+became one loan with six instalments; FINline's points table scored it as of 30 September 2005, without being fitted
+to this data, and without the outcome, sex, age, education or marriage. Script: `tools/evidence/uci_taiwan.py`.
+
+| | Result |
+| --- | --- |
+| Scored | 26,554 (3,446 had too little history; 19.0% of them defaulted) |
+| AUC, FINline's score | 0.736 |
+| AUC, "late this month" alone | 0.693 |
+| Default rate, "strong" band | 11.3% (17,258 people) |
+| Default rate, "weak" band | 43.3% (9,296 people) |
+| AUC by sex | women 0.740, men 0.731 |
+| AUC by age | under 30: 0.744; 30-49: 0.731; 50 and over: 0.734 |
+
+No one in this data landed in the "fair" band: six months of card statuses rarely produce the mixed histories that band
+is for.
+
 ## Large study: 263,491 real applicants, 27 million repayment records
 
 Data: the public Home Credit dataset (2018). For 307,511 loan applicants it holds 1.7 million
