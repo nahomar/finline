@@ -94,12 +94,12 @@ class HttpProvider(PaymentProvider):
 
 
 def summarise(accounts: list[PaymentAccount], day: date, since: date, names: dict[str, str] | None = None) -> dict:
-    """The regular-payments view: per kind and in all, for payments due between `since` and `day`."""
+    """The regular-payments view: per kind and in all, for payments due after `since`, up to and including `day`."""
     rows, all_due, all_on_time = [], 0, 0
     by_kind: dict[str, list[tuple[str, Payment]]] = {}
     for a in accounts:
         for p in a.payments:
-            if since <= p.due <= day:
+            if since < p.due <= day:   # 12 months back means after that day, so a bill due on the 1st counts once
                 by_kind.setdefault(a.kind, []).append((a.provider_id, p))
     for kind, items in sorted(by_kind.items()):
         due = len(items)

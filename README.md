@@ -37,6 +37,9 @@ Built for the KAMA / FaydaVerse challenge "A verified ID becomes a credit record
 
 ## Run it
 
+Live demo, made-up people only: https://finline-demo.onrender.com (Render free plan: the first visit after a quiet
+spell takes about a minute, and demo data starts fresh).
+
 ```bash
 pip install -r requirements.txt
 uvicorn finline.api:app --reload

@@ -113,7 +113,8 @@ stay with the lenders, and FINline keeps no Fayda numbers.
 3. The price per check, and which details a credit-check consent may ask for.
 4. Introductions to the partner lenders your brief mentions. Bank of Abyssinia has already replied to us.
 
-We can send you an updated overview of the system (PDF) and the five-minute demonstration:
+Try FINline yourself, with made-up people only: https://finline-demo.onrender.com (the first visit can take a minute to wake up).
+We can also send you an updated overview of the system (PDF), and here is the five-minute demonstration:
 https://drive.google.com/file/d/14Tzt4j-4c1wZHKUzKtz2Wr5gvfOCBPWG/view?usp=sharing
 
 Could we meet for 30 minutes in the coming weeks, in person in Addis Ababa or online?
