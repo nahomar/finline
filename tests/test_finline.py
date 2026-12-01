@@ -2023,9 +2023,10 @@ def test_a_fraud_alert_warns_every_lender_without_changing_the_score(client):
 
 def test_disputes_carry_a_standard_reason_and_identity_theft_sets_an_alert(client):
     me = signed_in(client, FIN)
-    bad = client.post("/v1/me/disputes", headers=me, json={"lender_id": "lender-a", "loan_id": "L1", "message": "Not right", "reason": "feelings"})
+    l1 = next(l["loan_id"] for l in client.get("/v1/me/record", headers=me).json()["loans"] if l["lender_id"] == "lender-a")
+    bad = client.post("/v1/me/disputes", headers=me, json={"lender_id": "lender-a", "loan_id": l1, "message": "Not right", "reason": "feelings"})
     assert bad.status_code == 400
-    d = client.post("/v1/me/disputes", headers=me, json={"lender_id": "lender-a", "loan_id": "L1", "message": "I never took this loan",
+    d = client.post("/v1/me/disputes", headers=me, json={"lender_id": "lender-a", "loan_id": l1, "message": "I never took this loan",
                                                          "reason": "identity_theft"}).json()
     assert d["fraud_alert_until"]                                              # as US law: identity theft warns every lender
     listed = client.get("/v1/lender/disputes", headers=A).json()
@@ -4256,3 +4257,19 @@ def test_switching_a_lender_off_also_stops_the_platforms_it_let_in(client, monke
     client.post(f"/v1/admin/members/{lid}/off", headers=OPS, json={"reason": "Licence withdrawn (made up)"})
     assert client.get("/v1/lender/requests", headers=P).status_code == 403
     assert client.get("/v1/platform/me", headers={"X-Lender-Key": plat["api_key"]}).json()["lenders"] == []
+
+
+def test_a_dispute_needs_a_real_loan_and_cannot_be_repeated_after_the_lender_answers(client):
+    fin = "100000000004"
+    me = signed_in(client, fin)
+    loan = next(l for l in client.get("/v1/me/record", headers=me).json()["loans"] if l["lender_id"] == "lender-a")
+    body = {"lender_id": "lender-a", "loan_id": loan["loan_id"], "message": "This is wrong.", "reason": "other"}
+    assert client.post("/v1/me/disputes", headers=me, json={**body, "loan_id": "NO-SUCH-LOAN"}).status_code == 400
+    assert client.post("/v1/me/disputes", headers=me, json=body).status_code == 200
+    assert client.post("/v1/me/disputes", headers=me, json=body).status_code == 400          # already open
+    d = next(x for x in client.get("/v1/lender/disputes", headers=A).json() if x["status"] == "open")
+    client.post(f"/v1/lender/disputes/{d['id']}/answer", headers=A, json={"outcome": "upheld", "answer": "Our records are right."})
+    again = client.post("/v1/me/disputes", headers=me, json=body)
+    assert again.status_code == 400 and "human review" in again.json()["detail"]["message"]
+    erased = client.post("/v1/me/erase", headers=me).json()
+    assert "keep.why_upheld_disputes" in str(erased) or any("answered as correct" in k for k in map(str, erased.get("kept", [])))

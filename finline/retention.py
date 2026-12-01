@@ -77,7 +77,6 @@ def erase(db, fin_keys: list[str]) -> dict:
         drop("language", "languages")
         drop("messages", "inbox")
         drop("text_message_log", "text_messages")
-        drop("phone_and_device_links", "links")
         drop("ended_fraud_alerts", "fraud_alerts", " AND until <= ?", (now,))
         drop("ended_signed_records", "credentials", " AND (expires_at <= ? OR revoked_at IS NOT NULL)", (now,))
         if "consents" in have:
@@ -91,9 +90,17 @@ def erase(db, fin_keys: list[str]) -> dict:
             deleted["ended_consents"] = len(ended)
             if db.execute(f"SELECT 1 FROM consents WHERE fin_key IN ({marks}) LIMIT 1", fin_keys).fetchone():
                 kept.append("keep.why_live_consents")
+        # phone and device links warn lenders of shared handsets (fraud rings): kept while a lender may still check
+        if "links" in have:
+            if "consents" in have and db.execute(f"SELECT 1 FROM consents WHERE fin_key IN ({marks}) LIMIT 1", fin_keys).fetchone():
+                kept.append("keep.why_fraud_links")
+            else:
+                drop("phone_and_device_links", "links")
         if "disputes" in have:
-            deleted["answered_disputes"] = db.execute(f"DELETE FROM disputes WHERE fin_key IN ({marks}) AND status != 'open'",
+            deleted["answered_disputes"] = db.execute(f"DELETE FROM disputes WHERE fin_key IN ({marks}) AND status = 'corrected'",
                                                       fin_keys).rowcount
+            if db.execute(f"SELECT 1 FROM disputes WHERE fin_key IN ({marks}) AND status = 'upheld' LIMIT 1", fin_keys).fetchone():
+                kept.append("keep.why_upheld_disputes")
             if db.execute(f"SELECT 1 FROM disputes WHERE fin_key IN ({marks}) AND status = 'open' LIMIT 1", fin_keys).fetchone():
                 kept.append("keep.why_open_disputes")
         if "cases" in have and db.execute(f"SELECT 1 FROM cases WHERE fin_key IN ({marks}) AND status != 'closed' LIMIT 1",

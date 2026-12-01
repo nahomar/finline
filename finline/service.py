@@ -69,6 +69,7 @@ class FinlineService:
     MAX_REQUESTS_PER_PERSON_PER_HOUR = 5   # stops a lender or a fraudster flooding someone's phone
     MAX_SIGN_INS_PER_PERSON_PER_HOUR = 5   # the same, for codes a person asks for to see their own record
     MAX_CHECKS_PER_LENDER_PER_HOUR = 2000
+    MAX_OPEN_DISPUTES = 5                  # disputed loans leave the score; a cap stops disputing a whole record away
     MAX_CHECKS_PER_CONSENT = 3             # one application needs a check, perhaps a second after the person adds a loan; not a month of watching
     MAX_CHECKS_PER_LENDER_30_DAYS: int | None = None   # a pilot's limit (sandbox test plan); off unless set
     MAX_PEOPLE_PER_LENDER: int | None = None           # a pilot's limit on how many people take part; off unless set
@@ -668,6 +669,24 @@ class FinlineService:
         if not message.strip():
             raise FinlineError("bad_dispute", "Say what is wrong with the entry.")
         key = self._key(fin)
+        keys = self._keys(fin)
+        marks = ", ".join("?" * len(keys))
+        db = self.store.db
+        if db.execute(f"SELECT COUNT(*) AS n FROM disputes WHERE fin_key IN ({marks}) AND status = 'open'", keys).fetchone()["n"] >= self.MAX_OPEN_DISPUTES:
+            raise FinlineError("too_many", "Wait for the lenders to answer your open disputes first.")
+        same = db.execute(f"SELECT status, answered_at FROM disputes WHERE fin_key IN ({marks}) AND lender_id = ? AND loan_id = ? "
+                          "ORDER BY ts DESC LIMIT 1", (*keys, lender_id, loan_id)).fetchone()
+        if same and same["status"] == "open":
+            raise FinlineError("bad_dispute", "This loan is already disputed. The lender must answer first.")
+        if same and same["status"] == "upheld" and same["answered_at"] and \
+                datetime.fromisoformat(same["answered_at"]) > datetime.now(timezone.utc) - timedelta(days=365):
+            raise FinlineError("bad_dispute", "The lender answered this dispute already. Ask for a human review, or complain to the National Bank.")
+        try:   # only a loan the lender really holds for this person can be disputed
+            held = {l.loan_id for l in self.lenders[lender_id].fetch(fin)}
+        except Exception as exc:
+            raise FinlineError("bad_dispute", "That lender cannot be reached now. Please try again later.") from exc
+        if loan_id not in held:
+            raise FinlineError("bad_dispute", "That lender holds no such loan for you.")
         try:
             dispute_id = self.store.open_dispute(key, lender_id, loan_id, message, reason)
         except ValueError as exc:
