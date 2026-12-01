@@ -40,4 +40,6 @@ score, from the same six months, gets 0.736.
   lenders' own past loans (`python -m finline.fit_lenders`), before any lender relies on it.
 - The score advises. A lender's own staff decide.
 
+Source: I-Cheng Yeh and Che-hui Lien, "The comparisons of data mining techniques for the predictive accuracy of probability of default of credit card clients"; dataset DOI 10.24432/C55S3H, UCI Machine Learning Repository, CC BY 4.0 (licence and size checked on the dataset page, 1 December 2026).
+
 Run it again: `python tools/evidence/uci_taiwan.py <path to clients.csv>` (the data is not kept in this repository).
