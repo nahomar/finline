@@ -199,7 +199,8 @@ Governance: [Lead applicant name]'s board authorises the test and names the proj
 
 Technical expertise and product readiness:
 
-- A working prototype (version 0.13, 28 November 2026) with 187 automated tests.
+- A working prototype (version 0.23, 30 November 2026) with 250 automated tests, a load test (about 100 full
+  checks a second on one server process) and a hosting pack with backups and a restore drill.
 - Four demo screens: one check from start to finish, the lender's screen, the borrower's own record, and a
   lender connecting itself.
 - Score checked on two public datasets: 4,368 customers of a Nigerian digital lender, and 263,491 applicants

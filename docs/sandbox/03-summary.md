@@ -57,13 +57,19 @@ FINline does not fit the current framework cleanly:
 
 ## 8.3.4 Technological readiness
 
-A working prototype, version 0.12 (28 November 2026).
+A working prototype, version 0.23 (30 November 2026).
 
 | Part | Status |
 | --- | --- |
-| Consent rules, audit trail, score with reasons, lender connections, pilot measures, web interface | Working; 187 automated tests |
+| Consent rules, audit trail, score with reasons, lender connections, pilot measures, web interface | Working; 250 automated tests |
 | Borrower rights: self-view, disputes, lock, fraud alert, refusal notice, human review | Working and tested |
 | Case tracking, one case number across channels | Working and tested |
+| Lender connections: webhooks (signed messages the moment something happens) and platform accounts (one integrator serving several lenders, each lender keeping control) | Working and tested |
+| Staff security: two-step sign-in for managers, password reset, separate keys for the audit trail and for sealed data | Working and tested |
+| People's rights: erasure on request (with what must be kept and why), retention periods told to people, age check | Working; a lawyer must confirm the exceptions |
+| Capacity | One server process carries about 100 full checks a second with no errors (`docs/LOAD_TEST.md`) |
+| Hosting | Containers with PostgreSQL, a second site, encrypted backups with a restore drill, monitoring (`deploy/`, `docs/RUNBOOK.md`). Needs a hosting partner in Ethiopia |
+| Security review | An independent code review was run on 30 November 2026 [attach its findings and the fixes before sending] |
 | Fayda check | Written to Fayda's published partner steps. **Tested only against a fake Fayda**, never the real service |
 | Lender data | **Made up** in the demo. No lender has connected |
 | Score evidence | Public data: a Nigerian digital lender (4,368 customers) and a public international dataset (263,491 applicants). **Not Ethiopian loans** |

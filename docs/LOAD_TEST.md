@@ -1,4 +1,4 @@
-# Load test, 1 December 2026
+# Load test, 30 November 2026
 
 What one FINline server can carry, so the hosting request asks for the right size.
 

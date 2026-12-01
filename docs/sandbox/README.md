@@ -1,6 +1,8 @@
 # NBE Regulatory Sandbox: application package for FINline
 
-Draft of 28 November 2026. Written from the directive's own text and from this repository.
+Draft of 28 November 2026, brought up to version 0.23 on 30 November 2026.
+Checked on 30 November 2026: the National Bank's directives page lists FS/01/2026, and its site shows no call
+for applications yet (https://nbe.gov.et/directives/ and a site search for "sandbox"). Written from the directive's own text and from this repository.
 No lawyer has reviewed it. No partner lender has seen it. The National Bank has not yet published a call for applications.
 
 The directive is the **Regulatory Sandbox Directive No. FS/01/2026** of the National Bank of Ethiopia,
