@@ -79,7 +79,9 @@ FINline · [phone] · [email]
 ## 3. To FaydaVerse (the main email)
 
 **To:** FaydaVerse "Partner With Us" form, https://faydaverse.com/en#contact (or info@id.et)
-**Subject:** FINline is built: a request for a meeting, and help with registration (KAMA challenge 03)
+**Subject:** Solved: a Fayda ID now becomes a credit record any lender can use. FINline is built and tested (KAMA challenge 03)
+
+*Shorter, if the form limits the subject:* FINline: your Fayda credit-record challenge, solved and ready to pilot
 
 Dear FaydaVerse team,
 
