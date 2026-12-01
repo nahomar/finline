@@ -47,14 +47,17 @@ def purge_expired(db) -> dict:
 
 
 def run(service: FinlineService, sessions: Sessions, *, audit_keep_days: int | None = None,
-        keep_closed_days: int | None = None) -> dict:
+        keep_closed_days: int | None = None, seal_key: str | None = None) -> dict:
     from .notify import Notifier
     from .retention import purge_closed
     overdue = service.store.escalate_overdue()   # disputes past their answer-by date: staff and the person are told
     inbox = Notifier(service.store.db)
     for d in overdue:
         inbox.post(d["fin_key"], "dispute_overdue", lender=getattr(service.lenders.get(d["lender_id"]), "name", d["lender_id"]))
-    out = {"disputes_escalated": len(overdue),
+    from .integrations import Integrations
+    hooks = Integrations(service.store.db, service.keyring.secret if seal_key is None else seal_key)
+    out = {"webhooks": hooks.deliver_due(500),   # retries of deliveries that failed
+           "disputes_escalated": len(overdue),
            "fraud_reports_lapsed": service.network.purge_reports(),
            "ended_items_removed": purge_closed(service.store.db, keep_closed_days) if keep_closed_days else {},
            "lenders_back": service.retry_missed(),
@@ -81,7 +84,7 @@ def main(argv: list[str] | None = None) -> int:
     for connector in settings.lenders:
         service.register_lender(connector)
     result = run(service, Sessions(store.db, settings.secret), audit_keep_days=settings.audit_keep_days,
-                 keep_closed_days=settings.keep_closed_days)
+                 keep_closed_days=settings.keep_closed_days, seal_key=settings.seal_key)
     print(json.dumps(result, indent=2))
     return 0 if result["audit_intact"] else 1
 

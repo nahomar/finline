@@ -128,6 +128,43 @@ payments. A provider never asks.
 
 `GET /metrics` (Prometheus text) with `X-Metrics-Key` or a bearer token: counts only. See `deploy/monitoring/METRICS.md`.
 
+### Webhooks: FINline tells your system
+
+`PUT /v1/lender/webhooks {"url", "events"?}` (managers) registers your HTTPS address and returns a signing secret,
+shown once. FINline then POSTs JSON the moment something happens:
+
+| Type | When |
+| --- | --- |
+| `consent.agreed` | The applicant agreed with their Fayda code: run the check |
+| `consent.withdrawn` | The person withdrew or refused |
+| `check.completed` | A check ran (score and band only) |
+| `dispute.opened` | A person disputes a loan you hold: answer within 5 working days |
+| `record.corrected` | Another lender corrected a record you used in the past year |
+| `case.opened` | A review request or complaint about you |
+| `ping` | `POST /v1/lender/webhooks/test` |
+
+Body: `{"id": "evt_…", "type", "created_at", "lender_id", "data": {…}}`. Never a Fayda number, a name or a loan
+history. Header `FINline-Signature: t=<unix time>,v1=<hex>`: v1 is HMAC-SHA256 with your secret over `"<t>.<raw body>"`.
+Compare in constant time and reject a `t` more than 5 minutes old. Answer 2xx. A failed delivery is tried again after
+1 minute, 5 minutes, 30 minutes, 2 hours and 12 hours. The same `id` can arrive twice: treat it once.
+
+```python
+import hashlib, hmac, time
+def valid(secret, body: bytes, header: str) -> bool:
+    parts = dict(p.split("=", 1) for p in header.split(","))
+    mac = hmac.new(secret.encode(), f"{parts['t']}.".encode() + body, hashlib.sha256).hexdigest()
+    return abs(time.time() - int(parts["t"])) < 300 and hmac.compare_digest(mac, parts["v1"])
+```
+
+### Platforms that serve several lenders
+
+A company running lending software for several institutions gets one platform key from FINline staff. Each lender's
+manager lets it in (`PUT /v1/lender/platforms/{platform_id} {"role": "officer"|"manager"}`; take it away with
+`DELETE`). The platform then calls the ordinary API with its key and `X-On-Behalf-Of: <lender id>`: it acts as that
+lender only, with that lender's consents, rules and bill, and every check it runs is recorded as run by the platform.
+It cannot let in other platforms. `GET /v1/platform/me` lists the lenders that let it in;
+`PUT /v1/platform/webhooks` gives one address for all their events, each naming its `lender_id`.
+
 ## 7. Prices (proposed, not agreed)
 
 A check costs 0.5% of the loan being considered, at least 10 and at most 1,000 birr; 1,000 if no amount is given.

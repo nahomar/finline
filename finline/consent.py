@@ -197,6 +197,7 @@ class ConsentStore:
         self.db.add_column("consents", "extra_data", "TEXT NOT NULL DEFAULT ''")   # tables made before 0.18
         self.db.executescript(SCHEMA)
         self._checked: tuple[int, str] | None = None   # last entry the quick check has reached
+        self.listeners: list = []   # called with each new entry, inside its transaction (webhooks: integrations.py)
 
     # ---- audit trail ---------------------------------------------------------------
     def log(self, event: str, *, fin_key: str | None = None, lender_id: str | None = None,
@@ -214,6 +215,8 @@ class ConsentStore:
                 "INSERT INTO audit (ts, event, fin_key, lender_id, consent_id, detail, prev_hash, hash) VALUES (?,?,?,?,?,?,?,?)",
                 (entry["ts"], event, fin_key, lender_id, consent_id, entry["detail"], prev, _entry_hash(prev, entry, self._chain_key)),
             )
+            for listener in self.listeners:
+                listener(event, fin_key, lender_id, consent_id, detail or {})
 
     def verify_audit_chain(self, *, quick: bool = False) -> bool:
         """Check that no entry was changed or removed. The full check reads every entry; run it

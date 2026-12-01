@@ -237,6 +237,7 @@
     <div class="group" id="accountGroup">Account</div>
     <a class="nav-i" href="#billing" data-view="billing" id="billingLink" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18M7 15h4"/></svg><span>Billing</span></a>
     <a class="nav-i" href="#limits" data-view="limits" id="limitsLink" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 21V14M4 10V3M12 21V12M12 8V3M20 21V16M20 12V3M1 14h6M9 8h6M17 16h6"/></svg><span>Limit rules</span></a>
+    <a class="nav-i" href="#integrations" data-view="integrations" id="intLink" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg><span>Integrations</span></a>
     <a class="nav-i" href="#security" data-view="security"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg><span>Security</span></a>
     <a class="nav-i" href="#team" data-view="team" id="teamLink" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0M16 3.5a4 4 0 0 1 0 8M22 21a7 7 0 0 0-4-6.3"/></svg><span>Team</span></a>
     <div class="foot-i"><div class="avatar" id="avatar"></div><div class="who-is" id="whoIs"></div>
@@ -320,7 +321,7 @@ async function start() {
   $("avatar").textContent = initials(me.name);
   $("whoIs").innerHTML = `<b>${esc(String(me.name).replace(/\s*\(.*?\)/, ""))}</b>${esc(me.lender)} · ${esc(me.role)}`;
   $("topR").innerHTML = demo ? `<span class="pill-demo">Demo · every person and loan is made up</span>` : "";
-  $("teamLink").hidden = $("billingLink").hidden = $("limitsLink").hidden = $("testLink").hidden = me.role !== "manager";
+  $("teamLink").hidden = $("billingLink").hidden = $("limitsLink").hidden = $("testLink").hidden = $("intLink").hidden = me.role !== "manager";
   countCases();
   route();
 }
@@ -331,7 +332,7 @@ function route() {
   const [view, arg] = (location.hash.slice(1) || "new").split("/");
   const here = view === "check" ? "new" : view;
   document.querySelectorAll(".side a.nav-i").forEach(a => a.dataset.view === here ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current"));
-  ({ new: viewNew, requests: viewRequests, disputes: viewDisputes, cases: viewCases, billing: viewBilling, limits: viewLimits, team: viewTeam, pilot: viewPilot, test: viewTest, security: viewSecurity, check: viewCheck,
+  ({ new: viewNew, requests: viewRequests, disputes: viewDisputes, cases: viewCases, billing: viewBilling, limits: viewLimits, team: viewTeam, pilot: viewPilot, test: viewTest, security: viewSecurity, integrations: viewIntegrations, check: viewCheck,
      file: viewFile }[view] || viewNew)(arg);
   window.scrollTo(0, 0);
 }
@@ -716,6 +717,49 @@ async function viewTest() {
   };
   $("trun").onclick = async () => run(await readFile($("tf")));
   if ($("tsample")) $("tsample").onclick = async () => run(await fetch("/demo/past-loans.csv").then(r => r.text()));
+}
+
+// ---- integrations: webhooks to your own system, and platforms that may act for you ---------------------
+const HOOK_EVENTS = { "consent.agreed": "The applicant agreed", "consent.withdrawn": "A consent was withdrawn or refused",
+  "check.completed": "A check ran", "dispute.opened": "A person disputes a loan you hold", "record.corrected": "A record you used was corrected",
+  "case.opened": "A review request or complaint" };
+async function viewIntegrations() {
+  page("Integrations");
+  const [w, plats] = await Promise.all([call("GET", "/v1/lender/webhooks"), call("GET", "/v1/lender/platforms")]);
+  const ep = w.endpoint;
+  $("main").innerHTML = `<h1>Integrations</h1><p class="lead">Connect your own loan system. FINline tells it the moment something happens, instead of it asking again and again. And let a lending platform you work with act for you, with your consents, rules and bill.</p>
+    <div class="grid-c"><section class="card"><h2 style="margin-bottom:6px">Webhooks</h2><p class="sub" style="margin:0 0 14px">${ep ? `Sending to <span class="mono">${esc(ep.url)}</span> since ${when(ep.created_at)}.` : "Not set up. Give your system's HTTPS address."} Every message is signed and holds no Fayda number. See the developer guide for checking the signature.</p>
+      <div class="field"><label for="wu">Your system's address (HTTPS)</label><input id="wu" value="${esc(ep?.url || (demo ? location.origin + "/demo/webhook-receiver" : ""))}" placeholder="https://hooks.yourbank.et/finline"></div>
+      <p class="section-t" style="margin-top:14px">Send me</p><div class="chips">${Object.entries(HOOK_EVENTS).map(([k, v]) =>
+        `<label class="chip"><input type="checkbox" data-ev="${k}" ${!ep || ep.events.includes(k) ? "checked" : ""}><span>${esc(v)}</span></label>`).join("")}</div>
+      <div class="card-foot"><p class="fine">Saving gives a new signing secret, shown once.</p><div class="acts">${ep ? '<button id="wtest" class="plain">Send a test</button><button id="wdel" class="plain">Stop</button>' : ""}<button id="wsave">Save</button></div></div>
+      <div id="wOut"></div>
+      ${ep && ep.recent.length ? `<div class="scroll" style="margin-top:16px"><table><tr><th>Sent</th><th>Event</th><th>Tries</th><th>Result</th></tr>${ep.recent.map(d =>
+        `<tr><td>${when(d.created_at)}</td><td class="mono" style="font-size:.8rem">${esc(d.type)}</td><td>${d.attempts}</td><td>${d.delivered_at ? badge("delivered", "good") : d.attempts ? badge("retrying: " + (d.last_status || ""), "fair") : badge("queued", "info")}</td></tr>`).join("")}</table></div>` : ""}</section>
+    <section class="card"><h2 style="margin-bottom:6px">Lending platforms</h2><p class="sub" style="margin:0 0 14px">A platform you let in acts for ${esc(me.lender)} only: your consents, your rules, your bill. Every check it runs is recorded as run by it. Take the access away at any time.</p>
+      ${plats.length ? plats.map(pl => `<div class="q-row" style="display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 0;border-top:1px solid var(--card-line)">
+        <div><b>${esc(pl.name)}</b><br><span class="muted" style="font-size:.8rem">${pl.role ? "Can act for you as " + esc(pl.role) : "No access"}</span></div>
+        <div class="row">${pl.role ? `<button class="sm plain" data-revoke="${esc(pl.platform_id)}">Take away</button>` :
+          `<select data-role="${esc(pl.platform_id)}" style="width:auto;margin:0"><option value="officer">as officer</option><option value="manager">as manager</option></select><button class="sm" data-grant="${esc(pl.platform_id)}">Let in</button>`}</div></div>`).join("")
+        : '<p class="muted" style="margin:0">No platform is connected to FINline yet.</p>'}<div id="pOut"></div></section></div>`;
+  $("wsave").onclick = async () => {
+    try {
+      const r = await call("PUT", "/v1/lender/webhooks", { url: $("wu").value.trim(), events: [...document.querySelectorAll("[data-ev]:checked")].map(x => x.dataset.ev) });
+      await viewIntegrations();
+      $("wOut").innerHTML = msg(`Saved. Your signing secret, shown once: ${r.secret}`);
+    } catch (e) { $("wOut").innerHTML = msg(e.message, "err"); }
+  };
+  if ($("wtest")) $("wtest").onclick = async () => { try { await call("POST", "/v1/lender/webhooks/test"); setTimeout(viewIntegrations, 1500); $("wOut").innerHTML = msg("Test sent."); } catch (e) { $("wOut").innerHTML = msg(e.message, "err"); } };
+  if ($("wdel")) $("wdel").onclick = async () => { await call("DELETE", "/v1/lender/webhooks"); viewIntegrations(); };
+  $("main").onclick = async ev => {
+    const g = ev.target.closest("button[data-grant]"), r = ev.target.closest("button[data-revoke]");
+    if (!g && !r) return;
+    try {
+      if (g) await call("PUT", `/v1/lender/platforms/${encodeURIComponent(g.dataset.grant)}`, { role: document.querySelector(`select[data-role="${CSS.escape(g.dataset.grant)}"]`).value });
+      else await call("DELETE", `/v1/lender/platforms/${encodeURIComponent(r.dataset.revoke)}`);
+      viewIntegrations();
+    } catch (e) { $("pOut").innerHTML = msg(e.message, "err"); }
+  };
 }
 
 // ---- security: one's own password and two-step sign-in -------------------------------------------------

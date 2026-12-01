@@ -4092,3 +4092,117 @@ def test_the_restore_drill_checks_the_audit_chain_and_the_recorded_heads(tmp_pat
     assert drill.verify(db, None, env={"FINLINE_SECRET": "wrong"})[0] is False             # wrong key: the chain does not check
     heads.write_text(json.dumps({"hash": "not-in-the-trail"}) + "\n")
     assert drill.verify(db, str(heads), env={"FINLINE_SECRET": "s"})[0] is False            # a rewritten trail is caught
+
+
+# ---------------------------------------------------------------- webhooks and platform partners (integrations.py)
+class _Receiver:
+    """A lender's webhook receiver, for tests: records each delivery; can be told to fail."""
+    def __init__(self):
+        import httpx
+        self.got, self.fail = [], False
+        self.transport = httpx.MockTransport(self._handle)
+
+    def _handle(self, request):
+        import httpx
+        if self.fail:
+            return httpx.Response(503)
+        self.got.append({"url": str(request.url), "sig": request.headers["FINline-Signature"], "body": request.content})
+        return httpx.Response(200)
+
+
+def _hooked_app():
+    r = _Receiver()
+    c = TestClient(create_app(demo=True, secret="s", webhook_transport=r.transport, webhook_background=False))
+    return c, r
+
+
+def test_a_lender_is_told_by_signed_webhook_when_the_applicant_agrees_and_a_check_runs():
+    from finline.integrations import verify
+    c, r = _hooked_app()
+    assert c.put("/v1/lender/webhooks", headers={"X-Lender-Key": "officer-key"}, json={"url": "https://x"}).status_code == 401
+    assert c.put("/v1/lender/webhooks", headers=B, json={"url": "http://hooks.example.et/x"}).status_code == 400   # https only
+    hook = c.put("/v1/lender/webhooks", headers=B, json={"url": "http://127.0.0.1:9/hook"}).json()                 # local: demo only
+    secret = hook["secret"]
+    assert secret.startswith("whsec_") and "secret" not in c.get("/v1/lender/webhooks", headers=B).json()["endpoint"]
+    req = c.post("/v1/consents", headers=B, json={"fin": FIN, "purpose": "Loan"}).json()
+    c.post(f"/v1/consents/{req['consent_id']}/confirm", json={"fin": FIN, "code": req["demo_code"]})
+    c.post("/v1/checks", headers=B, json={"fin": FIN, "consent_id": req["consent_id"], "amount_requested": 3000})
+    assert c.app.state.integrations.deliver_due() == {"sent": 2, "failed": 0}
+    events = [json.loads(g["body"]) for g in r.got]
+    assert [e["type"] for e in events] == ["consent.agreed", "check.completed"]
+    assert events[0]["data"]["consent_id"] == req["consent_id"] and events[1]["data"]["band"] in ("strong", "fair", "weak")
+    assert all(verify(secret, g["body"], g["sig"]) for g in r.got) and not verify("whsec_wrong", r.got[0]["body"], r.got[0]["sig"])
+    assert all(FIN not in g["body"].decode() for g in r.got)                                 # never a Fayda number
+    assert c.app.state.integrations.deliver_due() == {"sent": 0, "failed": 0}                # each sent once
+    other = c.post("/v1/consents", headers={"X-Lender-Key": "demo-key-a"}, json={"fin": FIN, "purpose": "Loan"}).json()
+    c.post(f"/v1/consents/{other['consent_id']}/confirm", json={"fin": FIN, "code": other["demo_code"]})
+    assert c.app.state.integrations.deliver_due()["sent"] == 0                               # another lender's events stay its own
+
+
+def test_a_failed_webhook_is_retried_later_and_a_test_ping_works(monkeypatch):
+    import finline.integrations as integ
+    c, r = _hooked_app()
+    c.put("/v1/lender/webhooks", headers=B, json={"url": "http://127.0.0.1:9/hook", "events": ["dispute.opened"]})
+    assert c.post("/v1/lender/webhooks/test", headers=B).json()["queued"] == 1               # ping, whatever the events
+    r.fail = True
+    assert c.app.state.integrations.deliver_due() == {"sent": 0, "failed": 1}
+    assert c.app.state.integrations.deliver_due() == {"sent": 0, "failed": 0}                # not due again for a minute
+    later = datetime.now(timezone.utc) + timedelta(minutes=2)
+    monkeypatch.setattr(integ, "_now", lambda: later)
+    r.fail = False
+    assert c.app.state.integrations.deliver_due() == {"sent": 1, "failed": 0}
+    recent = c.get("/v1/lender/webhooks", headers=B).json()["endpoint"]["recent"]
+    assert recent[0]["type"] == "ping" and recent[0]["attempts"] == 2 and recent[0]["delivered_at"]
+    req = c.post("/v1/consents", headers=B, json={"fin": FIN, "purpose": "Loan"}).json()     # not subscribed: nothing sent
+    c.post(f"/v1/consents/{req['consent_id']}/confirm", json={"fin": FIN, "code": req["demo_code"]})
+    assert c.app.state.integrations.deliver_due()["sent"] == 0
+
+
+def test_a_platform_acts_only_for_lenders_that_let_it_in_and_gets_their_events():
+    c, r = _hooked_app()
+    made = c.post("/v1/admin/platforms", headers=OPS, json={"name": "Abay Lending Platform (made up)"}).json()
+    P = {"X-Lender-Key": made["api_key"]}
+    assert made["platform_id"] == "pf-abay-lending-platform"
+    assert c.post("/v1/consents", headers=P, json={"fin": FIN, "purpose": "Loan"}).json()["detail"]["code"] == "on_behalf"
+    asB = {**P, "X-On-Behalf-Of": "lender-b"}
+    assert c.post("/v1/consents", headers=asB, json={"fin": FIN, "purpose": "Loan"}).json()["detail"]["code"] == "not_granted"
+    assert c.put(f"/v1/lender/platforms/{made['platform_id']}", headers=B, json={"role": "officer"}).json()["role"] == "officer"
+    c.put("/v1/platform/webhooks", headers=P, json={"url": "http://127.0.0.1:9/platform"})
+    req = c.post("/v1/consents", headers=asB, json={"fin": FIN, "purpose": "Loan via platform"}).json()
+    assert req["status"] == "pending"
+    c.post(f"/v1/consents/{req['consent_id']}/confirm", json={"fin": FIN, "code": req["demo_code"]})
+    out = c.post("/v1/checks", headers={**asB, "X-Staff-Id": "agent-7"}, json={"fin": FIN, "consent_id": req["consent_id"], "amount_requested": 2000}).json()
+    assert out["usable"]
+    staff = json.loads(c.app.state.service.store.db.execute("SELECT detail FROM audit WHERE event = 'check' ORDER BY seq DESC LIMIT 1").fetchone()["detail"])["staff"]
+    assert staff == "platform:pf-abay-lending-platform/agent-7"                              # the audit trail names the platform
+    assert c.get(f"/v1/lender/billing/{datetime.now(timezone.utc).strftime('%Y-%m')}", headers=asB).status_code == 403   # officer only
+    assert c.put(f"/v1/lender/platforms/{made['platform_id']}", headers=asB, json={"role": "manager"}).status_code == 403
+    c.app.state.integrations.deliver_due()
+    got = [json.loads(g["body"]) for g in r.got if g["url"].endswith("/platform")]
+    assert {e["type"] for e in got} == {"consent.agreed", "check.completed"} and all(e["lender_id"] == "lender-b" for e in got)
+    assert c.get("/v1/platform/me", headers=P).json()["lenders"][0]["name"] == "Bank B"
+    assert c.delete(f"/v1/lender/platforms/{made['platform_id']}", headers=B).json()["revoked"]
+    assert c.post("/v1/consents", headers=asB, json={"fin": FIN, "purpose": "Loan"}).status_code == 403
+    key2 = c.post(f"/v1/admin/platforms/{made['platform_id']}/new-key", headers=OPS).json()["api_key"]
+    assert c.get("/v1/platform/me", headers=P).status_code == 401 and c.get("/v1/platform/me", headers={"X-Lender-Key": key2}).status_code == 200
+    c.post(f"/v1/admin/platforms/{made['platform_id']}/off", headers=OPS)
+    assert c.get("/v1/platform/me", headers={"X-Lender-Key": key2}).status_code == 401
+
+
+def test_a_corrected_record_and_a_new_dispute_reach_the_right_lenders_by_webhook():
+    c, r = _hooked_app()
+    A = {"X-Lender-Key": "demo-key-a"}
+    c.put("/v1/lender/webhooks", headers=A, json={"url": "http://127.0.0.1:9/a"})
+    c.put("/v1/lender/webhooks", headers=B, json={"url": "http://127.0.0.1:9/b"})
+    fin = "100000000003"
+    req = c.post("/v1/consents", headers=B, json={"fin": fin, "purpose": "Loan"}).json()
+    c.post(f"/v1/consents/{req['consent_id']}/confirm", json={"fin": fin, "code": req["demo_code"]})
+    c.post("/v1/checks", headers=B, json={"fin": fin, "consent_id": req["consent_id"], "amount_requested": 3000})
+    me = _me(c, fin)
+    loan = next(l for l in c.get("/v1/me/record", headers=me).json()["loans"] if l["lender_id"] == "lender-a")
+    c.post("/v1/me/disputes", headers=me, json={"lender_id": "lender-a", "loan_id": loan["loan_id"], "message": "Paid on time.", "reason": "paid_on_time"})
+    d = next(x for x in c.get("/v1/lender/disputes", headers=A).json() if x["status"] == "open")
+    c.post(f"/v1/lender/disputes/{d['id']}/answer", headers=A, json={"outcome": "corrected", "answer": "Fixed."})
+    c.app.state.integrations.deliver_due()
+    to = lambda end: [json.loads(g["body"])["type"] for g in r.got if g["url"].endswith(end)]
+    assert "dispute.opened" in to("/a") and "record.corrected" in to("/b") and "record.corrected" not in to("/a")

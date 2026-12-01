@@ -356,6 +356,19 @@ class StudySession(BaseModel):
     notes: str = Field(default="", max_length=1000)
 
 
+class WebhookSet(BaseModel):
+    url: str = Field(min_length=8, max_length=300)
+    events: list[str] | None = None        # all of them if not given
+
+
+class PlatformNew(BaseModel):
+    name: str = Field(min_length=2, max_length=120)
+
+
+class PlatformGrant(BaseModel):
+    role: str = Field(default="officer", pattern="^(officer|manager)$")
+
+
 class SwitchOn(BaseModel):
     licence_checked: bool        # a person at FINline checked the licence or registration with its issuer
     note: str = Field(default="", max_length=300)
@@ -452,7 +465,7 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
                test_area: bool = True, key_lookup=None, fayda_fee: float | None = None, sms_gateway=None,
                require_two_step: bool | None = None, keep_closed_days: int | None = None, min_age: int = 16,
                audit_key: str | None = None, seal_key: str | None = None, audit_keep_days: int | None = None,
-               metrics_key: str | None = None) -> FastAPI:
+               metrics_key: str | None = None, webhook_transport=None, webhook_background: bool = True) -> FastAPI:
     """lender_keys maps each caller's secret key to "lender-id" or "lender-id:role". Keys are held
     only as hashes. lenders are the connectors that answer requests (see config.load_lenders).
     ussd_key is the key the telecom operator's menu gateway must send."""
@@ -516,6 +529,11 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
     study = operations.Study(store.db)
     from .invoices import Invoices
     invoices = Invoices(store.db)
+    from .integrations import EVENTS as WEBHOOK_EVENTS, Integrations
+    integrations = Integrations(store.db, seal_secret, allow_local=demo, transport=webhook_transport)
+    store.listeners.append(integrations.on_audit)
+    from concurrent.futures import ThreadPoolExecutor
+    webhook_sender = ThreadPoolExecutor(max_workers=1, thread_name_prefix="finline-webhooks")
     from .notify import Notifier, RecordingGateway
     notifier = Notifier(store.db, sms_gateway or (RecordingGateway() if demo else None))
     # The phone menu keeps one thing per gateway session: how many of its keys chose the language, so the rest of
@@ -603,7 +621,16 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
     app.state.service, app.state.pilot, app.state.identity, app.state.demo = service, pilot, identity, demo
     app.state.cases, app.state.onboarding, app.state.sessions = cases, onboarding, sessions
     app.state.staff = staff
+    app.state.integrations = integrations
     app.state.records, app.state.calibrations, app.state.sign_ins = records, calibrations, sign_ins
+
+    @app.middleware("http")
+    async def send_webhooks(request: Request, call_next):
+        response = await call_next(request)
+        if webhook_background and integrations.pending:   # sent after the answer, never slowing the request
+            integrations.pending = False
+            webhook_sender.submit(integrations.deliver_due)
+        return response
 
     @app.middleware("http")
     async def members_up_to_date(request: Request, call_next):
@@ -646,9 +673,20 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
         """The staff member signed in to the lender console, if the call carries their session."""
         return staff.who(authorization[7:]) if authorization.startswith("Bearer ") else None
 
-    def _who_any(x_lender_key: str, authorization: str) -> tuple[str, str]:
-        """A lender's system sends its key; a person at the lender sends their console session."""
+    def _who_any(x_lender_key: str, authorization: str, on_behalf: str = "", request: Request | None = None) -> tuple[str, str]:
+        """A lender's system sends its key; a person at the lender sends their console session; a platform sends its
+        own key and X-On-Behalf-Of, and acts as that lender if the lender let it in (integrations.py)."""
         if x_lender_key:
+            platform = integrations.platform_of_key(_hash_key(x_lender_key))
+            if platform:
+                if not on_behalf:
+                    raise HTTPException(400, {"code": "on_behalf", "message": "A platform names the lender it acts for: X-On-Behalf-Of."})
+                role = integrations.link_role(platform, on_behalf)
+                if role is None:
+                    raise HTTPException(403, {"code": "not_granted", "message": "This lender has not let this platform act for it."})
+                if request is not None:
+                    request.state.platform = platform
+                return on_behalf, role
             return _who(x_lender_key)
         member = console_staff(authorization)
         if member is None:
@@ -657,15 +695,18 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
             raise HTTPException(403, {"code": "change_password", "message": "Choose your own password first."})
         return member["lender_id"], member["role"]
 
-    def caller(x_lender_key: str = Header(default=""), authorization: str = Header(default="")) -> tuple[str, str]:
-        return _who_any(x_lender_key, authorization)
+    def caller(request: Request, x_lender_key: str = Header(default=""), authorization: str = Header(default=""),
+               x_on_behalf_of: str = Header(default="")) -> tuple[str, str]:
+        return _who_any(x_lender_key, authorization, x_on_behalf_of, request)
 
-    def lender(x_lender_key: str = Header(default=""), authorization: str = Header(default="")) -> str:
-        return _who_any(x_lender_key, authorization)[0]
+    def lender(request: Request, x_lender_key: str = Header(default=""), authorization: str = Header(default=""),
+               x_on_behalf_of: str = Header(default="")) -> str:
+        return _who_any(x_lender_key, authorization, x_on_behalf_of, request)[0]
 
-    def manager(x_lender_key: str = Header(default=""), authorization: str = Header(default="")) -> str:
+    def manager(request: Request, x_lender_key: str = Header(default=""), authorization: str = Header(default=""),
+                x_on_behalf_of: str = Header(default="")) -> str:
         """Officers run checks. Only managers see money, quality reports and declare forbearance."""
-        lender_id, role = _who_any(x_lender_key, authorization)
+        lender_id, role = _who_any(x_lender_key, authorization, x_on_behalf_of, request)
         if role != "manager":
             raise HTTPException(403, {"code": "role", "message": "This needs a manager's key."})
         if not x_lender_key and two_step_for_managers and not (console_staff(authorization) or {}).get("two_step"):
@@ -817,12 +858,14 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
         return out
 
     @app.post("/v1/checks")
-    def run_check(body: CheckRequest, lender_id: str = Depends(lender), x_staff_id: str = Header(default=""),
+    def run_check(request: Request, body: CheckRequest, lender_id: str = Depends(lender), x_staff_id: str = Header(default=""),
                   member: dict | None = Depends(console_staff)) -> dict:
+        platform = getattr(request.state, "platform", None)   # a platform acting for this lender is named in the audit trail
+        who = (member or {}).get("staff_id") or ((f"platform:{platform}" + (f"/{x_staff_id[:40]}" if x_staff_id else "")) if platform
+                                                 else x_staff_id) or None
         try:
             c = service.check(body.fin, lender_id, body.consent_id, sim_changed_days=body.sim_changed_days,
-                              amount_requested=body.amount_requested,
-                              staff=(member or {}).get("staff_id") or x_staff_id or None)
+                              amount_requested=body.amount_requested, staff=who)
         except FinlineError as exc:
             raise fail(exc)
         used_model = service.thin_file_model if c.thin_file else service.model
@@ -1973,6 +2016,121 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
     @app.post("/v1/admin/study")
     def study_add(body: StudySession, staff_id: str = Depends(operator)) -> dict:
         return _ops(study.add, **body.model_dump())
+
+    # ---- webhooks and platforms (integrations.py) ------------------------------------------------------
+    def _int(fn, *a, **kw):
+        try:
+            return fn(*a, **kw)
+        except KeyError:
+            raise HTTPException(404, {"code": "not_found", "message": "No such platform."})
+        except ValueError as exc:
+            raise HTTPException(400, {"code": "bad_request", "message": str(exc)})
+
+    def not_by_platform(request: Request) -> None:
+        if getattr(request.state, "platform", None):
+            raise HTTPException(403, {"code": "lender_only", "message": "Only the lender itself can do this, not a platform acting for it."})
+
+    @app.get("/v1/lender/webhooks")
+    def lender_webhook(lender_id: str = Depends(manager)) -> dict:
+        return {"endpoint": integrations.endpoint("lender", lender_id), "events": list(WEBHOOK_EVENTS)}
+
+    @app.put("/v1/lender/webhooks")
+    def lender_webhook_set(body: WebhookSet, lender_id: str = Depends(manager)) -> dict:
+        out = _int(integrations.set_endpoint, "lender", lender_id, body.url, body.events)
+        store.log("webhook_set", lender_id=lender_id, detail={"url": body.url, "events": out["events"]})
+        return out
+
+    @app.delete("/v1/lender/webhooks")
+    def lender_webhook_remove(lender_id: str = Depends(manager)) -> dict:
+        removed = integrations.remove_endpoint("lender", lender_id)
+        store.log("webhook_removed", lender_id=lender_id)
+        return {"removed": removed}
+
+    @app.post("/v1/lender/webhooks/test")
+    def lender_webhook_test(lender_id: str = Depends(manager)) -> dict:
+        n = integrations.emit("ping", lender_id, {"message": "A test from FINline."})
+        if not n:
+            raise HTTPException(400, {"code": "no_endpoint", "message": "Register a webhook address first."})
+        return {"queued": n}
+
+    @app.get("/v1/lender/platforms")
+    def lender_platforms(request: Request, lender_id: str = Depends(manager)) -> list[dict]:
+        not_by_platform(request)
+        return integrations.for_lender(lender_id)
+
+    @app.put("/v1/lender/platforms/{platform_id}")
+    def lender_platform_grant(request: Request, platform_id: str, body: PlatformGrant, lender_id: str = Depends(manager),
+                              member: dict | None = Depends(console_staff)) -> dict:
+        not_by_platform(request)
+        out = _int(integrations.grant, lender_id, platform_id, body.role, (member or {}).get("staff_id"))
+        store.log("platform_granted", lender_id=lender_id, detail={"platform": platform_id, "role": body.role})
+        return out
+
+    @app.delete("/v1/lender/platforms/{platform_id}")
+    def lender_platform_revoke(request: Request, platform_id: str, lender_id: str = Depends(manager)) -> dict:
+        not_by_platform(request)
+        revoked = integrations.revoke(lender_id, platform_id)
+        store.log("platform_revoked", lender_id=lender_id, detail={"platform": platform_id})
+        return {"revoked": revoked}
+
+    def platform_only(x_lender_key: str = Header(default="")) -> str:
+        pid = integrations.platform_of_key(_hash_key(x_lender_key)) if x_lender_key else None
+        if pid is None:
+            raise HTTPException(401, {"code": "bad_key", "message": "This needs a platform key."})
+        return pid
+
+    @app.get("/v1/platform/me")
+    def platform_me(pid: str = Depends(platform_only)) -> dict:
+        """The lenders that have let this platform act for them."""
+        me = next(p for p in integrations.platforms() if p["platform_id"] == pid)
+        names = service.lender_names({l["lender_id"] for l in me["lenders"]})
+        return {**me, "lenders": [{**l, "name": names.get(l["lender_id"], l["lender_id"])} for l in me["lenders"]],
+                "webhook": integrations.endpoint("platform", pid)}
+
+    @app.put("/v1/platform/webhooks")
+    def platform_webhook_set(body: WebhookSet, pid: str = Depends(platform_only)) -> dict:
+        """One address for the events of every lender this platform serves; each event names its lender_id."""
+        return _int(integrations.set_endpoint, "platform", pid, body.url, body.events)
+
+    @app.get("/v1/admin/platforms")
+    def admin_platforms(staff_id: str = Depends(operator)) -> list[dict]:
+        return integrations.platforms()
+
+    @app.post("/v1/admin/platforms")
+    def admin_platform_new(body: PlatformNew, staff_id: str = Depends(operator), x_staff_id: str = Header(default="")) -> dict:
+        out = _int(integrations.create_platform, body.name)
+        store.log("platform_created", detail={"platform": out["platform_id"], "by": staff_name(staff_id, x_staff_id)})
+        return out
+
+    @app.post("/v1/admin/platforms/{platform_id}/new-key")
+    def admin_platform_key(platform_id: str, staff_id: str = Depends(operator)) -> dict:
+        out = _int(integrations.platform_new_key, platform_id)
+        store.log("platform_new_key", detail={"platform": platform_id})
+        return out
+
+    @app.post("/v1/admin/platforms/{platform_id}/off")
+    def admin_platform_off(platform_id: str, staff_id: str = Depends(operator)) -> dict:
+        _int(integrations.platform_off, platform_id)
+        store.log("platform_switched_off", detail={"platform": platform_id})
+        return {"platform_id": platform_id, "switched_off": True}
+
+    demo_hooks: list = []
+
+    @app.post("/demo/webhook-receiver")
+    async def demo_webhook_receiver(request: Request) -> dict:
+        """Demo only: a lender's webhook receiver, to watch events arrive."""
+        if not demo:
+            raise HTTPException(404)
+        body = await request.body()
+        demo_hooks.insert(0, {"signature": request.headers.get("FINline-Signature", ""), "event": json.loads(body or b"{}")})
+        del demo_hooks[30:]
+        return {"received": True}
+
+    @app.get("/demo/webhook-receiver")
+    def demo_webhook_log() -> list:
+        if not demo:
+            raise HTTPException(404)
+        return demo_hooks
 
     @app.get("/metrics")
     def metrics(x_metrics_key: str = Header(default=""), authorization: str = Header(default="")):
