@@ -463,7 +463,7 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
                max_checks_30_days: int | None = None, max_people_per_lender: int | None = None,
                thin_file: bool = True, alert_consents: bool | None = None,
                cashflow_model: dict | None = None, ring_model: dict | None = None,
-               test_area: bool = True, key_lookup=None, fayda_fee: float | None = None, sms_gateway=None,
+               test_area: bool | None = None, key_lookup=None, inner: bool = False, fayda_fee: float | None = None, sms_gateway=None,
                require_two_step: bool | None = None, keep_closed_days: int | None = None, min_age: int = 16,
                audit_key: str | None = None, seal_key: str | None = None, audit_keep_days: int | None = None,
                metrics_key: str | None = None, webhook_transport=None, webhook_background: bool = True, hosted_demo: bool | None = None) -> FastAPI:
@@ -501,8 +501,9 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
     service.network.ring_model = ring_model      # a ring model fitted on lenders' fraud reports
     # Machine-drafted languages: shown in the demo only. A real borrower sees text a native speaker approved.
     from . import i18n
-    i18n.show_drafts(demo)
-    deadlines.configure(holidays or "")
+    if not inner:   # process-wide settings belong to the real app, never to the test area mounted inside it
+        i18n.show_drafts(demo)
+        deadlines.configure(holidays or "")
     pilot = PilotLog(store.db, salt=keyring.secret, explore_share=explore_share, explore_lenders=explore_lenders)
     sessions = Sessions(store.db, keyring, SESSION_MINUTES)
     staff = Staff(store.db, seal_secret)   # lender console accounts (staff.py)
@@ -2545,6 +2546,8 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
         return calibrations.get(lender_id, service.model.name) or {
             "groups": None, "note": "Not calibrated yet. Default rates come from the model's own test, by band."}
 
+    if test_area is None:
+        test_area = demo
     if test_area:
         def build_test_area() -> FastAPI:
             holder: dict = {}
@@ -2558,7 +2561,8 @@ def create_app(*, demo: bool = True, db_path: str = ":memory:", secret: "str | d
                 if lender_id not in inner.lenders:   # it answers too, with no loans, so it may ask
                     inner.register_lender(InMemoryLender(lender_id, r["name"] + " (test area)"))
                 return lender_id + ":manager"
-            holder["app"] = create_app(demo=True, secret=secrets.token_hex(32), test_area=False, key_lookup=test_key_owner)
+            holder["app"] = create_app(demo=True, secret=secrets.token_hex(32), test_area=False, key_lookup=test_key_owner,
+                                        inner=True, hosted_demo=True)   # never reaches private addresses
             return holder["app"]
         app.mount("/test", TestArea(build_test_area))
     return app
@@ -2640,7 +2644,8 @@ def app_from_env() -> FastAPI:
                       alert_consents=s.alert_consents, cashflow_model=s.cashflow_model, ring_model=s.ring_model,
                       fayda_fee=s.fayda_fee, sms_gateway=s.sms_gateway, keep_closed_days=s.keep_closed_days,
                       min_age=s.min_age, audit_key=s.audit_key, seal_key=s.seal_key, audit_keep_days=s.audit_keep_days,
-                      metrics_key=s.metrics_key)
+                      metrics_key=s.metrics_key,
+                      test_area=s.demo or os.environ.get("FINLINE_TEST_AREA") == "1")
 
 
 app = app_from_env()

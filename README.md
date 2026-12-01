@@ -190,6 +190,8 @@ people who defaulted 2.9 times as often as average.
   told, so it can correct its own copy (Personal Data Protection Proclamation 1321/2024, Art. 27(2)).
 - A decision records only whether the lender's own bureau check found a record: never the bureau's data.
 - The test area knows only the five made-up people; any other Fayda number is refused.
+- On a real server the test area is off unless `FINLINE_TEST_AREA=1`. When on, it never calls private addresses
+  and cannot change the real server's settings (languages shown, holidays).
 - When a record is too short for the main score, a model that scores from one payment answers, and the answer says so.
 - Requests to one person, and sign-in codes for one person, are limited per hour. Lender keys are held only as hashes.
 - A lender sees and changes only its own cases and pilot records.
@@ -394,6 +396,7 @@ Every setting is listed in `finline/config.py`. The main ones:
 | `FINLINE_ISSUER_KEY` | An Ed25519 private key (PEM file) that signs records. Without it a key is derived from the secret |
 | `FINLINE_ESIGNET_URL`, `_CLIENT_ID`, `_PRIVATE_KEY`, `_REDIRECT_URI`, `_ID_CLAIM` | Sign in with Fayda. Details in `finline/esignet.py` |
 | `FINLINE_DEMO` | `0` for real use. If not set, demo mode is on only when there is no secret |
+| `FINLINE_TEST_AREA` | `1` to open the developer test area (`/test`, made-up people only) on a real server. Off by default |
 | `FINLINE_HOSTED_DEMO` | `1` for a demo on a public server (`render.yaml`): made-up data, but webhooks and lender links to private addresses are refused, as in real use |
 | `FINLINE_LENDER_KEYS` | Who may call: `key1:lender-a,key2:lender-a:officer,key3:service:operator` |
 | `FINLINE_LENDERS` | A JSON file of the lenders that answer, live (`http`) or by daily file (`file`) |

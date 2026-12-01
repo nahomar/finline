@@ -4273,3 +4273,15 @@ def test_a_dispute_needs_a_real_loan_and_cannot_be_repeated_after_the_lender_ans
     assert again.status_code == 400 and "human review" in again.json()["detail"]["message"]
     erased = client.post("/v1/me/erase", headers=me).json()
     assert "keep.why_upheld_disputes" in str(erased) or any("answered as correct" in k for k in map(str, erased.get("kept", [])))
+
+
+def test_the_test_area_is_off_on_a_real_server_and_cannot_change_its_settings(tmp_path):
+    from finline import i18n
+    real = TestClient(create_app(demo=False, secret="s" * 40, db_path=str(tmp_path / "a.db")))
+    assert real.get("/test/demo/console-accounts").status_code == 404
+    opened = TestClient(create_app(demo=False, secret="s" * 40, db_path=str(tmp_path / "b.db"), test_area=True,
+                                   holidays="2026-12-25"))
+    r = opened.put("/test/v1/lender/webhooks", headers=B, json={"url": "http://127.0.0.1:9/hook"})
+    assert r.status_code == 400                                                      # no private addresses from the test area
+    from finline import deadlines
+    assert i18n.SHOW_DRAFTS is False and date(2026, 12, 25) in deadlines._extra       # the real app's settings stand

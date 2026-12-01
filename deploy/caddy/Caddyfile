@@ -16,7 +16,7 @@
 	}
 
 	# Metrics are for Prometheus on the inside only (deploy/monitoring/METRICS.md).
-	@internal path /metrics /metrics/*
+	@internal path /metrics /metrics/* /test/metrics /test/metrics/*
 	respond @internal 404
 
 	# Request size. The service checks every field itself; this stops oversized bodies before they reach it.
