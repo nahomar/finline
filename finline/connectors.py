@@ -106,17 +106,30 @@ class HttpLender(LenderConnector):
 
     LOCAL = ("localhost", "127.0.0.1", "::1")
 
-    def __init__(self, lender_id: str, name: str, base_url: str, api_key: str, timeout: float = 5.0) -> None:
+    MAX_BYTES = 2_000_000   # a record is small; a larger answer is refused, not read
+
+    def __init__(self, lender_id: str, name: str, base_url: str, api_key: str, timeout: float = 5.0,
+                 transport=None, resolve=None) -> None:
         url = urlparse(base_url)
         if url.scheme != "https" and not (url.scheme == "http" and url.hostname in self.LOCAL):
             raise ValueError(f"{lender_id}: a lender's address must start with https://")
         self.lender_id, self.name = lender_id, name
         self._base_url, self._api_key, self._timeout = base_url.rstrip("/"), api_key, timeout
+        self._transport, self._resolve = transport, resolve
 
     def fetch(self, fin: str) -> list[Loan]:
+        import json
         import httpx  # imported here so the core has no network dependency
-
-        resp = httpx.post(f"{self._base_url}/records", json={"fin": fin},
-                          headers={"Authorization": f"Bearer {self._api_key}"}, timeout=self._timeout)
-        resp.raise_for_status()
-        return [Loan.from_dict({**d, "lender_id": self.lender_id}) for d in resp.json().get("loans", [])]
+        from .onboarding import pinned
+        # checked on every call and fixed to the checked address: the Fayda number never goes to a private machine
+        target, pin_headers, ext = pinned(f"{self._base_url}/records", allow_local=True, resolve=self._resolve)
+        with httpx.Client(timeout=self._timeout, follow_redirects=False, transport=self._transport) as client:
+            with client.stream("POST", target, json={"fin": fin}, extensions=ext or {},
+                               headers={"Authorization": f"Bearer {self._api_key}", **pin_headers}) as resp:
+                resp.raise_for_status()
+                raw = b""
+                for chunk in resp.iter_bytes():
+                    raw += chunk
+                    if len(raw) > self.MAX_BYTES:
+                        raise ValueError(f"{self.lender_id}: the answer is too large")
+        return [Loan.from_dict({**d, "lender_id": self.lender_id}) for d in json.loads(raw or b"{}").get("loans", [])]

@@ -1208,15 +1208,16 @@ def test_live_lender_must_use_https_and_speaks_only_for_itself(monkeypatch):
     with pytest.raises(ValueError):
         HttpLender("lender-z", "Z", "http://records.example.et", "k")
 
-    class Answer:
-        def raise_for_status(self):
-            pass
-
-        def json(self):
-            return {"loans": [loan("Z1", lender="lender-a").to_dict()]}   # claims to be another lender's loan
-
-    monkeypatch.setattr(httpx, "post", lambda *a, **k: Answer())
-    got = HttpLender("lender-z", "Z", "https://records.example.et", "k").fetch(FIN)
+    seen = []
+    def answer(request):
+        seen.append((str(request.url), request.headers["Host"]))
+        return httpx.Response(200, json={"loans": [loan("Z1", lender="lender-a").to_dict()]})   # claims another lender's loan
+    public = lambda host, port, **k: [(2, 1, 6, "", ("196.188.1.10", port))]
+    got = HttpLender("lender-z", "Z", "https://records.example.et", "k", transport=httpx.MockTransport(answer), resolve=public).fetch(FIN)
+    assert seen == [("https://196.188.1.10/records", "records.example.et")]                # sent to the address checked
+    private = lambda host, port, **k: [(2, 1, 6, "", ("10.0.0.5", port))]
+    with pytest.raises(ValueError):                                                        # a name now pointing inside
+        HttpLender("lender-z", "Z", "https://records.example.et", "k", transport=httpx.MockTransport(answer), resolve=private).fetch(FIN)
     assert [l.lender_id for l in got] == ["lender-z"]
 
 

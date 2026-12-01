@@ -242,11 +242,12 @@ class Integrations:
                 continue
             body = d["payload"].encode()
             try:
-                self.check_url(d["url"])   # checked again at sending: a name can be pointed elsewhere later
-                headers = {"Content-Type": "application/json", "User-Agent": "FINline-Webhooks/1",
+                from .onboarding import pinned   # checked again at sending, and the connection fixed to that address
+                target, pin_headers, ext = pinned(d["url"], allow_local=self.allow_local, resolve=self.resolve)
+                headers = {"Content-Type": "application/json", "User-Agent": "FINline-Webhooks/1", **pin_headers,
                            "FINline-Signature": sign(self._unseal(d["eid"], d["secret"]), body)}
                 with httpx.Client(timeout=10, follow_redirects=False, transport=self.transport) as c:
-                    status = c.post(d["url"], content=body, headers=headers).status_code
+                    status = c.post(target, content=body, headers=headers, extensions=ext or {}).status_code
                 ok = 200 <= status < 300
                 note = str(status)
             except Exception as exc:   # an unreachable or refused address is a failed attempt, never an error here

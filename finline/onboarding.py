@@ -228,6 +228,26 @@ def _embedded_v4(ip):
     return None
 
 
+def pinned(url: str, *, allow_local: bool = False, resolve=None) -> tuple[str, dict, dict | None]:
+    """Check an outgoing address now and fix the connection to the address checked: (url to send to, extra
+    headers, httpx extensions). The name is kept for the certificate (SNI) and the Host header, so a name that
+    points somewhere private a moment later cannot redirect the call (DNS rebinding). Raises ValueError."""
+    import httpx
+    address = urlparse(url)
+    local = address.hostname in ("localhost", "127.0.0.1", "::1")
+    if not address.hostname or address.username or address.password:
+        raise ValueError("Give an address like https://records.yourbank.et/finline")
+    if address.scheme != "https" and not (allow_local and local and address.scheme == "http"):
+        raise ValueError("The address must start with https://")
+    if allow_local and local:
+        return url, {}, None
+    reason, ip = _public_address(address.hostname, address.port or 443, resolve or socket.getaddrinfo)
+    if reason:
+        raise ValueError(reason)
+    return (str(httpx.URL(url).copy_with(host=ip)), {"Host": address.netloc.rsplit("@", 1)[-1]},
+            {"sni_hostname": address.hostname})
+
+
 def _public_address(host: str, port: int, resolve) -> tuple[str | None, str | None]:
     """(None, the address to connect to) if every address the name points to is on the public
     internet, else (the reason, None). Stops the check reaching machines inside the service's network."""
