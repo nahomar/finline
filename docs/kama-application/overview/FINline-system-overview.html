@@ -899,10 +899,10 @@ pre.json .k { color: #14325a; font-weight: 700; } pre.json .s { color: #0e7a55; 
     <div class="grid2" style="gap:12px;">
       <div class="box"><h3>Fayda's own test area</h3><p class="small">Sign in with Fayda is built to VeriFayda 2.0 v1.8 (NIDP's guide, version 23) and was
         run against esignet.ida.fayda.et with a published test person: Fayda's page, the code, the token exchange and every
-        ID-token check pass. The last step, checking the person's details, is being finished.</p>
-        <p class="small" style="margin-top:6px;"><b>Five differences from the guide, shared with FaydaVerse:</b> ID tokens signed PS256 (guide: RS256);
+        ID-token check pass. The last step stops because the test area signs the person's details with a key it does not publish.</p>
+        <p class="small" style="margin-top:6px;"><b>Six differences from the guide, shared with FaydaVerse:</b> ID tokens signed PS256 (guide: RS256);
         the token's issuer differs from the discovery document; the published test key has an inconsistent CRT value;
-        the encryption setting reads "RSAXXXXX"; only English, not Amharic.</p></div>
+        the encryption setting reads "RSAXXXXX"; only English, not Amharic; the key that signs the person's details is not published.</p></div>
       <div class="box"><h3>Evidence on real repayment data</h3><p class="small">The score, unchanged, on 26,554 real card holders (UCI, Taiwan 2005):</p>
         <table class="small" style="width:100%; margin-top:4px;"><tr><td>AUC, FINline's score</td><td><b>0.736</b></td></tr>
           <tr><td>AUC, "late this month" alone</td><td>0.693</td></tr><tr><td>Default rate, weak vs strong band</td><td>43.3% vs 11.3%</td></tr>

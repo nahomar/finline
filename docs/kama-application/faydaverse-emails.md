@@ -38,13 +38,13 @@ FINline · [phone] · [email]
 ## 2. To Fayda API support (technical report on the test area)
 
 **To:** api_support@id.et
-**Subject:** Test area (esignet.ida.fayda.et): five differences from the VeriFayda 2.0 guide
+**Subject:** Test area (esignet.ida.fayda.et): six differences from the VeriFayda 2.0 guide
 
 Dear Fayda API support,
 
 We integrated with the public test area using Test Client 1 (port 3000) and Test FAN 1 from partner.fayda.et/docs, on
 30 November 2026, following "VeriFayda 2.0 (eSignet) Relying Party Integration Documentation" version 23. Sign-in, the
-code, the token exchange and all ID-token checks work. On the way we found five differences between the test area and
+code, the token exchange and all ID-token checks work. On the way we found six differences between the test area and
 the guide or its own discovery document. We share them in case they help other partners.
 
 1. **The ID token is signed with PS256.** The guide (section 2.5) and the discovery document
@@ -62,9 +62,11 @@ the guide or its own discovery document. We share them in case they help other p
 5. **Languages.** The guide gives `ui_locales` "en or am" and `claims_locales=en am`; the test area's discovery document
    lists only `en` for both.
 
-We have one question still open: after a successful token exchange, our check of the user-information answer fails.
-We are logging the reason and will follow up with details. Could you confirm which key signs the user-information
-JWT in the test area, and which algorithm?
+6. **The user-information answer is signed with a key that is not published.** Its header names key id
+   `A9nhXDtLQ8PxME0NhbayiVMHK3-m-p7GH_GnOcr0sh8` (RS256); the test area's `jwks.json` lists only
+   `fbYbnUrLdFbGY9oPOy3w_aKg_6CFyHIfBDl4CUHJg2w`. The guide says to verify the user information with the keys at
+   `jwks_uri`, so a partner that follows it cannot accept the answer. Seen with Test Clients 1 and 2. Could you publish
+   that key, or tell us where to find it?
 
 We are happy to share the exact requests (with no personal data; test people only).
 
@@ -92,7 +94,8 @@ stay with the lenders, and FINline keeps no Fayda numbers.
 **What is complete**
 - The whole flow: a lender's request, the person's Fayda consent, the check and the lender's decision. This includes
   a lender console (English and Amharic), a borrower app and a basic-phone menu.
-- Sign in with Fayda, built to VeriFayda 2.0 v1.8 and tested against your public test area.
+- Sign in with Fayda, built to VeriFayda 2.0 v1.8 and tested against your public test area: every step passes up to
+  the person's details, which we cannot yet verify (see the last point below).
 - Lender connections: a small connector inside each lender's building, signed notices into its loan system, and one
   integration for platforms that serve several lenders.
 - Evidence on real repayment data. The score, unchanged, ranks 30,000 real card holders with an AUC of 0.736, and works
@@ -123,6 +126,7 @@ them in case they help other partners:
   `cryptography`) refuse.
 - The discovery document lists the user-information encryption algorithm as "RSAXXXXX", which looks like a placeholder.
 - The guide offers English and Amharic, while the test area lists only English.
+- The user-information answer is signed (RS256) with a key whose id, `A9nhXDtLQ8PxME0NhbayiVMHK3-m-p7GH_GnOcr0sh8`, is not in the published key set (`/.well-known/jwks.json` lists only `fbYbnUrLdFbGY9oPOy3w_aKg_6CFyHIfBDl4CUHJg2w`), so a partner cannot verify it as the guide requires. We saw this with Test Clients 1 and 2. This is the one step that stops our sign-in from completing; everything before it passes.
 
 We are happy to share the details with your technical team.
 
